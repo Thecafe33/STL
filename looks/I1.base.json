@@ -1,6 +1,6 @@
 {
  "id": "I1_base",
- "mo_ta": "Ấm kem, lì kiểu film: đen nâng, sáng nén, ám cam vàng toàn dải, màu giữa trầm, vàng ngả cam, hồng dịu.",
+ "mo_ta": "Trắng/xám ngả kem ấm; màu đậm giữ rực và trong; xanh lá tươi; đỏ & da tự nhiên; đen nâng rất nhẹ, sáng dịu.",
  "tone_curve": {
   "x": [
    0,
@@ -14,22 +14,22 @@
    1
   ],
   "y": [
-   0.05,
-   0.15,
-   0.255,
-   0.425,
-   0.58,
-   0.755,
-   0.855,
-   0.905,
-   0.95
+   0.025,
+   0.135,
+   0.19,
+   0.37,
+   0.59,
+   0.76,
+   0.885,
+   0.935,
+   0.975
   ]
  },
  "hue_sectors": {
   "do": {
    "center": 25,
-   "dh": 6,
-   "chroma": 0.9,
+   "dh": 2,
+   "chroma": 1.0,
    "dl": 0.0
   },
   "cam_da": {
@@ -40,38 +40,38 @@
   },
   "vang": {
    "center": 100,
-   "dh": -16,
-   "chroma": 1.0,
+   "dh": -8,
+   "chroma": 1.08,
    "dl": 0.0
   },
   "xanh_la": {
    "center": 140,
-   "dh": 8,
-   "chroma": 0.95,
-   "dl": 0.0
+   "dh": 10,
+   "chroma": 1.18,
+   "dl": 0.02
   },
   "xanh_ngoc": {
    "center": 195,
    "dh": 0,
-   "chroma": 0.9,
+   "chroma": 1.05,
    "dl": 0.0
   },
   "xanh_duong": {
    "center": 250,
-   "dh": 4,
-   "chroma": 0.95,
-   "dl": -0.02
+   "dh": 2,
+   "chroma": 1.05,
+   "dl": 0.0
   },
   "tim": {
    "center": 300,
-   "dh": -4,
-   "chroma": 0.9,
+   "dh": 0,
+   "chroma": 1.0,
    "dl": 0.0
   },
   "hong": {
    "center": 345,
-   "dh": 8,
-   "chroma": 0.75,
+   "dh": 4,
+   "chroma": 0.9,
    "dl": 0.0
   }
  },
@@ -84,11 +84,11 @@
    0.93
   ],
   "gain": [
-   0.95,
-   0.82,
-   0.85,
-   0.8,
-   0.9
+   1.0,
+   1.03,
+   1.05,
+   1.0,
+   0.95
   ]
  },
  "split_tone": {
@@ -100,19 +100,21 @@
    0.93
   ],
   "da": [
-   0.0163,
-   0.022,
-   0.0235,
-   0.0145,
-   0.0143
+   0.01,
+   0.014,
+   0.016,
+   0.012,
+   0.009
   ],
   "db": [
-   0.0246,
-   0.0249,
-   0.0265,
-   0.0306,
-   0.019
+   0.016,
+   0.022,
+   0.025,
+   0.026,
+   0.018
   ],
-  "colorful_falloff": 0.5
+  "colorful_falloff": 1.0,
+  "c0": 0.025,
+  "c1": 0.06
  }
 }

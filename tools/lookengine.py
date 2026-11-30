@@ -90,7 +90,7 @@ def apply_recipe(lab, r):
 
     # 4) Ám màu theo vùng sáng – mạnh nhất ở màu trung tính
     st = r['split_tone']
-    neutral_w = 1 - st.get('colorful_falloff', 0.5) * smoothstep(0.04, 0.15, C2)
+    neutral_w = 1 - st.get('colorful_falloff', 0.5) * smoothstep(st.get('c0', 0.04), st.get('c1', 0.15), C2)
     a2 = a2 + zone_interp(st['L'], st['da'], L2) * neutral_w
     b2 = b2 + zone_interp(st['L'], st['db'], L2) * neutral_w
 
