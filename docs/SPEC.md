@@ -31,6 +31,7 @@
 |---|---|---|
 | Nền tảng | PWA: HTML/CSS/JavaScript thuần, **không cần build tool** | Chủ dự án quen HTML/CSS; dễ đọc, dễ sửa |
 | Xử lý ảnh | **WebGL2** (shader chạy trên GPU) | Nhanh, xem trước realtime khi kéo thanh trượt |
+| Không gian màu | Ảnh Poco lưu ở **Display P3**. App xử lý và xuất ở P3 (gắn ICC P3); ảnh không có ICC coi là sRGB và chuyển sang P3 | Giữ đủ dải màu rộng của máy, không bị nhạt màu |
 | Bộ màu | **3D LUT 33×33×33**, lưu dạng ảnh PNG, kèm file mô tả JSON | Chuẩn công nghiệp (giống Lightroom/VSCO), nhỏ gọn |
 | Offline | Service Worker cache toàn bộ app + font + LUT | Cài một lần, dùng không cần mạng |
 | Đầu vào | JPG (chủ yếu), PNG, WebP. Kích thước thường 12–50MP | Máy gộp điểm ảnh. Không hỗ trợ chế độ 200MP |

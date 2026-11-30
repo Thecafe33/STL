@@ -1,0 +1,121 @@
+{
+ "id": "S1",
+ "ten": "S1",
+ "phien_ban": 4,
+ "mo_ta": "Nắng vàng kiểu film: tương phản mạnh, đen sâu ngả xanh rêu, vùng sáng ấm kem; cam-vàng rực, nước/thùng nhựa ngả teal, trời xanh ngả cyan.",
+ "cuong_do_mac_dinh": 100,
+ "tone_curve": {
+  "x": [
+   0,
+   0.165,
+   0.233,
+   0.405,
+   0.589,
+   0.752,
+   0.899,
+   0.961,
+   1
+  ],
+  "y": [
+   0,
+   0.14,
+   0.18,
+   0.395,
+   0.65,
+   0.83,
+   0.95,
+   0.982,
+   1
+  ]
+ },
+ "hue_sectors": {
+  "do": {
+   "center": 25,
+   "dh": 4,
+   "chroma": 0.85,
+   "dl": -0.02
+  },
+  "cam_da": {
+   "center": 60,
+   "dh": 2,
+   "chroma": 1.15,
+   "dl": 0.04
+  },
+  "vang": {
+   "center": 100,
+   "dh": -3,
+   "chroma": 1.45,
+   "dl": 0.05
+  },
+  "xanh_la": {
+   "center": 140,
+   "dh": 6,
+   "chroma": 0.78,
+   "dl": -0.03
+  },
+  "xanh_ngoc": {
+   "center": 195,
+   "dh": -8,
+   "chroma": 1.25,
+   "dl": -0.06
+  },
+  "xanh_duong": {
+   "center": 250,
+   "dh": -6,
+   "chroma": 0.85,
+   "dl": 0.0
+  },
+  "tim": {
+   "center": 300,
+   "dh": -6,
+   "chroma": 0.85,
+   "dl": 0.0
+  },
+  "hong": {
+   "center": 345,
+   "dh": 0,
+   "chroma": 0.95,
+   "dl": 0.0
+  }
+ },
+ "chroma_by_L": {
+  "L": [
+   0.15,
+   0.4,
+   0.6,
+   0.78,
+   0.93
+  ],
+  "gain": [
+   0.68,
+   1.0,
+   1.05,
+   1.3,
+   1.18
+  ]
+ },
+ "split_tone": {
+  "L": [
+   0.15,
+   0.4,
+   0.6,
+   0.78,
+   0.93
+  ],
+  "da": [
+   -0.009,
+   -0.008,
+   -0.0032,
+   -0.0015,
+   0.009
+  ],
+  "db": [
+   0.0017,
+   0.0024,
+   0.0,
+   -0.002,
+   0.01
+  ],
+  "colorful_falloff": 0.5
+ }
+}
