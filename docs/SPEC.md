@@ -1,6 +1,6 @@
 # STL – See The Light · Đặc tả dự án (bản nháp v0.1)
 
-> Trạng thái: **chờ duyệt**. Chưa có code. Mọi mục đánh dấu ❓ là chỗ cần chủ dự án xác nhận.
+> Trạng thái: **đã duyệt hướng đi**, chờ ảnh mẫu. Chưa có code. Mọi mục đánh dấu ❓ là chỗ cần chủ dự án xác nhận.
 
 ---
 
@@ -57,8 +57,7 @@
 
 ### 3.3 Chỉnh cơ bản
 - Phơi sáng, tương phản, vùng sáng (highlight), vùng tối (shadow), độ bão hoà, nhiệt độ màu (ấm/lạnh).
-  ❓ *Thêm hay bớt mục nào? Ví dụ "trắng/đen", "vibrance".*
-- **Làm nét:** một thanh mức độ (unsharp mask), áp dụng **sau khi resize** để ảnh đăng MXH nét nhất.
+  - **Làm nét:** một thanh mức độ (unsharp mask), áp dụng **sau khi resize** để ảnh đăng MXH nét nhất.
 
 ### 3.4 Xoay và cắt
 - Xoay 90°, lật ngang, làm thẳng ±45° (thanh trượt dạng vòng quay, theo ảnh mẫu thiết kế số 1).
@@ -134,7 +133,8 @@ Dựa trên 4 ảnh mẫu chủ dự án gửi:
 - Điện thoại (dọc): ảnh ở trên, bảng công cụ ở dưới.
 - Mi Pad (ngang): ảnh bên trái, bảng công cụ bên phải.
 
-❓ Giao diện chỉ tối, hay có thêm chế độ sáng (như ảnh 1)?
+- **Hai chế độ sáng và tối** (mặc định theo cài đặt hệ thống, có nút đổi). Chế độ sáng theo ảnh mẫu 1.
+- Tên hiển thị khi cài lên màn hình chính: **STL**. Chưa cần logo riêng (dùng icon chữ tạm).
 
 ---
 
@@ -175,10 +175,9 @@ Mỗi giai đoạn kết thúc bằng một link để chủ dự án test trên
 
 ---
 
-## 9. Câu hỏi còn mở ❓
+## 9. Đã chốt
 
-1. Mục chỉnh cơ bản ở 3.3 đã đủ chưa?
-2. Giao diện chỉ tối, hay có thêm chế độ sáng?
-3. Bộ màu đầu tiên muốn làm là bộ nào? Gửi ảnh mẫu kèm vài ảnh gốc từ máy.
-4. Tên hiển thị của app khi cài lên màn hình chính: "STL" hay "See The Light"?
-5. Có logo/icon sẵn chưa, hay để lập trình viên phác thảo?
+- Chỉnh cơ bản ở mục 3.3: đủ.
+- Giao diện: cả sáng và tối.
+- Ảnh gốc Poco F9 Ultra: upload vào `samples/poco/` (xem `samples/README.md`).
+- Tên app: **STL**. Logo: chưa cần.
