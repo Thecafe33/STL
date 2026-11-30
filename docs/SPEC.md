@@ -1,0 +1,184 @@
+# STL – See The Light · Đặc tả dự án (bản nháp v0.1)
+
+> Trạng thái: **chờ duyệt**. Chưa có code. Mọi mục đánh dấu ❓ là chỗ cần chủ dự án xác nhận.
+
+---
+
+## 1. Tổng quan
+
+**STL** là web app (PWA) chỉnh ảnh **chạy offline hoàn toàn** trên Android, tối ưu cho ảnh JPG từ Redmi K100 Pro Max / Poco F9 Ultra.
+
+- **Giá trị cốt lõi:** các **bộ màu riêng** (color look), được nghiên cứu "clone" từ ảnh mẫu chủ dự án thích. Việc phân tích màu do lập trình viên làm ngoài app, app chỉ áp dụng.
+- **Thay thế:** Meitu / Hypic (tránh credit trả phí và server Trung Quốc).
+- **Tiêu chí thành công:** ra **đúng màu mong muốn**. Thời gian xử lý mỗi ảnh dưới 1 phút.
+- **Người dùng:** hiện chỉ chủ dự án, public sau.
+- **Thiết bị:** điện thoại Android + Xiaomi Mi Pad. Không hỗ trợ desktop/iOS ở giai đoạn đầu.
+- **Ngôn ngữ giao diện:** tiếng Việt (tiếng Anh để sau).
+
+### Ngoài phạm vi (bản đầu)
+- App tự phân tích màu từ ảnh mẫu
+- Xử lý nhiều ảnh cùng lúc (batch) → giai đoạn sau
+- Ảnh DNG/RAW, HEIC, Ultra HDR (xuất ra SDR thường)
+- Chỉnh sâu: HSL từng màu, curve, mask cục bộ (dùng app chuyên dụng khác)
+- Hiệu ứng film: grain, vignette, halation
+- Tải ảnh lên server / AI online, tài khoản người dùng
+
+---
+
+## 2. Quyết định kỹ thuật
+
+| Hạng mục | Quyết định | Lý do |
+|---|---|---|
+| Nền tảng | PWA: HTML/CSS/JavaScript thuần, **không cần build tool** | Chủ dự án quen HTML/CSS; dễ đọc, dễ sửa |
+| Xử lý ảnh | **WebGL2** (shader chạy trên GPU) | Nhanh, xem trước realtime khi kéo thanh trượt |
+| Bộ màu | **3D LUT 33×33×33**, lưu dạng ảnh PNG, kèm file mô tả JSON | Chuẩn công nghiệp (giống Lightroom/VSCO), nhỏ gọn |
+| Offline | Service Worker cache toàn bộ app + font + LUT | Cài một lần, dùng không cần mạng |
+| Đầu vào | JPG (chủ yếu), PNG, WebP. Kích thước thường 12–50MP | Máy gộp điểm ảnh. Không hỗ trợ chế độ 200MP |
+| Lưu ảnh | (a) Tải về thư mục **Download**, tên `STL_YYYYMMDD_HHMMSS_<tênbộmàu>.jpg` · (b) Nút **Chia sẻ** sang Gallery/Files | PWA không ghi được vào thư mục tuỳ chọn |
+| Lưu cài đặt | IndexedDB / localStorage trên máy | Preset người dùng, lựa chọn gần nhất |
+| Host thử nghiệm | **GitHub Pages** (repo public) | Miễn phí, có HTTPS (bắt buộc cho PWA) |
+| Host chính thức | **Firebase Hosting** (gói miễn phí) | Chỉ chứa web, ảnh không rời khỏi máy |
+| Tương lai | Đóng gói Android bằng Capacitor nếu cần thư mục STL riêng | Dùng lại 100% code |
+
+---
+
+## 3. Tính năng bản 1 (MVP)
+
+### 3.1 Mở ảnh
+- Chọn 1 ảnh từ máy (bộ chọn file của Android).
+- Tự xoay đúng chiều theo EXIF.
+- Xem trước trên bản thu nhỏ (khoảng 2048px) để mượt. Bản gốc chỉ xử lý lúc xuất.
+
+### 3.2 Bộ màu (trọng tâm)
+- Danh sách 3–5 bộ màu đầu tiên, dạng thẻ có ảnh xem trước nhỏ (thumbnail của chính ảnh đang sửa).
+- **Thanh cường độ** 0–100% (mặc định 100%, hoặc theo giá trị khuyến nghị của từng bộ).
+- **Bảo vệ màu da: nút bật/tắt.** Bản 1 dùng cách nhận diện vùng màu da (theo dải sắc độ, chạy offline, nhẹ). Khi bật, vùng da bị bộ màu tác động ít hơn.
+  ❓ *Nếu không đạt, giai đoạn sau có thể dùng AI nhận diện người chạy offline (app nặng thêm khoảng vài MB).*
+
+### 3.3 Chỉnh cơ bản
+- Phơi sáng, tương phản, vùng sáng (highlight), vùng tối (shadow), độ bão hoà, nhiệt độ màu (ấm/lạnh).
+  ❓ *Thêm hay bớt mục nào? Ví dụ "trắng/đen", "vibrance".*
+- **Làm nét:** một thanh mức độ (unsharp mask), áp dụng **sau khi resize** để ảnh đăng MXH nét nhất.
+
+### 3.4 Xoay và cắt
+- Xoay 90°, lật ngang, làm thẳng ±45° (thanh trượt dạng vòng quay, theo ảnh mẫu thiết kế số 1).
+- Crop tỷ lệ: tự do, 1:1, 4:5, 3:4, 9:16, 16:9.
+
+### 3.5 Xuất cho mạng xã hội
+Preset xuất ảnh. Nếu sai tỷ lệ, app **tự crop** và người dùng kéo để chọn vùng giữ lại.
+
+| Preset | Kích thước dự kiến | Tỷ lệ |
+|---|---|---|
+| Facebook – Bài đăng | 2048 px cạnh dài | giữ tỷ lệ / 4:5 |
+| Facebook – Story | 1080 × 1920 | 9:16 |
+| Instagram – Bài đăng | 1080 × 1350 (hoặc 1080 × 1440) | 4:5 / 3:4 |
+| Instagram – Story | 1080 × 1920 | 9:16 |
+| TikTok – Bài đăng ảnh | 1080 × 1920 (hoặc 1080 × 1440) | 9:16 / 3:4 |
+| TikTok – Story | 1080 × 1920 | 9:16 |
+| Gốc | giữ nguyên độ phân giải | — |
+
+> ⚠️ Các con số trên **sẽ được kiểm chứng lại** ở giai đoạn 3: tra tài liệu mới nhất, đăng thử rồi tải về so sánh độ nén. Các nền tảng thay đổi thông số khá thường xuyên.
+
+- Chất lượng JPEG và cách giảm kích thước được tinh chỉnh theo từng preset để hạn chế MXH nén lại.
+- **EXIF:** giữ tên máy và thời gian chụp, **xoá GPS**.
+
+### 3.6 Lịch sử và so sánh
+- **Hoàn tác / làm lại** (undo/redo).
+- **Giữ tay vào ảnh để xem ảnh gốc** (so sánh trước/sau).
+
+### 3.7 Preset người dùng
+- Lưu tổ hợp "bộ màu + cường độ + các thông số chỉnh + bảo vệ da" thành preset có tên.
+- Áp dụng nhanh, đổi tên, xoá.
+
+---
+
+## 4. Quy trình xử lý ảnh (thứ tự cố định)
+
+```
+Mở JPG → xoay theo EXIF → xoay/làm thẳng/crop
+      → chỉnh cơ bản (sáng, tương phản, highlight, shadow, bão hoà, nhiệt độ)
+      → bộ màu LUT (trộn theo cường độ, giảm tác động ở vùng da nếu bật)
+      → resize theo preset → làm nét → mã hoá JPEG + EXIF (không GPS)
+      → Download / Chia sẻ
+```
+
+Mọi chỉnh sửa đều **không phá huỷ ảnh gốc**: app chỉ lưu thông số, bản gốc không bị sửa.
+
+---
+
+## 5. Quy trình tạo bộ màu (làm cùng lập trình viên, ngoài app)
+
+1. Chủ dự án gửi **ảnh mẫu** của bộ màu muốn clone, kèm mô tả bằng lời (cảm giác, chỗ nào thích).
+2. Lý tưởng nhất: gửi thêm **ảnh gốc chụp bằng máy mình** ở cảnh tương tự (người, phong cảnh, thú cưng), để LUT được "dạy" đúng điểm xuất phát của camera.
+3. Lập trình viên phân tích màu (tông, cân bằng màu theo vùng sáng/trung tính/tối, độ bão hoà, đường cong tone) rồi tạo LUT.
+4. Thử LUT trên bộ ảnh test, so sánh song song với ảnh mẫu, chỉnh vài vòng theo phản hồi.
+5. Đóng gói vào app: `looks/<tên>.png` + mô tả trong `looks/looks.json`.
+
+> 🔒 **Repo đang public**, nên ảnh mẫu (thường là ảnh của người khác) và ảnh cá nhân **không đưa lên GitHub**. Hãy gửi qua chat. Chỉ file LUT thành phẩm được commit.
+
+---
+
+## 6. Phong cách giao diện
+
+Dựa trên 4 ảnh mẫu chủ dự án gửi:
+
+- **Glassmorphism:** thẻ kính mờ (blur nền), viền sáng mảnh ở mép, bo góc lớn kiểu "squircle".
+- **Nền tối** làm chủ đạo (hợp chỉnh ảnh), gradient rực: hồng/magenta, xanh dương điện, teal.
+- **Chữ:** sans-serif hình học, nét mảnh, nhiều khoảng trắng. Con số dạng **dot-matrix** (chấm bi) cho giá trị thanh trượt / phần trăm.
+- **Thanh chỉnh dạng vòng quay có vạch** (như ảnh 1) cho các thông số và góc xoay. Vạch đỏ đánh dấu vị trí hiện tại.
+- **Bộ màu dạng thẻ xếp lớp, vuốt ngang** (carousel 3D như ảnh 1). Mỗi thẻ là thumbnail ảnh đang sửa với màu đó.
+- Thanh điều hướng dạng **viên thuốc (pill)** nổi ở đáy.
+- Font và icon được đóng gói trong app (để chạy offline).
+
+**Bố cục:**
+- Điện thoại (dọc): ảnh ở trên, bảng công cụ ở dưới.
+- Mi Pad (ngang): ảnh bên trái, bảng công cụ bên phải.
+
+❓ Giao diện chỉ tối, hay có thêm chế độ sáng (như ảnh 1)?
+
+---
+
+## 7. Cấu trúc thư mục dự kiến
+
+```
+STL/
+├── index.html            # giao diện chính
+├── manifest.webmanifest  # khai báo PWA (tên, icon)
+├── sw.js                 # service worker – chạy offline
+├── css/                  # giao diện
+├── js/
+│   ├── app.js            # điều khiển giao diện
+│   ├── gl/               # shader WebGL: chỉnh màu, LUT, làm nét
+│   ├── crop.js
+│   ├── export.js         # resize, JPEG, EXIF, download/share
+│   └── storage.js        # preset, lịch sử
+├── looks/                # các bộ màu (LUT .png + looks.json)
+├── assets/               # font, icon
+├── tools/                # script phân tích/tạo LUT (dành cho lập trình viên)
+└── docs/SPEC.md          # tài liệu này
+```
+
+---
+
+## 8. Lộ trình
+
+| Giai đoạn | Nội dung | Kết quả kiểm tra trên máy |
+|---|---|---|
+| **0. Nền móng** | Khung PWA, mở ảnh, hiển thị, xuất/chia sẻ, deploy GitHub Pages | Cài được lên màn hình chính, mở và lưu ảnh khi không có mạng |
+| **1. Chỉnh cơ bản** | Xoay/crop, các thanh chỉnh, undo/redo, giữ tay để so sánh | Chỉnh mượt trên điện thoại và Mi Pad |
+| **2. Bộ màu** | Hệ thống LUT, cường độ, bảo vệ da, **3–5 bộ màu đầu tiên** | Màu đúng như mong muốn (chủ dự án duyệt) |
+| **3. Xuất MXH** | Preset FB/IG/TikTok, làm nét, EXIF, preset người dùng | Đăng thử, ảnh nét, không bị vỡ |
+| **4. Hoàn thiện** | Đánh bóng giao diện glass, hiệu năng, sửa lỗi | Bản 1.0 dùng hằng ngày |
+| Sau này | Batch nhiều ảnh, DNG, Firebase, tiếng Anh, app Capacitor | — |
+
+Mỗi giai đoạn kết thúc bằng một link để chủ dự án test trên điện thoại.
+
+---
+
+## 9. Câu hỏi còn mở ❓
+
+1. Mục chỉnh cơ bản ở 3.3 đã đủ chưa?
+2. Giao diện chỉ tối, hay có thêm chế độ sáng?
+3. Bộ màu đầu tiên muốn làm là bộ nào? Gửi ảnh mẫu kèm vài ảnh gốc từ máy.
+4. Tên hiển thị của app khi cài lên màn hình chính: "STL" hay "See The Light"?
+5. Có logo/icon sẵn chưa, hay để lập trình viên phác thảo?
