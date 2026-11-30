@@ -129,6 +129,8 @@ Bộ màu **không** được tạo bằng cách phủ một lớp màu hay "cop
 5. **Da:** nhóm màu da có mục tiêu riêng, kèm mức bảo vệ.
 6. **Chống cháy và vỡ màu:** nén mềm thay vì cắt cứng khi màu vượt giới hạn.
 
+**Cách tạo (từ bản 6, đã duyệt với S1):** tone khớp phân vị độ sáng → gom cụm màu có cân bằng trọng số → khớp phân bố màu kết hợp bằng optimal transport (Pitié IDT) trong OKLab → nướng LUT bằng bình phương tối thiểu có ràng buộc mượt. Máy tự tìm cách biến màu, người chỉ đặt giới hạn an toàn. Chi tiết: `tools/README.md`.
+
 **Kiểm chứng bằng số:** sau khi áp, đo lại kết quả theo từng nhóm màu và từng vùng sáng rồi so với ảnh mẫu, xuất **bảng đo** (ví dụ: "Xanh lá: Poco 135° → mẫu 165° → kết quả 163° ✓"). Đạt cả số đo lẫn mắt nhìn mới đóng gói.
 
 **Giới hạn:** bộ màu là phép đổi màu toàn ảnh. Độ trong cục bộ, grain, halation, độ mềm của ống kính không nằm trong bộ màu. Nhóm màu nào không có trong ảnh mẫu sẽ được suy ra theo phong cách chung và được đánh dấu khi duyệt.
