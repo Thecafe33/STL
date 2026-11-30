@@ -77,5 +77,9 @@
  "robust_drop": 0.15,
  "outdir": "(thư mục tạm – ảnh của người khác, không lưu)",
  "can_khop": "tools/warp.py: căn mềm từng ô (ảnh chỉnh co giãn nhẹ ±8px); bỏ ô 8 (hoa nhoè tiền cảnh)",
- "buoc_sau": "soften_lut: RESID_SIGMA=1.0, k_L 1.0, sigma_ab 0.6, toe 0, shoulder 0, keep_local 0.5; kèm độ trong +20, tương phản +10"
+ "buoc_sau": "soften_lut: RESID_SIGMA=1.0, k_L 1.0, sigma_ab 0.6, toe 0, shoulder 0, keep_local 0.5; kèm độ trong +20, tương phản +10",
+ "xanh_la": [
+  "hue_fix.fit_fix2d/apply_fix2d: bù xanh lá theo lưới sắc độ×độ sáng gốc, 4 vòng, ưu tiên ô bờ kè + ô hoa (×3 trọng số)",
+  "Lớp 'xanh lá tươi' chỉnh tay: tâm 118°, rộng 32°, xoay +4..7°, độ đậm ×1.05..1.14, sáng +0..0.025"
+ ]
 }
