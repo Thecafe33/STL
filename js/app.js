@@ -34,8 +34,9 @@ const state = {
   tab: 'tab-looks', showOriginal: false, busy: false,
   zoom: { z: 1, px: 0, py: 0 },   // phóng to khi xem (không ảnh hưởng ảnh lưu)
   split: -1,                      // thanh gạt so sánh: -1 tắt, 0..1 vị trí
+  bokeh: { mode: 'off', cx: 0, cy: 0, size: 22, feather: 35, amount: 50 }, bokehParam: 'amount',
 };
-let view, thumbR, p3Icc, dialI, dialA, dialS;
+let view, thumbR, p3Icc, dialI, dialA, dialS, dialB;
 
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -53,7 +54,7 @@ function showValue(el, text, unit) { el.innerHTML = dotText(text) + (unit ? `<sp
 
 // ---------- lịch sử: hoàn tác / làm lại ----------
 const history = { list: [], i: -1, timer: 0 };
-const snapshot = () => JSON.stringify({ lookId: state.lookId, intensity: state.intensity, adjust: state.adjust, geo: state.geo });
+const snapshot = () => JSON.stringify({ lookId: state.lookId, intensity: state.intensity, adjust: state.adjust, geo: state.geo, bokeh: state.bokeh });
 function commit(now = false) {
   clearTimeout(history.timer);
   const run = () => {
@@ -68,7 +69,7 @@ function commit(now = false) {
 function restore(i) {
   history.i = i;
   const s = JSON.parse(history.list[i]);
-  Object.assign(state, { lookId: s.lookId, intensity: s.intensity, adjust: s.adjust, geo: s.geo });
+  Object.assign(state, { lookId: s.lookId, intensity: s.intensity, adjust: s.adjust, geo: s.geo, bokeh: s.bokeh || state.bokeh });
   refreshAll(); updateHistoryButtons();
 }
 function updateHistoryButtons() {
@@ -389,6 +390,7 @@ function draw() {
       lutId: on ? state.lookId : null, intensity: on ? state.intensity[state.lookId] / 100 : 0,
       adjust: orig ? DEFAULT_ADJUST : (state.split >= 0 ? effectiveAdjust() : effectiveAdjust(on ? state.lookId : null)), view: currentView(), bg: bgColor(),
       split: state.split >= 0 && state.tab !== 'tab-crop' && !orig ? state.split : -1,
+      focus: orig || state.tab === 'tab-crop' ? null : focusParams(),
     });
   });
 }
@@ -398,7 +400,7 @@ function refreshAll() {
   const card = $$('.look').find((c) => (c.dataset.id || null) === state.lookId);
   if (card) centerCard(card, false);
   selectAdjust(state.adjustParam);
-  clampZoom(); refreshCropUI(); fitCanvas(); draw(); renderThumbs();
+  clampZoom(); refreshCropUI(); refreshBokehUI(); fitCanvas(); draw(); renderThumbs();
 }
 
 // ---------- mở ảnh ----------
@@ -418,6 +420,7 @@ async function openFile(file) {
     const viewSrc = Math.max(full.width, full.height) > view.maxTex ? await shrink(full, view.maxTex) : full;
     view.setImage(viewSrc, srcSRGB, { mipmap: true }); thumbR.setImage(state.thumb, srcSRGB);
     resetZoom();
+    state.bokeh = { ...state.bokeh, mode: 'off', cx: 0, cy: 0 };
     document.body.classList.add('has-image');
     $('#btn-save').disabled = false;
     history.list = []; history.i = -1;
@@ -441,7 +444,7 @@ async function save() {
     const r = new Renderer(off, { preserve: true });
     if (state.lookId) r.addLut(state.lookId, await lutData(state.looks.find((l) => l.id === state.lookId)), LUT_N);
     r.setImage(state.full, state.srcSRGB);
-    r.render({ lutId: state.lookId, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(), view: v, outSRGB: false });
+    r.render({ lutId: state.lookId, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(), view: v, outSRGB: false, focus: focusParams() });
     const blob = await off.convertToBlob({ type: 'image/jpeg', quality: JPEG_QUALITY });
     const bytes = injectIcc(await blob.arrayBuffer(), p3Icc); // giá trị là P3 -> gắn hồ sơ Display P3
     r.gl.getExtension('WEBGL_lose_context')?.loseContext();
@@ -465,10 +468,10 @@ function initTabs() {
       for (const b of $$('.tab-btn')) b.setAttribute('aria-selected', String(b === t));
       for (const p of $$('.tab-panel')) p.hidden = p.id !== state.tab;
       document.body.classList.toggle('cropping', state.tab === 'tab-crop');
-      $('#hint').textContent = state.tab === 'tab-crop' ? 'Kéo khung hoặc các góc để cắt' : 'Giữ tay để xem gốc · chụm 2 ngón để zoom';
-      layoutSplit();
+      $('#hint').textContent = state.tab === 'tab-crop' ? 'Kéo khung hoặc các góc để cắt' : state.tab === 'tab-bokeh' ? 'Chạm / kéo để chọn chỗ nét · chụm 2 ngón để zoom' : 'Giữ tay để xem gốc · chụm 2 ngón để zoom';
+      layoutSplit(); layoutFocus(state.tab === 'tab-bokeh');
       requestAnimationFrame(() => {
-        [dialI, dialA, dialS].forEach((d) => d.draw()); tiltCards();
+        [dialI, dialA, dialS, dialB].forEach((d) => d.draw()); tiltCards();
         fitCanvas(); draw();
       });
     });
@@ -479,7 +482,7 @@ function initTabs() {
 function initGestures() {
   const v = $('#viewer'), frame = $('#frame');
   const pts = new Map();
-  let pinch = null, pan = null, holdTimer = 0, lastTap = { t: 0, x: 0, y: 0 }, moved = false;
+  let pinch = null, pan = null, holdTimer = 0, lastTap = { t: 0, x: 0, y: 0 }, moved = false, focusDrag = false;
   const rel = (x, y) => { const r = frame.getBoundingClientRect(); return [(x - r.left) / r.width, (y - r.top) / r.height]; };
   const stopOriginal = () => { clearTimeout(holdTimer); if (state.showOriginal) { state.showOriginal = false; v.classList.remove('comparing'); draw(); } };
 
@@ -495,6 +498,7 @@ function initGestures() {
       return;
     }
     moved = false;
+    if (state.tab === 'tab-bokeh' && state.bokeh.mode !== 'off') { setFocusAt(e.clientX, e.clientY); pan = null; focusDrag = true; return; }
     pan = { x: e.clientX, y: e.clientY, px: state.zoom.px, py: state.zoom.py };
     if (state.split < 0) holdTimer = setTimeout(() => { state.showOriginal = true; v.classList.add('comparing'); draw(); }, 180);
   });
@@ -507,6 +511,7 @@ function initGestures() {
       zoomAt(pinch.z * Math.hypot(a.x - b.x, a.y - b.y) / Math.max(1, pinch.d), pinch.u, pinch.w);
       return;
     }
+    if (focusDrag && pts.size === 1) { setFocusAt(e.clientX, e.clientY); return; }
     if (!pan) return;
     const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
     if (Math.hypot(dx, dy) > 6) { moved = true; stopOriginal(); }
@@ -521,6 +526,7 @@ function initGestures() {
     if (!pts.has(e.pointerId)) return;
     pts.delete(e.pointerId);
     if (pts.size < 2) pinch = null;
+    if (pts.size === 0 && focusDrag) { focusDrag = false; commit(true); layoutFocus(false); return; }
     if (pts.size === 0) {
       stopOriginal();
       if (pan && !moved) { // chạm đúp: 1× ↔ 2.5×
@@ -544,6 +550,62 @@ function initGestures() {
   v.addEventListener('contextmenu', (e) => e.preventDefault());
   $('#btn-zoom').addEventListener('click', () => { resetZoom(); draw(); });
 }
+
+// ---------- phông (xoá phông) ----------
+const BOKEH_P = { amount: ['Độ mờ', 0, 100], size: ['Vùng nét', 2, 100], feather: ['Chuyển', 5, 100] };
+function focusParams() {
+  const b = state.bokeh;
+  if (!state.full || b.mode === 'off' || b.amount <= 0) return null;
+  const ori = geoOri(), m = Math.min(ori[0], ori[1]);
+  return { mode: b.mode, cx: b.cx, cy: b.cy, r: b.size / 100 * m * (b.mode === 'band' ? 0.5 : 0.6), feather: b.feather / 100 * m * 0.6,
+    amount: b.amount, depth: b.depth ?? 0.5, range: 0.05 + b.feather / 100 * 0.4 };
+}
+function setFocusAt(x, y) {
+  const r = $('#frame').getBoundingClientRect(), v = currentView('edit');
+  state.bokeh.cx = v.origin[0] + (x - r.left) / r.width * v.size[0];
+  state.bokeh.cy = v.origin[1] + (y - r.top) / r.height * v.size[1];
+  layoutFocus(true); draw();
+}
+let focusHide = 0;
+function layoutFocus(show) {
+  const ui = $('#focus-ui'), f = focusParams();
+  ui.hidden = !f || state.tab !== 'tab-bokeh' || f.mode === 'depth';
+  if (ui.hidden) return;
+  const v = currentView('edit'), fr = $('#frame'), sx = fr.clientWidth / v.size[0], sy = fr.clientHeight / v.size[1];
+  const px = (f.cx - v.origin[0]) * sx, py = (f.cy - v.origin[1]) * sy;
+  ui.className = 'focus-ui ' + f.mode + (show ? ' show' : '');
+  const place = (el, rad) => {
+    if (f.mode === 'radial') Object.assign(el.style, { left: px - rad * sx + 'px', top: py - rad * sy + 'px', width: 2 * rad * sx + 'px', height: 2 * rad * sy + 'px' });
+    else Object.assign(el.style, { top: py - rad * sy + 'px', height: 2 * rad * sy + 'px' });
+  };
+  place($('.focus-core', ui), f.r); place($('.focus-edge', ui), f.r + f.feather);
+  clearTimeout(focusHide);
+  if (show) focusHide = setTimeout(() => ui.classList.remove('show'), 1400);
+}
+function refreshBokehUI() {
+  const b = state.bokeh;
+  for (const c of $$('#bokeh-modes .chip')) c.classList.toggle('active', c.dataset.mode === b.mode);
+  for (const c of $$('#bokeh-params .chip')) c.classList.toggle('active', c.dataset.p === state.bokehParam);
+  const [label, min, max] = BOKEH_P[state.bokehParam];
+  $('#bokeh-title').textContent = label;
+  dialB.configure({ min, max, value: b[state.bokehParam], def: { amount: 50, size: 22, feather: 35 }[state.bokehParam] });
+  showValue($('#bokeh-value'), String(b[state.bokehParam]));
+  const off = b.mode === 'off';
+  $('#bokeh-dial-wrap').classList.toggle('disabled', off);
+  for (const c of $$('#bokeh-params .chip')) c.disabled = off;
+  $('#bokeh-note').textContent = off ? 'Chọn kiểu xoá phông' : b.mode === 'depth' ? 'AI đoán độ sâu · chạm vào chủ thể để lấy nét' : 'Chạm hoặc kéo trên ảnh để chọn chỗ nét';
+}
+function initBokeh() {
+  for (const c of $$('#bokeh-modes .chip')) c.addEventListener('click', () => {
+    if (c.dataset.mode === 'depth' && !depthReady()) { askDepthModule(); return; }
+    state.bokeh.mode = c.dataset.mode;
+    refreshBokehUI(); layoutFocus(true); draw(); commit(true);
+  });
+  for (const c of $$('#bokeh-params .chip')) c.addEventListener('click', () => { state.bokehParam = c.dataset.p; refreshBokehUI(); });
+}
+// mô-đun AI (bước C) – chưa có
+function depthReady() { return false; }
+function askDepthModule() { toast('Xoá phông tự động (AI) sẽ có ở bản sau'); }
 
 // ---------- thanh gạt so sánh ----------
 function layoutSplit() {
@@ -595,7 +657,12 @@ async function main() {
   dialS = new Dial($('#dial-straighten'), { min: -90, max: 90, value: 0, def: 0, ppu: 7, onInput: onStraighten });
   dialS.onEnd = () => commit();
 
-  initTabs(); initGestures(); initSplit(); initCropDrag(); buildAdjust(); buildRatios();
+  dialB = new Dial($('#dial-bokeh'), {
+    min: 0, max: 100, value: 50, def: 50,
+    onInput: (v) => { state.bokeh[state.bokehParam] = v; showValue($('#bokeh-value'), String(v)); layoutFocus(true); draw(); },
+  });
+  dialB.onEnd = () => commit();
+  initTabs(); initGestures(); initSplit(); initCropDrag(); buildAdjust(); buildRatios(); initBokeh(); refreshBokehUI();
   const input = $('#file');
   for (const b of $$('[data-open]')) b.addEventListener('click', () => input.click());
   input.addEventListener('change', () => { openFile(input.files[0]); input.value = ''; });

@@ -34,6 +34,12 @@ uniform vec3 uBg;
 uniform float uSplit; // < 0: tắt; 0..1: bên trái là ảnh gốc
 // chỉnh cơ bản (đã quy đổi)
 uniform float uExposure, uContrast, uHighlights, uShadows, uSaturation, uTemp;
+// phông: 0 tắt, 1 vùng tròn, 2 dải ngang, 3 bản đồ độ sâu (AI). Toạ độ trong hệ F (giống uOrigin)
+uniform int uFocusMode;
+uniform vec2 uFocusC;
+uniform float uFocusR, uFocusF;
+uniform sampler2D uDepth;   // độ sâu 0 (xa) .. 1 (gần), cùng hướng với ảnh gốc
+uniform float uFocusDepth, uDepthRange;
 ${COMMON}
 vec3 srgbToP3(vec3 l) {
   return vec3(dot(vec3(0.822462, 0.177538, 0.0), l),
@@ -52,7 +58,12 @@ void main() {
   for (int i = 0; i < 3; i++) { if (i < uK) n = vec2(n.y, 1.0 - n.x); }
   vec3 c = texture(uImage, n).rgb;
   if (uSrcSRGB) c = oetf(srgbToP3(eotf(c)));
-  if (vUv.x < uSplit) { outColor = vec4(c, 1.0); return; }
+  // độ mờ của điểm này (0 = nét, 1 = mờ tối đa)
+  float coc = 0.0;
+  if (uFocusMode == 1) coc = smoothstep(uFocusR, uFocusR + uFocusF, length(q - uFocusC));
+  else if (uFocusMode == 2) coc = smoothstep(uFocusR, uFocusR + uFocusF, abs(q.y - uFocusC.y));
+  else if (uFocusMode == 3) coc = smoothstep(0.0, uDepthRange, abs(texture(uDepth, n).r - uFocusDepth));
+  if (vUv.x < uSplit) { outColor = vec4(c, 0.0); return; }
 
   // --- chỉnh cơ bản ---
   vec3 lin = eotf(c) * exp2(uExposure);
@@ -73,7 +84,46 @@ void main() {
     vec3 uvw = c * ((uLutSize - 1.0) / uLutSize) + 0.5 / uLutSize;
     c = mix(c, texture(uLut, uvw).rgb, uIntensity);
   }
-  outColor = vec4(c, 1.0);
+  outColor = vec4(c, coc);
+}`;
+
+// Lượt phông: gom mẫu theo đĩa (xoắn ốc vàng) trong ánh sáng tuyến tính.
+// - mỗi mẫu chỉ được tính nếu chính nó đủ mờ để "phủ" tới điểm này -> chủ thể nét không lem ra nền
+// - điểm sáng được khuếch đại -> đốm bokeh tròn, sáng rõ như ống kính
+const FRAGB = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uSrc;
+uniform vec2 uTexel;
+uniform float uRadius;   // bán kính mờ tối đa (pixel)
+uniform float uBoost;    // khuếch đại đốm sáng
+${COMMON}
+const int N = 96;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+void main() {
+  vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
+  vec4 s0 = textureLod(uSrc, uv, 0.0);
+  float r0 = s0.a * uRadius;
+  if (r0 < 0.5) { outColor = s0; return; }
+  // khoảng cách giữa các mẫu ~ r0*sqrt(pi/N) -> lấy mipmap tương ứng cho mượt, không lốm đốm
+  float lod = max(0.0, log2(r0 * 1.8 / sqrt(float(N))));
+  float rot = hash(gl_FragCoord.xy) * 6.2831853, jit = hash(gl_FragCoord.yx + 7.31);
+  vec3 acc = vec3(0.0); float wsum = 0.0;
+  for (int i = 0; i < N; i++) {
+    float t = (float(i) + jit) / float(N);
+    float rr = sqrt(t) * r0, a = float(i) * 2.39996323 + rot;
+    vec2 off = vec2(cos(a), sin(a)) * rr * uTexel;
+    vec4 sm = textureLod(uSrc, uv + off, lod);
+    float cover = smoothstep(rr - 1.5, rr + 1.5, sm.a * uRadius + 1.0);
+    vec3 lin = eotf(sm.rgb);
+    float L = dot(lin, vec3(0.2290, 0.6917, 0.0793));
+    float w = cover * (1.0 + uBoost * pow(smoothstep(0.45, 1.0, L), 2.0));
+    acc += lin * w; wsum += w;
+  }
+  vec3 lin0 = eotf(s0.rgb);
+  acc += lin0 * 0.5; wsum += 0.5;
+  outColor = vec4(oetf(acc / wsum), s0.a);
 }`;
 
 const FRAG2 = `#version 300 es
@@ -92,7 +142,9 @@ vec3 p3ToSrgb(vec3 l) {
 }
 void main() {
   vec2 uv = vec2(vUv.x, 1.0 - vUv.y); // texture trung gian lưu theo chiều GL
-  vec3 c = textureLod(uTex, uv, 0.0).rgb;
+  vec4 c4 = textureLod(uTex, uv, 0.0);
+  vec3 c = c4.rgb;
+  float sharpZone = 1.0 - smoothstep(0.05, 0.5, c4.a);   // vùng đã làm mờ: không làm nét lại
   // nắng: theo độ sáng TRUNG BÌNH VÙNG (bán kính lớn) – vùng vừa (mặt đất, cỏ, hoa) sáng lên + ấm nhẹ,
   // vùng rất sáng (trời) nén xuống cho mây có khối; chi tiết bên trong vùng giữ nguyên
   if (uSun != 0.0 && vUv.x >= uSplit) {
@@ -115,7 +167,7 @@ void main() {
        + textureLod(uTex, uv + vec2(0.0, o.y), uClarityLod).rgb + textureLod(uTex, uv - vec2(0.0, o.y), uClarityLod).rgb) * 0.15;
     vec3 Yw = vec3(0.2290, 0.6917, 0.0793);
     float L = dot(c, Yw), d = L - dot(bl, Yw);
-    float Ln = clamp(L + uClarity * 1.6 * d * 4.0 * L * (1.0 - L), 0.0, 1.0);
+    float Ln = clamp(L + sharpZone * uClarity * 1.6 * d * 4.0 * L * (1.0 - L), 0.0, 1.0);
     c = clamp(c * (Ln / max(L, 1e-4)), 0.0, 1.0);
   }
   if (uSharpen > 0.0 && vUv.x >= uSplit) {
@@ -126,7 +178,7 @@ void main() {
        + textureLod(uTex, uv + vec2(uTexel.x, -uTexel.y), 0.0).rgb + textureLod(uTex, uv + vec2(-uTexel.x, uTexel.y), 0.0).rgb;
     b /= 16.0;
     float d = dot(c - b, vec3(0.2290, 0.6917, 0.0793)); // chỉ làm nét độ sáng, không sinh viền màu
-    c = clamp(c + uSharpen * d, 0.0, 1.0);
+    c = clamp(c + sharpZone * uSharpen * d, 0.0, 1.0);
   }
   if (uOutSRGB) c = oetf(p3ToSrgb(eotf(c)));
   outColor = vec4(c, 1.0);
@@ -146,12 +198,27 @@ export class Renderer {
     }
     this.maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     this.p1 = this.#program(FRAG1, ['uImage', 'uLut', 'uLutSize', 'uIntensity', 'uHasLut', 'uSrcSRGB', 'uOrigin', 'uSize', 'uOriSize', 'uTheta', 'uK', 'uFlip', 'uBg',
-      'uExposure', 'uContrast', 'uHighlights', 'uShadows', 'uSaturation', 'uTemp', 'uSplit']);
+      'uExposure', 'uContrast', 'uHighlights', 'uShadows', 'uSaturation', 'uTemp', 'uSplit',
+      'uFocusMode', 'uFocusC', 'uFocusR', 'uFocusF', 'uDepth', 'uFocusDepth', 'uDepthRange']);
+    this.pb = this.#program(FRAGB, ['uSrc', 'uTexel', 'uRadius', 'uBoost']);
+    this.depthTex = null;
     this.p2 = this.#program(FRAG2, ['uTex', 'uTexel', 'uSharpen', 'uOutSRGB', 'uSplit', 'uClarity', 'uClarityLod', 'uSun', 'uSunLod']);
     this.#quad();
     this.imageTex = null;
     this.luts = new Map();
     this.fbo = null; this.fboTex = null; this.fboW = 0; this.fboH = 0;
+    this.fbo2 = null; this.fboTex2 = null;
+  }
+
+  /** Bản đồ độ sâu (Uint8 1 kênh, w×h, cùng hướng ảnh gốc). null để xoá. */
+  setDepth(data, w, h) {
+    const gl = this.gl;
+    if (this.depthTex) { gl.deleteTexture(this.depthTex); this.depthTex = null; }
+    if (!data) return;
+    this.depthTex = gl.createTexture();
+    this.#tex2d(this.depthTex, gl.LINEAR);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, data);
   }
 
   #shader(type, src) {
@@ -225,18 +292,25 @@ export class Renderer {
     this.luts.set(id, { tex: t, size: n });
   }
 
+  #makeTarget(w, h) {
+    const gl = this.gl;
+    const tex = gl.createTexture();
+    this.#tex2d(tex, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texStorage2D(gl.TEXTURE_2D, 1 + Math.floor(Math.log2(Math.max(w, h))), gl.RGBA8, w, h);
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    return [fbo, tex];
+  }
+
   #ensureFbo(w, h) {
     const gl = this.gl;
     if (this.fbo && this.fboW === w && this.fboH === h) return;
-    if (this.fboTex) gl.deleteTexture(this.fboTex);
-    this.fboTex = gl.createTexture();
-    this.#tex2d(this.fboTex, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    const levels = 1 + Math.floor(Math.log2(Math.max(w, h)));
-    gl.texStorage2D(gl.TEXTURE_2D, levels, gl.RGBA8, w, h);
-    this.fbo = this.fbo || gl.createFramebuffer();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.fboTex, 0);
+    for (const t of [this.fboTex, this.fboTex2]) if (t) gl.deleteTexture(t);
+    for (const f of [this.fbo, this.fbo2]) if (f) gl.deleteFramebuffer(f);
+    [this.fbo, this.fboTex] = this.#makeTarget(w, h);
+    [this.fbo2, this.fboTex2] = this.#makeTarget(w, h);
     this.fboW = w; this.fboH = h;
   }
 
@@ -249,7 +323,10 @@ export class Renderer {
    * @param {boolean} [o.outSRGB]
    * @param {number[]} [o.bg] màu nền ngoài ảnh (P3, 0..1)
    */
-  render({ lutId = null, intensity = 1, adjust = DEFAULT_ADJUST, view, outSRGB, bg = [0, 0, 0], split = -1 }) {
+  /**
+   * focus (phông): { mode: 'off'|'radial'|'band'|'depth', cx, cy (hệ F), r, feather (hệ F), amount 0..100, depth 0..1, range }
+   */
+  render({ lutId = null, intensity = 1, adjust = DEFAULT_ADJUST, view, outSRGB, bg = [0, 0, 0], split = -1, focus = null }) {
     const gl = this.gl;
     if (!this.imageTex || !view) return;
     const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
@@ -282,13 +359,39 @@ export class Renderer {
     gl.uniform1f(u.uSaturation, adjust.saturation / 100);
     gl.uniform1f(u.uTemp, adjust.temperature / 100);
     gl.uniform1f(u.uSplit, split);
+    const fm = { off: 0, radial: 1, band: 2, depth: 3 }[focus?.mode || 'off'] ?? 0;
+    const useDepth = fm === 3 && this.depthTex;
+    const on = (fm === 1 || fm === 2 || useDepth) && focus.amount > 0;
+    gl.uniform1i(u.uFocusMode, on ? fm : 0);
+    if (on) {
+      gl.uniform2f(u.uFocusC, focus.cx, focus.cy);
+      gl.uniform1f(u.uFocusR, focus.r); gl.uniform1f(u.uFocusF, Math.max(1, focus.feather));
+      gl.uniform1f(u.uFocusDepth, focus.depth ?? 0.5); gl.uniform1f(u.uDepthRange, Math.max(0.01, focus.range ?? 0.25));
+    }
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, useDepth ? this.depthTex : null); gl.uniform1i(u.uDepth, 2);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    let srcTex = this.fboTex;
+    if (on) {   // lượt phông
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.fboTex);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo2);
+      gl.useProgram(this.pb.p);
+      gl.uniform1i(this.pb.u.uSrc, 0);
+      gl.uniform2f(this.pb.u.uTexel, 1 / w, 1 / h);
+      // bán kính tối đa = 4% cạnh ngắn của ảnh (theo nội dung, không theo khung hiển thị)
+      const rF = focus.amount / 100 * 0.04 * Math.min(view.ori[0], view.ori[1]);
+      gl.uniform1f(this.pb.u.uRadius, rF * w / view.size[0]);
+      gl.uniform1f(this.pb.u.uBoost, 6.0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      srcTex = this.fboTex2;
+    }
 
     // lượt 2
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, w, h);
     gl.useProgram(this.p2.p);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.fboTex); gl.uniform1i(this.p2.u.uTex, 0);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, srcTex); gl.uniform1i(this.p2.u.uTex, 0);
     const clarity = (adjust.clarity || 0) / 100;
     const sun = (adjust.sun || 0) / 100;
     if (clarity !== 0 || sun !== 0) gl.generateMipmap(gl.TEXTURE_2D);

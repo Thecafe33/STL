@@ -50,6 +50,7 @@
           <span class="split-label left">Gốc</span><span id="split-label-right" class="split-label right">S1</span>
           <div class="split-line"><b class="split-knob" aria-label="Kéo để so sánh"></b></div>
         </div>
+        <div id="focus-ui" class="focus-ui" hidden><i class="focus-core"></i><i class="focus-edge"></i></div>
         <div id="crop-ui" class="crop-ui" hidden>
           <div class="crop-box">
             <i class="grid g1"></i><i class="grid g2"></i><i class="grid g3"></i><i class="grid g4"></i>
@@ -73,6 +74,7 @@
     <nav class="tabs glass pill" role="tablist">
       <button class="tab-btn" role="tab" aria-selected="true" data-tab="tab-looks">Màu</button>
       <button class="tab-btn" role="tab" aria-selected="false" data-tab="tab-adjust">Chỉnh</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="tab-bokeh">Phông</button>
       <button class="tab-btn" role="tab" aria-selected="false" data-tab="tab-crop">Cắt</button>
     </nav>
 
@@ -97,6 +99,26 @@
         <span id="adjust-value" class="value"></span>
       </div>
       <div class="dial-wrap"><div id="dial-adjust" class="dial"></div></div>
+    </div>
+
+    <div id="tab-bokeh" class="tab-panel" hidden>
+      <div id="bokeh-modes" class="chips">
+        <button class="chip" data-mode="off">Tắt</button>
+        <button class="chip" data-mode="radial">◎ Tròn</button>
+        <button class="chip" data-mode="band">☰ Dải</button>
+        <button class="chip" data-mode="depth">✦ Tự động (AI)</button>
+      </div>
+      <div id="bokeh-params" class="chips">
+        <button class="chip" data-p="amount">Độ mờ</button>
+        <button class="chip" data-p="size">Vùng nét</button>
+        <button class="chip" data-p="feather">Chuyển</button>
+      </div>
+      <div class="row-head">
+        <span id="bokeh-title" class="row-title">Độ mờ</span>
+        <span id="bokeh-note" class="note one-line">Chạm hoặc kéo trên ảnh để chọn chỗ nét</span>
+        <span id="bokeh-value" class="value"></span>
+      </div>
+      <div id="bokeh-dial-wrap" class="dial-wrap"><div id="dial-bokeh" class="dial"></div></div>
     </div>
 
     <div id="tab-crop" class="tab-panel" hidden>
