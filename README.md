@@ -27,3 +27,4 @@ Web app (PWA) chỉnh màu ảnh **chạy offline hoàn toàn** trên Android, t
 | `tools/` | Công cụ tạo bộ màu (Python) – xem `tools/README.md` |
 | `docs/SPEC.md` | Đặc tả dự án |
 | `samples/` | Ảnh mẫu Poco để nghiên cứu màu |
+| `docs/BOKEH.md` | Xoá phông: đã làm (bước A), kế hoạch AI (bước C), nguồn tham khảo |
