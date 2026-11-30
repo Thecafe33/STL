@@ -151,8 +151,15 @@ function renderThumbs(delay = 0) {
       const ctx = cv.getContext('2d');
       const s = Math.max(cv.width / ori[0], cv.height / ori[1]), w = ori[0] * s, h = ori[1] * s;
       ctx.drawImage(thumbR.canvas, (cv.width - w) / 2, (cv.height - h) / 2, w, h);
+      if ((card.dataset.id || null) === state.lookId) updateAmbient(cv);
     }
   }, delay);
+}
+
+/** Nền mờ lấy màu từ ảnh đang sửa (thumbnail của bộ màu đang chọn). */
+function updateAmbient(src) {
+  const c = $('#ambient');
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
 }
 
 function selectLook(id) {
@@ -162,6 +169,8 @@ function selectLook(id) {
   $('#look-title').textContent = l ? l.ten : 'Gốc';
   $('#look-note').textContent = l ? l.ghi_chu : 'Ảnh gốc, chưa áp bộ màu';
   $('#look-note').classList.remove('expanded');
+  const card = $$('.look').find((c) => (c.dataset.id || null) === id);
+  if (card && state.thumb) updateAmbient(card.querySelector('canvas'));
   $('#intensity').classList.toggle('disabled', !l);
   dialI.set(l ? state.intensity[id] : 0);
   showValue($('#intensity-value'), String(l ? state.intensity[id] : 0), '%');
