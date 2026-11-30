@@ -1,0 +1,38 @@
+{
+ "id": "O1",
+ "before": "(thư mục tạm – ảnh của người khác, không lưu)",
+ "after": "(thư mục tạm – ảnh của người khác, không lưu)",
+ "panels": [
+  [
+   0,
+   0,
+   1440,
+   1780
+  ]
+ ],
+ "mask": [
+  [
+   1300,
+   1760,
+   1440,
+   1800
+  ],
+  [
+   340,
+   1820,
+   1440,
+   1914
+  ]
+ ],
+ "samples": 400000,
+ "lam_smooth": 1.0,
+ "lam_prior": 0.02,
+ "max_r": 9,
+ "tone_match": 0.6,
+ "outdir": "(thư mục tạm – ảnh của người khác, không lưu)",
+ "ghi_chu": "Học từ 1 cặp ảnh gốc–đã chỉnh (ngỗng trên hồ, vivo X200 Pro). Ảnh cặp KHÔNG lưu trong repo.",
+ "buoc_sau": [
+  "Làm mềm: python3 tools/soften_lut.py O1_tho.png looks/O1 1.0 0.5 0 0 1.0 (giữ độ sáng riêng từng màu)",
+  "O1.1 = O1 nhưng giữ 65% sắc gốc ở màu gần trắng/xám (C<0.065)"
+ ]
+}
