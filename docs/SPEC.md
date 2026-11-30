@@ -117,6 +117,21 @@ Mọi chỉnh sửa đều **không phá huỷ ảnh gốc**: app chỉ lưu th�
 
 ---
 
+### 5.1 Nguyên tắc: không phủ lớp màu
+
+Bộ màu **không** được tạo bằng cách phủ một lớp màu hay "copy màu trung bình" (cách làm khiến ảnh giả). Mỗi bộ màu được tách thành các lớp đo và chỉnh **độc lập**, trong không gian màu cảm nhận **OKLCH** (độ sáng / độ đậm / sắc độ tách riêng):
+
+1. **Tone (chỉ độ sáng):** đường cong tương phản, độ nâng hoặc dìm vùng đen, độ mềm vùng sáng (roll-off). Không làm đổi màu.
+2. **Màu theo vùng sáng:** độ ngả màu của vùng tối / trung tính / sáng, chỉ đo trên các điểm gần trung tính (xám, trắng, đen).
+3. **Màu theo từng nhóm sắc độ:** đỏ, cam/da, vàng, xanh lá, xanh ngọc, xanh dương, tím, hồng. Mỗi nhóm được đo vị trí sắc độ, độ đậm, độ sáng trên ảnh Poco và trên ảnh mẫu, rồi **dịch đúng nhóm đó** về vị trí của ảnh mẫu. Giữa các nhóm chuyển tiếp mượt.
+4. **Độ đậm theo độ sáng:** ví dụ film thường nhạt màu ở vùng rất sáng và rất tối.
+5. **Da:** nhóm màu da có mục tiêu riêng, kèm mức bảo vệ.
+6. **Chống cháy và vỡ màu:** nén mềm thay vì cắt cứng khi màu vượt giới hạn.
+
+**Kiểm chứng bằng số:** sau khi áp, đo lại kết quả theo từng nhóm màu và từng vùng sáng rồi so với ảnh mẫu, xuất **bảng đo** (ví dụ: "Xanh lá: Poco 135° → mẫu 165° → kết quả 163° ✓"). Đạt cả số đo lẫn mắt nhìn mới đóng gói.
+
+**Giới hạn:** bộ màu là phép đổi màu toàn ảnh. Độ trong cục bộ, grain, halation, độ mềm của ống kính không nằm trong bộ màu. Nhóm màu nào không có trong ảnh mẫu sẽ được suy ra theo phong cách chung và được đánh dấu khi duyệt.
+
 ## 6. Phong cách giao diện
 
 Dựa trên 4 ảnh mẫu chủ dự án gửi:
