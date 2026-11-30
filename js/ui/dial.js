@@ -1,4 +1,5 @@
 // Thanh chỉnh dạng vòng quay có vạch (vạch đỏ cố định ở giữa, kéo ngang để đổi giá trị).
+import { tick, unlock } from './feedback.js';
 export class Dial {
   /**
    * @param {HTMLElement} host
@@ -20,10 +21,18 @@ export class Dial {
     this.draw();
   }
 
+  /** Đổi khoảng giá trị (dùng chung một thanh cho nhiều thông số). */
+  configure({ min, max, value, def }) {
+    Object.assign(this, { min, max, def: def ?? 0 });
+    this.canvas.setAttribute('aria-valuemin', String(min));
+    this.canvas.setAttribute('aria-valuemax', String(max));
+    this.value = NaN; this.set(value);
+  }
+
   set(v, emit = false) {
     v = Math.min(this.max, Math.max(this.min, Math.round(v / this.step) * this.step));
     if (v === this.value) return;
-    if (Math.floor(v / 10) !== Math.floor(this.value / 10) && navigator.vibrate) navigator.vibrate(4);
+    if (emit && !Number.isNaN(this.value)) tick(v % 10 === 0 || (this.min < 0 && v === 0));
     this.value = v;
     this.canvas.setAttribute('aria-valuenow', String(v));
     this.draw();
@@ -34,20 +43,20 @@ export class Dial {
     let startX = 0, startV = 0, id = null, lastTap = 0;
     const c = this.canvas;
     c.addEventListener('pointerdown', (e) => {
-      id = e.pointerId; startX = e.clientX; startV = this.value; c.setPointerCapture(id);
+      id = e.pointerId; startX = e.clientX; startV = this.value; c.setPointerCapture(id); unlock();
       const now = performance.now();
-      if (now - lastTap < 300) this.set(this.def, true); // chạm đúp: về mặc định
+      if (now - lastTap < 300) { this.set(this.def, true); this.onEnd?.(); } // chạm đúp: về mặc định
       lastTap = now;
     });
     c.addEventListener('pointermove', (e) => {
       if (e.pointerId !== id) return;
       this.set(startV - (e.clientX - startX) / this.ppu, true);
     });
-    const end = (e) => { if (e.pointerId === id) id = null; };
+    const end = (e) => { if (e.pointerId === id) { id = null; this.onEnd?.(); } };
     c.addEventListener('pointerup', end); c.addEventListener('pointercancel', end);
     c.addEventListener('keydown', (e) => {
       const d = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
-      if (d) { e.preventDefault(); this.set(this.value + d * this.step * (e.shiftKey ? 10 : 1), true); }
+      if (d) { e.preventDefault(); this.set(this.value + d * this.step * (e.shiftKey ? 10 : 1), true); this.onEnd?.(); }
     });
   }
 
@@ -60,7 +69,7 @@ export class Dial {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     const css = getComputedStyle(this.host);
-    const tick = css.getPropertyValue('--tick').trim() || '#888';
+    const tickColor = css.getPropertyValue('--tick').trim() || '#888';
     const marker = css.getPropertyValue('--marker').trim() || '#ff3b30';
     const cx = w / 2, R = w * 1.1, top = 16;
     // vạch theo cung tròn
@@ -72,10 +81,10 @@ export class Dial {
       const dx = x - cx;
       const y = top + (R - Math.sqrt(Math.max(0, R * R - dx * dx)));
       const major = v % 10 === 0, mid = v % 5 === 0;
-      const len = major ? 22 : mid ? 15 : 10;
+      const len = v === 0 && this.min < 0 ? 28 : major ? 22 : mid ? 15 : 10;
       const fade = Math.max(0, 1 - Math.abs(dx) / cx);
       ctx.globalAlpha = 0.15 + 0.85 * fade * fade;
-      ctx.strokeStyle = tick; ctx.lineWidth = major ? 1.6 : 1;
+      ctx.strokeStyle = tickColor; ctx.lineWidth = major ? 1.6 : 1;
       ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + len); ctx.stroke();
     }
     // chấm đỏ dọc cung phía trên

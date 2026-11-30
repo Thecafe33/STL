@@ -1,6 +1,7 @@
-// STL – See The Light · điều khiển giao diện (giai đoạn 0)
-import { Renderer } from './gl.js';
+// STL – See The Light · điều khiển giao diện
+import { Renderer, DEFAULT_ADJUST } from './gl.js';
 import { decode, shrink, detectColorSpace, injectIcc, fileName } from './image-io.js';
+import { RATIOS, oriSize, rotatedHalf, inside, fit, maxRect } from './geom.js';
 import { Dial } from './ui/dial.js';
 import { dotText } from './ui/dots.js';
 
@@ -9,31 +10,68 @@ const THUMB_MAX = 360;
 const JPEG_QUALITY = 0.95;
 let LUT_N = 33;
 
-const $ = (s, r = document) => r.querySelector(s);
-const state = {
-  looks: [],            // từ looks/looks.json
-  lookId: null,         // null = ảnh gốc
-  intensity: {},        // id -> 0..100
-  file: null, srcSRGB: false, full: null, preview: null, thumb: null,
-  showOriginal: false, busy: false,
-};
-let view, thumbR, p3Icc;
+const ADJUST = [
+  { id: 'exposure', label: 'Phơi sáng', min: -100, max: 100 },
+  { id: 'contrast', label: 'Tương phản', min: -100, max: 100 },
+  { id: 'highlights', label: 'Vùng sáng', min: -100, max: 100 },
+  { id: 'shadows', label: 'Vùng tối', min: -100, max: 100 },
+  { id: 'saturation', label: 'Bão hoà', min: -100, max: 100 },
+  { id: 'temperature', label: 'Nhiệt độ', min: -100, max: 100 },
+  { id: 'sharpen', label: 'Làm nét', min: 0, max: 100 },
+];
 
-// ---------- tiện ích lưu cài đặt nhỏ (có thể không dùng được) ----------
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const rad = (halfDeg) => (halfDeg / 2) * Math.PI / 180; // góc làm thẳng lưu theo nửa độ
+
+const state = {
+  looks: [], lookId: null, intensity: {},
+  adjust: { ...DEFAULT_ADJUST }, adjustParam: 'exposure',
+  geo: { k: 0, flip: false, theta: 0, crop: null, ratio: 'free', auto: true },
+  file: null, srcSRGB: false, full: null, preview: null, thumb: null,
+  tab: 'tab-looks', showOriginal: false, busy: false,
+  zoom: { z: 1, px: 0, py: 0 },   // phóng to khi xem (không ảnh hưởng ảnh lưu)
+  split: -1,                      // thanh gạt so sánh: -1 tắt, 0..1 vị trí
+};
+let view, thumbR, p3Icc, dialI, dialA, dialS;
+
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* bỏ qua */ } },
 };
 
-function toast(msg, ms = 2600) {
+function toast(msg, ms = 2400) {
   const t = $('#toast');
   t.textContent = msg; t.classList.add('show');
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms);
 }
+function busy(on, text = 'Đang xử lý…') { state.busy = on; $('#busy').hidden = !on; $('#busy-text').textContent = text; }
+const sign = (v) => (v > 0 ? '+' + v : String(v));
+function showValue(el, text, unit) { el.innerHTML = dotText(text) + (unit ? `<span class="pct">${unit}</span>` : ''); }
 
-function busy(on, text = 'Đang xử lý…') {
-  state.busy = on;
-  $('#busy').hidden = !on; $('#busy-text').textContent = text;
+// ---------- lịch sử: hoàn tác / làm lại ----------
+const history = { list: [], i: -1, timer: 0 };
+const snapshot = () => JSON.stringify({ lookId: state.lookId, intensity: state.intensity, adjust: state.adjust, geo: state.geo });
+function commit(now = false) {
+  clearTimeout(history.timer);
+  const run = () => {
+    const s = snapshot();
+    if (history.list[history.i] === s) return;
+    history.list = history.list.slice(0, history.i + 1); history.list.push(s); history.i++;
+    if (history.list.length > 100) { history.list.shift(); history.i--; }
+    updateHistoryButtons();
+  };
+  if (now) run(); else history.timer = setTimeout(run, 300);
+}
+function restore(i) {
+  history.i = i;
+  const s = JSON.parse(history.list[i]);
+  Object.assign(state, { lookId: s.lookId, intensity: s.intensity, adjust: s.adjust, geo: s.geo });
+  refreshAll(); updateHistoryButtons();
+}
+function updateHistoryButtons() {
+  $('#btn-undo').disabled = history.i <= 0;
+  $('#btn-redo').disabled = history.i >= history.list.length - 1;
 }
 
 // ---------- giao diện sáng / tối ----------
@@ -41,154 +79,16 @@ function initTheme() {
   const saved = store.get('stl-theme');
   if (saved) document.documentElement.dataset.theme = saved;
   $('#btn-theme').addEventListener('click', () => {
-    const cur = document.documentElement.dataset.theme
-      || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    const cur = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     const next = cur === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = next;
     store.set('stl-theme', next);
-    dial?.draw();
+    [dialI, dialA, dialS].forEach((d) => d.draw());
   });
 }
 
-// ---------- tải bộ màu ----------
-async function loadLooks() {
-  const meta = await (await fetch('looks/looks.json')).json();
-  state.looks = meta.bo_mau;
-  LUT_N = meta.kich_thuoc_lut;
-  for (const l of state.looks) {
-    const rgba = await lutData(l);
-    view.addLut(l.id, rgba, LUT_N);
-    thumbR.addLut(l.id, rgba, LUT_N);
-    state.intensity[l.id] = l.cuong_do_mac_dinh ?? 100;
-  }
-  p3Icc = new Uint8Array(await (await fetch('assets/p3.icc')).arrayBuffer());
-}
-
-// ---------- thẻ bộ màu ----------
-function buildCards() {
-  const wrap = $('#looks');
-  wrap.innerHTML = '';
-  const items = [{ id: null, ten: 'Gốc', ghi_chu: 'Ảnh gốc, chưa áp bộ màu.' }, ...state.looks];
-  for (const l of items) {
-    const b = document.createElement('button');
-    b.className = 'look';
-    b.dataset.id = l.id ?? '';
-    b.innerHTML = `<canvas class="look-thumb" width="120" height="160"></canvas><span class="look-name">${l.ten}</span>`;
-    b.addEventListener('click', () => { selectLook(l.id); b.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }); });
-    wrap.appendChild(b);
-  }
-  wrap.addEventListener('scroll', tiltCards, { passive: true });
-  requestAnimationFrame(tiltCards);
-}
-
-function tiltCards() {
-  const wrap = $('#looks'), mid = wrap.scrollLeft + wrap.clientWidth / 2;
-  for (const el of wrap.children) {
-    const c = el.offsetLeft + el.offsetWidth / 2, d = (c - mid) / wrap.clientWidth;
-    const k = Math.max(-1, Math.min(1, d * 1.6));
-    el.style.transform = `perspective(600px) rotateY(${-k * 22}deg) scale(${1 - Math.abs(k) * 0.1})`;
-  }
-}
-
-function renderThumbs() {
-  if (!state.thumb) return;
-  const cards = [...document.querySelectorAll('.look')];
-  for (const card of cards) {
-    const cv = card.querySelector('canvas');
-    const id = card.dataset.id || null;
-    // vẽ thumbnail cắt vừa khung 3:4
-    const iw = state.thumb.width, ih = state.thumb.height, tw = cv.width, th = cv.height;
-    thumbR.resize(iw, ih);
-    thumbR.render({ lutId: id, intensity: 1, outSRGB: true });
-    const ctx = cv.getContext('2d');
-    const s = Math.max(tw / iw, th / ih), w = iw * s, h = ih * s;
-    ctx.drawImage(thumbR.canvas, (tw - w) / 2, (th - h) / 2, w, h);
-  }
-}
-
-function selectLook(id) {
-  state.lookId = id;
-  for (const c of document.querySelectorAll('.look')) c.classList.toggle('active', (c.dataset.id || null) === id);
-  const l = state.looks.find((x) => x.id === id);
-  $('#look-note').textContent = l ? l.ghi_chu : 'Ảnh gốc, chưa áp bộ màu.';
-  $('#look-title').textContent = l ? l.ten : 'Gốc';
-  $('#intensity').classList.toggle('disabled', !l);
-  dial.set(l ? state.intensity[id] : 0);
-  showValue(l ? state.intensity[id] : 0);
-  draw();
-}
-
-function showValue(v) { $('#intensity-value').innerHTML = dotText(String(v).padStart(3, ' ')) + '<span class="pct">%</span>'; }
-
-// ---------- vẽ ảnh ----------
-function fitCanvas() {
-  if (!state.preview) return;
-  const stage = $('#viewer'), cv = $('#view');
-  const sw = stage.clientWidth, sh = stage.clientHeight;
-  const iw = state.preview.width, ih = state.preview.height;
-  const s = Math.min(sw / iw, sh / ih);
-  const cw = Math.max(1, Math.floor(iw * s)), ch = Math.max(1, Math.floor(ih * s));
-  cv.style.width = cw + 'px'; cv.style.height = ch + 'px';
-  const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  view.resize(Math.min(iw, Math.round(cw * dpr)), Math.min(ih, Math.round(ch * dpr)));
-}
-
-let raf = 0;
-function draw() {
-  cancelAnimationFrame(raf);
-  raf = requestAnimationFrame(() => {
-    if (!state.preview) return;
-    const on = !state.showOriginal && state.lookId;
-    view.render({ lutId: on ? state.lookId : null, intensity: on ? state.intensity[state.lookId] / 100 : 0 });
-  });
-}
-
-// ---------- mở ảnh ----------
-async function openFile(file) {
-  if (!file) return;
-  busy(true, 'Đang mở ảnh…');
-  try {
-    const head = new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer());
-    state.srcSRGB = detectColorSpace(head) !== 'p3';
-    state.full?.close?.();
-    const { full, preview } = await decode(file, PREVIEW_MAX);
-    if (Math.max(full.width, full.height) > view.maxTex) toast(`Ảnh rất lớn – sẽ xuất ở tối đa ${view.maxTex}px`);
-    Object.assign(state, { file, full, preview, thumb: await shrink(preview, THUMB_MAX) });
-    view.setImage(preview, state.srcSRGB);
-    thumbR.setImage(state.thumb, state.srcSRGB);
-    document.body.classList.add('has-image');
-    fitCanvas(); renderThumbs(); draw();
-    $('#img-info').textContent = `${full.width} × ${full.height} · ${state.srcSRGB ? 'sRGB' : 'Display P3'}`;
-  } catch (e) {
-    console.error(e);
-    toast('Không mở được ảnh này. Hãy dùng ảnh JPG/PNG/WebP (HEIC chưa hỗ trợ).', 4000);
-  } finally { busy(false); }
-}
-
-// ---------- xuất ảnh ----------
-async function exportImage() {
-  if (!state.full || state.busy) return null;
-  busy(true, 'Đang xuất ảnh chất lượng gốc…');
-  try {
-    let src = state.full;
-    const max = view.maxTex;
-    if (Math.max(src.width, src.height) > max) src = await shrink(src, max);
-    const off = new OffscreenCanvas(src.width, src.height);
-    const r = new Renderer(off, { preserve: true });
-    for (const l of state.looks) r.addLut(l.id, await lutData(l), LUT_N);
-    r.setImage(src, state.srcSRGB);
-    r.render({ lutId: state.lookId, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, outSRGB: false });
-    const blob = await off.convertToBlob({ type: 'image/jpeg', quality: JPEG_QUALITY });
-    const bytes = injectIcc(await blob.arrayBuffer(), p3Icc); // giá trị là P3 -> gắn hồ sơ Display P3
-    r.gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return new File([bytes], fileName(state.lookId), { type: 'image/jpeg' });
-  } catch (e) {
-    console.error(e); toast('Xuất ảnh thất bại: ' + e.message, 4000); return null;
-  } finally { busy(false); }
-}
-
+// ---------- bộ màu ----------
 const lutCache = new Map();
-/** Đọc ảnh dải LUT (PNG) thành mảng RGBA, giữ nguyên giá trị (không chuyển màu). */
 async function lutData(l) {
   if (!lutCache.has(l.id)) {
     const blob = await (await fetch('looks/' + l.file)).blob();
@@ -200,78 +100,490 @@ async function lutData(l) {
   return lutCache.get(l.id);
 }
 
-async function save() {
-  const f = await exportImage(); if (!f) return;
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(f); a.download = f.name;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  toast(`Đã lưu ${f.name} vào thư mục Download`);
+async function loadLooks() {
+  const meta = await (await fetch('looks/looks.json')).json();
+  state.looks = meta.bo_mau; LUT_N = meta.kich_thuoc_lut;
+  for (const l of state.looks) {
+    const rgba = await lutData(l);
+    view.addLut(l.id, rgba, LUT_N); thumbR.addLut(l.id, rgba, LUT_N);
+    state.intensity[l.id] = l.cuong_do_mac_dinh ?? 100;
+  }
+  p3Icc = new Uint8Array(await (await fetch('assets/p3.icc')).arrayBuffer());
 }
 
-async function share() {
-  const f = await exportImage(); if (!f) return;
-  if (navigator.canShare?.({ files: [f] })) {
-    try { await navigator.share({ files: [f], title: 'STL' }); } catch { /* người dùng huỷ */ }
-  } else {
-    toast('Thiết bị không hỗ trợ chia sẻ – đã chuyển sang lưu vào máy');
-    const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click();
+function buildCards() {
+  const wrap = $('#looks');
+  wrap.innerHTML = '';
+  for (const l of [{ id: null, ten: 'Gốc' }, ...state.looks]) {
+    const b = document.createElement('button');
+    b.className = 'look'; b.dataset.id = l.id ?? '';
+    b.innerHTML = `<canvas class="look-thumb" width="120" height="160"></canvas><span class="look-name">${l.ten}</span>`;
+    b.addEventListener('click', () => { selectLook(l.id); commit(true); centerCard(b, true); });
+    wrap.appendChild(b);
   }
+  wrap.addEventListener('scroll', tiltCards, { passive: true });
+}
+function centerCard(el, smooth) {
+  const wrap = $('#looks');
+  wrap.scrollTo({ left: el.offsetLeft + el.offsetWidth / 2 - wrap.clientWidth / 2, behavior: smooth ? 'smooth' : 'auto' });
+  requestAnimationFrame(tiltCards);
+}
+function tiltCards() {
+  const wrap = $('#looks'), mid = wrap.scrollLeft + wrap.clientWidth / 2;
+  for (const el of wrap.children) {
+    const d = (el.offsetLeft + el.offsetWidth / 2 - mid) / Math.max(1, wrap.clientWidth);
+    const k = Math.max(-1, Math.min(1, d * 1.6));
+    el.style.transform = `perspective(600px) rotateY(${-k * 18}deg) scale(${1 - Math.abs(k) * 0.08})`;
+  }
+}
+
+let thumbTimer = 0;
+function renderThumbs(delay = 0) {
+  clearTimeout(thumbTimer);
+  thumbTimer = setTimeout(() => {
+    if (!state.thumb) return;
+    const t = state.thumb, ori = oriSize(t.width, t.height, state.geo.k);
+    thumbR.resize(ori[0], ori[1]);
+    const v = { origin: [-ori[0] / 2, -ori[1] / 2], size: ori, ori, theta: 0, k: state.geo.k, flip: state.geo.flip };
+    for (const card of $$('.look')) {
+      const cv = card.querySelector('canvas'), id = card.dataset.id || null;
+      thumbR.render({ lutId: id, intensity: 1, adjust: { ...state.adjust, sharpen: 0 }, view: v, outSRGB: true });
+      const ctx = cv.getContext('2d');
+      const s = Math.max(cv.width / ori[0], cv.height / ori[1]), w = ori[0] * s, h = ori[1] * s;
+      ctx.drawImage(thumbR.canvas, (cv.width - w) / 2, (cv.height - h) / 2, w, h);
+    }
+  }, delay);
+}
+
+function selectLook(id) {
+  state.lookId = id;
+  for (const c of $$('.look')) c.classList.toggle('active', (c.dataset.id || null) === id);
+  const l = state.looks.find((x) => x.id === id);
+  $('#look-title').textContent = l ? l.ten : 'Gốc';
+  $('#look-note').textContent = l ? l.ghi_chu : 'Ảnh gốc, chưa áp bộ màu';
+  $('#look-note').classList.remove('expanded');
+  $('#intensity').classList.toggle('disabled', !l);
+  dialI.set(l ? state.intensity[id] : 0);
+  showValue($('#intensity-value'), String(l ? state.intensity[id] : 0), '%');
+  layoutSplit(); draw();
+}
+
+// ---------- chỉnh cơ bản ----------
+function buildAdjust() {
+  const wrap = $('#adjust-chips');
+  for (const a of ADJUST) {
+    const b = document.createElement('button');
+    b.className = 'chip'; b.dataset.id = a.id; b.textContent = a.label;
+    b.addEventListener('click', () => selectAdjust(a.id));
+    wrap.appendChild(b);
+  }
+}
+function selectAdjust(id) {
+  state.adjustParam = id;
+  const a = ADJUST.find((x) => x.id === id);
+  $('#adjust-title').textContent = a.label;
+  dialA.configure({ min: a.min, max: a.max, value: state.adjust[id], def: 0 });
+  refreshAdjustUI();
+}
+function refreshAdjustUI() {
+  for (const c of $$('#adjust-chips .chip')) {
+    c.classList.toggle('active', c.dataset.id === state.adjustParam);
+    c.classList.toggle('changed', state.adjust[c.dataset.id] !== 0);
+  }
+  showValue($('#adjust-value'), sign(state.adjust[state.adjustParam]));
+}
+
+// ---------- cắt / xoay ----------
+function geoOri() { return state.full ? oriSize(state.full.width, state.full.height, state.geo.k) : [1, 1]; }
+function ratioValue() {
+  const r = RATIOS.find((x) => x.id === state.geo.ratio)?.r;
+  if (r) return r;
+  const c = state.geo.crop; return c ? c.w / c.h : null;
+}
+function resetCrop() { state.geo.crop = maxRect(RATIOS.find((x) => x.id === state.geo.ratio)?.r ?? null, geoOri(), rad(state.geo.theta)); state.geo.auto = true; }
+function buildRatios() {
+  const wrap = $('#ratio-chips');
+  for (const r of RATIOS) {
+    const b = document.createElement('button');
+    b.className = 'chip'; b.dataset.id = r.id; b.textContent = r.label;
+    b.addEventListener('click', () => { state.geo.ratio = r.id; resetCrop(); refreshCropUI(); fitCanvas(); draw(); commit(true); });
+    wrap.appendChild(b);
+  }
+}
+function refreshCropUI() {
+  for (const c of $$('#ratio-chips .chip')) c.classList.toggle('active', c.dataset.id === state.geo.ratio);
+  dialS.set(state.geo.theta);
+  showValue($('#straighten-value'), sign(state.geo.theta / 2), '°');
+  layoutCropBox();
+}
+
+/**
+ * Vùng cần vẽ trong hệ F.
+ * mode 'crop': toàn bộ ảnh đã xoay (tab Cắt) · 'edit': khung cắt có tính zoom · 'export': khung cắt
+ */
+function currentView(mode = state.tab === 'tab-crop' ? 'crop' : 'edit') {
+  const ori = geoOri(), th = rad(state.geo.theta);
+  let origin, size;
+  if (mode === 'crop') { const h = rotatedHalf(ori, th); origin = [-h[0], -h[1]]; size = [2 * h[0], 2 * h[1]]; }
+  else {
+    const c = state.geo.crop, z = mode === 'edit' ? state.zoom.z : 1;
+    const w = c.w / z, h = c.h / z;
+    const cx = c.cx + (mode === 'edit' ? state.zoom.px : 0), cy = c.cy + (mode === 'edit' ? state.zoom.py : 0);
+    origin = [cx - w / 2, cy - h / 2]; size = [w, h];
+  }
+  return { origin, size, ori, theta: th, k: state.geo.k, flip: state.geo.flip };
+}
+
+// ---------- zoom ----------
+function clampZoom() {
+  const z = state.zoom, c = state.geo.crop;
+  z.z = Math.min(8, Math.max(1, z.z));
+  const mx = (c.w - c.w / z.z) / 2, my = (c.h - c.h / z.z) / 2;
+  z.px = Math.min(mx, Math.max(-mx, z.px)); z.py = Math.min(my, Math.max(-my, z.py));
+  const b = $('#btn-zoom');
+  b.hidden = z.z <= 1.01; b.textContent = (Math.round(z.z * 10) / 10) + '× · đặt lại';
+}
+function resetZoom() { state.zoom = { z: 1, px: 0, py: 0 }; clampZoom(); }
+/** Zoom tới z, giữ nguyên điểm ảnh dưới vị trí màn hình (u,v ∈ 0..1 trong khung). */
+function zoomAt(z, u, v) {
+  const before = currentView('edit');
+  const fx = before.origin[0] + u * before.size[0], fy = before.origin[1] + v * before.size[1];
+  const c = state.geo.crop;
+  state.zoom.z = Math.min(8, Math.max(1, z));
+  const w = c.w / state.zoom.z, h = c.h / state.zoom.z;
+  state.zoom.px = fx - u * w + w / 2 - c.cx; state.zoom.py = fy - v * h + h / 2 - c.cy;
+  clampZoom(); draw();
+}
+
+function layoutCropBox() {
+  const ui = $('#crop-ui');
+  ui.hidden = state.tab !== 'tab-crop' || !state.full;
+  if (ui.hidden) return;
+  const v = currentView(), c = state.geo.crop, fw = ui.clientWidth, fh = ui.clientHeight;
+  const box = $('.crop-box', ui);
+  box.style.left = ((c.cx - c.w / 2 - v.origin[0]) / v.size[0] * fw) + 'px';
+  box.style.top = ((c.cy - c.h / 2 - v.origin[1]) / v.size[1] * fh) + 'px';
+  box.style.width = (c.w / v.size[0] * fw) + 'px';
+  box.style.height = (c.h / v.size[1] * fh) + 'px';
+}
+
+function initCropDrag() {
+  const ui = $('#crop-ui');
+  let drag = null;
+  ui.addEventListener('pointerdown', (e) => {
+    const h = e.target.closest('.h');
+    const inBox = e.target.closest('.crop-box');
+    if (!h && !inBox) return;
+    e.preventDefault(); ui.setPointerCapture(e.pointerId);
+    const v = currentView();
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, start: { ...state.geo.crop }, handle: h ? h.dataset.h.split(',').map(Number) : null,
+      sx: v.size[0] / ui.clientWidth, sy: v.size[1] / ui.clientHeight };
+  });
+  ui.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = (e.clientX - drag.x) * drag.sx, dy = (e.clientY - drag.y) * drag.sy;
+    const ori = geoOri(), th = rad(state.geo.theta), s0 = drag.start;
+    const make = (t) => {
+      if (!drag.handle) return { ...s0, cx: s0.cx + dx * t, cy: s0.cy + dy * t };
+      const [hx, hy] = drag.handle, minS = Math.max(ori[0], ori[1]) * 0.05;
+      const ox = s0.cx - hx * s0.w / 2, oy = s0.cy - hy * s0.h / 2;      // góc đối diện đứng yên
+      let w = Math.max(minS, hx * (s0.cx + hx * s0.w / 2 + dx * t - ox));
+      let h = Math.max(minS, hy * (s0.cy + hy * s0.h / 2 + dy * t - oy));
+      const r = RATIOS.find((x) => x.id === state.geo.ratio)?.r;
+      if (r) { if (w / r > h) h = w / r; else w = h * r; }
+      return { cx: ox + hx * w / 2, cy: oy + hy * h / 2, w, h };
+    };
+    let next = make(1);
+    if (!inside(next, ori, th)) { // đi được bao nhiêu thì đi
+      let lo = 0, hi = 1;
+      for (let i = 0; i < 20; i++) { const m = (lo + hi) / 2; if (inside(make(m), ori, th)) lo = m; else hi = m; }
+      next = make(lo);
+      if (!inside(next, ori, th)) return;
+    }
+    state.geo.crop = next; state.geo.auto = false;
+    layoutCropBox();
+  });
+  const end = (e) => { if (drag && e.pointerId === drag.id) { drag = null; commit(true); } };
+  ui.addEventListener('pointerup', end); ui.addEventListener('pointercancel', end);
+
+  $('#btn-rotate').addEventListener('click', () => {
+    const r = RATIOS.find((x) => x.id === state.geo.ratio);
+    state.geo.k = (state.geo.k + 1) % 4;
+    if (r?.r && r.r !== 1) { const sw = RATIOS.find((x) => x.r && Math.abs(x.r - 1 / r.r) < 1e-6); if (sw) state.geo.ratio = sw.id; }
+    resetCrop(); refreshCropUI(); fitCanvas(); draw(); renderThumbs(); commit(true);
+  });
+  $('#btn-flip').addEventListener('click', () => {
+    state.geo.flip = !state.geo.flip;
+    state.geo.crop = fit({ ...state.geo.crop, cx: -state.geo.crop.cx }, geoOri(), rad(state.geo.theta));
+    refreshCropUI(); draw(); renderThumbs(); commit(true);
+  });
+  $('#btn-crop-reset').addEventListener('click', () => {
+    Object.assign(state.geo, { k: 0, flip: false, theta: 0, ratio: 'free' });
+    resetCrop(); refreshCropUI(); fitCanvas(); draw(); renderThumbs(); commit(true);
+  });
+}
+
+function onStraighten(v) {
+  state.geo.theta = v;
+  const ori = geoOri(), th = rad(v);
+  if (state.geo.auto) state.geo.crop = maxRect(ratioValue(), ori, th);
+  else state.geo.crop = fit(state.geo.crop, ori, th);
+  showValue($('#straighten-value'), sign(v / 2), '°');
+  fitCanvas(); layoutCropBox(); draw();
+}
+
+// ---------- vẽ ----------
+function fitCanvas() {
+  if (!state.preview) return;
+  const frame = $('#frame'), cv = $('#view'), vw = $('#viewer');
+  const v = currentView(state.tab === 'tab-crop' ? 'crop' : 'export');
+  const sw = vw.clientWidth, sh = vw.clientHeight;
+  const s = Math.min(sw / v.size[0], sh / v.size[1]);
+  const cw = Math.max(1, Math.floor(v.size[0] * s)), ch = Math.max(1, Math.floor(v.size[1] * s));
+  frame.style.width = cw + 'px'; frame.style.height = ch + 'px';
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  view.resize(Math.max(1, Math.min(4096, Math.round(cw * dpr))), Math.max(1, Math.min(4096, Math.round(ch * dpr))));
+  layoutSplit();
+  layoutCropBox();
+}
+
+function bgColor() {
+  const dark = (document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
+  return dark ? [0.05, 0.05, 0.055] : [0.945, 0.945, 0.937];
+}
+
+let raf = 0;
+function draw() {
+  cancelAnimationFrame(raf);
+  raf = requestAnimationFrame(() => {
+    if (!state.preview || !state.geo.crop) return;
+    const orig = state.showOriginal;
+    const on = !orig && state.lookId;
+    view.render({
+      lutId: on ? state.lookId : null, intensity: on ? state.intensity[state.lookId] / 100 : 0,
+      adjust: orig ? DEFAULT_ADJUST : state.adjust, view: currentView(), bg: bgColor(),
+      split: state.split >= 0 && state.tab !== 'tab-crop' && !orig ? state.split : -1,
+    });
+  });
+}
+
+function refreshAll() {
+  selectLook(state.lookId);
+  const card = $$('.look').find((c) => (c.dataset.id || null) === state.lookId);
+  if (card) centerCard(card, false);
+  selectAdjust(state.adjustParam);
+  clampZoom(); refreshCropUI(); fitCanvas(); draw(); renderThumbs();
+}
+
+// ---------- mở ảnh ----------
+async function openFile(file) {
+  if (!file) return;
+  busy(true, 'Đang mở ảnh…');
+  try {
+    const head = new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer());
+    const srcSRGB = detectColorSpace(head) !== 'p3';
+    const { full, preview } = await decode(file, PREVIEW_MAX);
+    if (Math.max(full.width, full.height) > view.maxTex) toast(`Ảnh rất lớn – sẽ xuất ở tối đa ${view.maxTex}px`);
+    state.full?.close?.();
+    Object.assign(state, { file, full, preview, srcSRGB, thumb: await shrink(preview, THUMB_MAX) });
+    state.adjust = { ...DEFAULT_ADJUST };
+    state.geo = { k: 0, flip: false, theta: 0, crop: null, ratio: 'free', auto: true };
+    resetCrop();
+    const viewSrc = Math.max(full.width, full.height) > view.maxTex ? await shrink(full, view.maxTex) : full;
+    view.setImage(viewSrc, srcSRGB, { mipmap: true }); thumbR.setImage(state.thumb, srcSRGB);
+    resetZoom();
+    document.body.classList.add('has-image');
+    $('#btn-save').disabled = false;
+    history.list = []; history.i = -1;
+    refreshAll(); commit(true);
+  } catch (e) {
+    console.error(e);
+    toast('Không mở được ảnh này. Hãy dùng JPG/PNG/WebP.', 3500);
+  } finally { busy(false); }
+}
+
+// ---------- lưu ảnh ----------
+async function save() {
+  if (!state.full || state.busy) return;
+  busy(true, 'Đang lưu ảnh…');
+  try {
+    const v = currentView('export');
+    let w = Math.round(v.size[0]), h = Math.round(v.size[1]);
+    const max = view.maxTex, s = Math.min(1, max / Math.max(w, h));
+    w = Math.max(1, Math.round(w * s)); h = Math.max(1, Math.round(h * s));
+    const off = new OffscreenCanvas(w, h);
+    const r = new Renderer(off, { preserve: true });
+    if (state.lookId) r.addLut(state.lookId, await lutData(state.looks.find((l) => l.id === state.lookId)), LUT_N);
+    r.setImage(state.full, state.srcSRGB);
+    r.render({ lutId: state.lookId, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: state.adjust, view: v, outSRGB: false });
+    const blob = await off.convertToBlob({ type: 'image/jpeg', quality: JPEG_QUALITY });
+    const bytes = injectIcc(await blob.arrayBuffer(), p3Icc); // giá trị là P3 -> gắn hồ sơ Display P3
+    r.gl.getExtension('WEBGL_lose_context')?.loseContext();
+    const f = new File([bytes], fileName(state.lookId), { type: 'image/jpeg' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(f); a.download = f.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    toast('Đã lưu vào Download');
+  } catch (e) {
+    console.error(e); toast('Lưu ảnh thất bại: ' + e.message, 4000);
+  } finally { busy(false); }
 }
 
 // ---------- tab ----------
 function initTabs() {
-  for (const t of document.querySelectorAll('.tab-btn')) {
+  for (const t of $$('.tab-btn')) {
     t.addEventListener('click', () => {
-      for (const b of document.querySelectorAll('.tab-btn')) b.setAttribute('aria-selected', String(b === t));
-      for (const p of document.querySelectorAll('.tab-panel')) p.hidden = p.id !== t.dataset.tab;
-      if (t.dataset.tab === 'tab-looks') requestAnimationFrame(() => { dial.draw(); tiltCards(); });
+      if (state.tab === 'tab-crop' && t.dataset.tab !== 'tab-crop' && state.full) resetZoom();
+      state.tab = t.dataset.tab;
+      for (const b of $$('.tab-btn')) b.setAttribute('aria-selected', String(b === t));
+      for (const p of $$('.tab-panel')) p.hidden = p.id !== state.tab;
+      document.body.classList.toggle('cropping', state.tab === 'tab-crop');
+      $('#hint').textContent = state.tab === 'tab-crop' ? 'Kéo khung hoặc các góc để cắt' : 'Giữ tay để xem gốc · chụm 2 ngón để zoom';
+      layoutSplit();
+      requestAnimationFrame(() => {
+        [dialI, dialA, dialS].forEach((d) => d.draw()); tiltCards();
+        fitCanvas(); draw();
+      });
     });
   }
 }
 
-// ---------- so sánh: giữ tay để xem ảnh gốc ----------
-function initCompare() {
-  const v = $('#viewer');
-  const on = (e) => { if (!state.preview) return; e.preventDefault(); state.showOriginal = true; v.classList.add('comparing'); draw(); };
-  const off = () => { if (!state.showOriginal) return; state.showOriginal = false; v.classList.remove('comparing'); draw(); };
-  v.addEventListener('pointerdown', on);
-  v.addEventListener('pointerup', off); v.addEventListener('pointercancel', off); v.addEventListener('pointerleave', off);
+// ---------- cử chỉ trên ảnh: giữ để xem gốc, chụm để zoom, kéo để di chuyển, chạm đúp ----------
+function initGestures() {
+  const v = $('#viewer'), frame = $('#frame');
+  const pts = new Map();
+  let pinch = null, pan = null, holdTimer = 0, lastTap = { t: 0, x: 0, y: 0 }, moved = false;
+  const rel = (x, y) => { const r = frame.getBoundingClientRect(); return [(x - r.left) / r.width, (y - r.top) / r.height]; };
+  const stopOriginal = () => { clearTimeout(holdTimer); if (state.showOriginal) { state.showOriginal = false; v.classList.remove('comparing'); draw(); } };
+
+  v.addEventListener('pointerdown', (e) => {
+    if (!state.preview || state.tab === 'tab-crop' || e.target.closest('button, .split-knob')) return;
+    e.preventDefault(); v.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) {
+      stopOriginal();
+      const [a, b] = [...pts.values()];
+      const [u, w] = rel((a.x + b.x) / 2, (a.y + b.y) / 2);
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: state.zoom.z, u, w }; pan = null;
+      return;
+    }
+    moved = false;
+    pan = { x: e.clientX, y: e.clientY, px: state.zoom.px, py: state.zoom.py };
+    if (state.split < 0) holdTimer = setTimeout(() => { state.showOriginal = true; v.classList.add('comparing'); draw(); }, 180);
+  });
+
+  v.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pts.size >= 2) {
+      const [a, b] = [...pts.values()];
+      zoomAt(pinch.z * Math.hypot(a.x - b.x, a.y - b.y) / Math.max(1, pinch.d), pinch.u, pinch.w);
+      return;
+    }
+    if (!pan) return;
+    const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+    if (Math.hypot(dx, dy) > 6) { moved = true; stopOriginal(); }
+    if (moved && state.zoom.z > 1) {
+      const r = frame.getBoundingClientRect(), vw = currentView('edit');
+      state.zoom.px = pan.px - dx * vw.size[0] / r.width; state.zoom.py = pan.py - dy * vw.size[1] / r.height;
+      clampZoom(); draw();
+    }
+  });
+
+  const up = (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId);
+    if (pts.size < 2) pinch = null;
+    if (pts.size === 0) {
+      stopOriginal();
+      if (pan && !moved) { // chạm đúp: 1× ↔ 2.5×
+        const now = performance.now();
+        if (now - lastTap.t < 300 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
+          const [u, w] = rel(e.clientX, e.clientY);
+          if (state.zoom.z > 1.01) { resetZoom(); draw(); } else zoomAt(2.5, u, w);
+          lastTap.t = 0;
+        } else lastTap = { t: now, x: e.clientX, y: e.clientY };
+      }
+      pan = null;
+    }
+  };
+  for (const ev of ['pointerup', 'pointercancel']) v.addEventListener(ev, up);
+  v.addEventListener('wheel', (e) => {
+    if (!state.preview || state.tab === 'tab-crop') return;
+    e.preventDefault();
+    const [u, w] = rel(e.clientX, e.clientY);
+    zoomAt(state.zoom.z * Math.exp(-e.deltaY * 0.002), u, w);
+  }, { passive: false });
   v.addEventListener('contextmenu', (e) => e.preventDefault());
+  $('#btn-zoom').addEventListener('click', () => { resetZoom(); draw(); });
 }
 
-let dial;
+// ---------- thanh gạt so sánh ----------
+function layoutSplit() {
+  const ui = $('#split-ui');
+  ui.hidden = state.split < 0 || state.tab === 'tab-crop' || !state.preview;
+  if (ui.hidden) return;
+  $('.split-line', ui).style.left = (state.split * 100) + '%';
+  const l = state.looks.find((x) => x.id === state.lookId);
+  $('#split-label-right').textContent = l ? l.ten : 'Đã chỉnh';
+}
+function initSplit() {
+  const btn = $('#btn-split'), knob = $('.split-knob');
+  btn.addEventListener('click', () => {
+    state.split = state.split < 0 ? 0.5 : -1;
+    btn.setAttribute('aria-pressed', String(state.split >= 0));
+    layoutSplit(); draw();
+  });
+  let id = null;
+  knob.addEventListener('pointerdown', (e) => { e.stopPropagation(); id = e.pointerId; knob.setPointerCapture(id); });
+  knob.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== id) return;
+    const r = $('#frame').getBoundingClientRect();
+    state.split = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    layoutSplit(); draw();
+  });
+  const end = (e) => { if (e.pointerId === id) id = null; };
+  knob.addEventListener('pointerup', end); knob.addEventListener('pointercancel', end);
+}
+
 async function main() {
   initTheme();
   try {
     view = new Renderer($('#view'), { displayP3: true });
     thumbR = new Renderer(new OffscreenCanvas(THUMB_MAX, THUMB_MAX), { preserve: true });
-  } catch (e) {
+  } catch {
     $('#empty-title').textContent = 'Thiết bị không hỗ trợ WebGL2';
     return;
   }
-  dial = new Dial($('#dial'), {
-    min: 0, max: 100, value: 100,
-    onInput: (v) => { if (!state.lookId) return; state.intensity[state.lookId] = v; showValue(v); draw(); },
+  dialI = new Dial($('#dial-intensity'), {
+    min: 0, max: 100, value: 100, def: 100,
+    onInput: (v) => { if (!state.lookId) return; state.intensity[state.lookId] = v; showValue($('#intensity-value'), String(v), '%'); draw(); },
   });
-  initTabs(); initCompare();
+  dialI.onEnd = () => commit();
+  dialA = new Dial($('#dial-adjust'), {
+    min: -100, max: 100, value: 0, def: 0,
+    onInput: (v) => { state.adjust[state.adjustParam] = v; refreshAdjustUI(); draw(); renderThumbs(150); },
+  });
+  dialA.onEnd = () => commit();
+  dialS = new Dial($('#dial-straighten'), { min: -90, max: 90, value: 0, def: 0, ppu: 7, onInput: onStraighten });
+  dialS.onEnd = () => commit();
+
+  initTabs(); initGestures(); initSplit(); initCropDrag(); buildAdjust(); buildRatios();
   const input = $('#file');
-  for (const b of document.querySelectorAll('[data-open]')) b.addEventListener('click', () => input.click());
+  for (const b of $$('[data-open]')) b.addEventListener('click', () => input.click());
   input.addEventListener('change', () => { openFile(input.files[0]); input.value = ''; });
   $('#btn-save').addEventListener('click', save);
-  $('#btn-share').addEventListener('click', share);
+  $('#btn-undo').addEventListener('click', () => history.i > 0 && restore(history.i - 1));
+  $('#btn-redo').addEventListener('click', () => history.i < history.list.length - 1 && restore(history.i + 1));
+  $('#look-note').addEventListener('click', (e) => e.currentTarget.classList.toggle('expanded'));
   new ResizeObserver(() => { fitCanvas(); draw(); }).observe($('#viewer'));
 
   await loadLooks();
   buildCards();
-  selectLook(state.looks[0]?.id ?? null);
-  requestAnimationFrame(() => {
-    const first = document.querySelector('.look.active');
-    const wrap = $('#looks');
-    if (first) wrap.scrollLeft = first.offsetLeft + first.offsetWidth / 2 - wrap.clientWidth / 2;
-    tiltCards();
-  });
-  $('#p3-status').textContent = view.p3Output ? 'Màn hình: Display P3' : 'Màn hình: sRGB';
+  state.lookId = state.looks[0]?.id ?? null;
+  selectLook(state.lookId); selectAdjust('exposure'); refreshCropUI();
+  requestAnimationFrame(() => { const c = $('.look.active'); if (c) centerCard(c, false); });
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }

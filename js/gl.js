@@ -1,70 +1,132 @@
-// Bộ dựng hình WebGL2: áp bộ màu 3D LUT lên ảnh, đúng không gian màu Display P3.
+// Bộ dựng hình WebGL2 cho STL.
+// Lượt 1: hình học (xoay 90°, lật, làm thẳng, cắt) + chỉnh cơ bản + bộ màu LUT  -> texture trung gian
+// Lượt 2: làm nét (unsharp mask) + đổi sang sRGB nếu màn hình/đích không hiểu P3 -> màn hình
 // Miền vào/ra của LUT: Display P3 (đường cong sRGB) – giống công cụ tạo màu trong tools/.
 
 const VERT = `#version 300 es
 in vec2 aPos;
 out vec2 vUv;
 void main() {
-  vUv = vec2(aPos.x * 0.5 + 0.5, 0.5 - aPos.y * 0.5); // ảnh gốc: hàng đầu ở trên
+  vUv = vec2(aPos.x * 0.5 + 0.5, 0.5 - aPos.y * 0.5); // (0,0) = góc trên trái
   gl_Position = vec4(aPos, 0.0, 1.0);
 }`;
 
-const FRAG = `#version 300 es
+const COMMON = `
+vec3 eotf(vec3 v) { v = max(v, 0.0); return mix(v / 12.92, pow((v + 0.055) / 1.055, vec3(2.4)), step(0.04045, v)); }
+vec3 oetf(vec3 v) { v = clamp(v, 0.0, 1.0); return mix(v * 12.92, 1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, v)); }
+`;
+
+const FRAG1 = `#version 300 es
 precision highp float;
 precision highp sampler3D;
 in vec2 vUv;
 out vec4 outColor;
 uniform sampler2D uImage;
 uniform sampler3D uLut;
-uniform float uLutSize;
-uniform float uIntensity;   // 0..1
-uniform bool uHasLut;
-uniform bool uSrcSRGB;      // ảnh vào là sRGB -> đổi sang P3 trước khi tra bảng
-uniform bool uOutSRGB;      // màn hình/đích chỉ hiểu sRGB -> đổi P3 -> sRGB
-
-vec3 eotf(vec3 v) { return mix(v / 12.92, pow((v + 0.055) / 1.055, vec3(2.4)), step(0.04045, v)); }
-vec3 oetf(vec3 v) { v = clamp(v, 0.0, 1.0); return mix(v * 12.92, 1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, v)); }
+uniform float uLutSize, uIntensity;
+uniform bool uHasLut, uSrcSRGB;
+// hình học: vùng hiển thị trong hệ toạ độ ảnh đã xoay 90°/lật (gốc ở tâm ảnh, đơn vị pixel ảnh gốc)
+uniform vec2 uOrigin, uSize, uOriSize;
+uniform float uTheta;
+uniform int uK;
+uniform bool uFlip;
+uniform vec3 uBg;
+uniform float uSplit; // < 0: tắt; 0..1: bên trái là ảnh gốc
+// chỉnh cơ bản (đã quy đổi)
+uniform float uExposure, uContrast, uHighlights, uShadows, uSaturation, uTemp;
+${COMMON}
 vec3 srgbToP3(vec3 l) {
   return vec3(dot(vec3(0.822462, 0.177538, 0.0), l),
               dot(vec3(0.033194, 0.966806, 0.0), l),
               dot(vec3(0.017083, 0.072397, 0.910520), l));
 }
+float luma(vec3 c) { return dot(c, vec3(0.2290, 0.6917, 0.0793)); } // Y của Display P3
+
+void main() {
+  vec2 q = uOrigin + vUv * uSize;
+  float cs = cos(uTheta), sn = sin(uTheta);
+  vec2 p = vec2(cs * q.x + sn * q.y, -sn * q.x + cs * q.y) + uOriSize * 0.5;
+  vec2 n = p / uOriSize;
+  if (n.x < 0.0 || n.y < 0.0 || n.x > 1.0 || n.y > 1.0) { outColor = vec4(uBg, 1.0); return; }
+  if (uFlip) n.x = 1.0 - n.x;
+  for (int i = 0; i < 3; i++) { if (i < uK) n = vec2(n.y, 1.0 - n.x); }
+  vec3 c = texture(uImage, n).rgb;
+  if (uSrcSRGB) c = oetf(srgbToP3(eotf(c)));
+  if (vUv.x < uSplit) { outColor = vec4(c, 1.0); return; }
+
+  // --- chỉnh cơ bản ---
+  vec3 lin = eotf(c) * exp2(uExposure);
+  vec3 wb = vec3(1.0 + 0.10 * uTemp, 1.0, 1.0 - 0.10 * uTemp);
+  lin *= wb / luma(wb);
+  c = oetf(lin);
+  float L = luma(c);
+  float Ln = L;
+  Ln += uHighlights * 0.28 * smoothstep(0.45, 1.0, L) * (uHighlights > 0.0 ? (1.0 - L) * 2.0 : L);
+  Ln += uShadows * 0.28 * (1.0 - smoothstep(0.0, 0.55, L)) * (uShadows > 0.0 ? 1.0 : L * 2.0);
+  Ln = (Ln - 0.5) * (1.0 + uContrast) + 0.5;
+  c *= clamp(Ln, 0.0, 1.2) / max(L, 1e-4);
+  float L2 = luma(c);
+  c = clamp(L2 + (c - L2) * (1.0 + uSaturation), 0.0, 1.0);
+
+  // --- bộ màu ---
+  if (uHasLut && uIntensity > 0.0) {
+    vec3 uvw = c * ((uLutSize - 1.0) / uLutSize) + 0.5 / uLutSize;
+    c = mix(c, texture(uLut, uvw).rgb, uIntensity);
+  }
+  outColor = vec4(c, 1.0);
+}`;
+
+const FRAG2 = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uTex;
+uniform vec2 uTexel;
+uniform float uSharpen, uSplit;
+uniform bool uOutSRGB;
+${COMMON}
 vec3 p3ToSrgb(vec3 l) {
   return vec3(dot(vec3(1.224940, -0.224940, 0.0), l),
               dot(vec3(-0.042057, 1.042057, 0.0), l),
               dot(vec3(-0.019638, -0.078636, 1.098274), l));
 }
-
 void main() {
-  vec3 c = texture(uImage, vUv).rgb;
-  if (uSrcSRGB) c = oetf(srgbToP3(eotf(c)));
-  vec3 o = c;
-  if (uHasLut && uIntensity > 0.0) {
-    vec3 uvw = c * ((uLutSize - 1.0) / uLutSize) + 0.5 / uLutSize;
-    vec3 l = texture(uLut, uvw).rgb;
-    o = mix(c, l, uIntensity);
+  vec2 uv = vec2(vUv.x, 1.0 - vUv.y); // texture trung gian lưu theo chiều GL
+  vec3 c = texture(uTex, uv).rgb;
+  if (uSharpen > 0.0 && vUv.x >= uSplit) {
+    vec3 b = c * 4.0;
+    b += (texture(uTex, uv + vec2(uTexel.x, 0.0)).rgb + texture(uTex, uv - vec2(uTexel.x, 0.0)).rgb
+        + texture(uTex, uv + vec2(0.0, uTexel.y)).rgb + texture(uTex, uv - vec2(0.0, uTexel.y)).rgb) * 2.0;
+    b += texture(uTex, uv + uTexel).rgb + texture(uTex, uv - uTexel).rgb
+       + texture(uTex, uv + vec2(uTexel.x, -uTexel.y)).rgb + texture(uTex, uv + vec2(-uTexel.x, uTexel.y)).rgb;
+    b /= 16.0;
+    float d = dot(c - b, vec3(0.2290, 0.6917, 0.0793)); // chỉ làm nét độ sáng, không sinh viền màu
+    c = clamp(c + uSharpen * d, 0.0, 1.0);
   }
-  if (uOutSRGB) o = oetf(p3ToSrgb(eotf(o)));
-  outColor = vec4(o, 1.0);
+  if (uOutSRGB) c = oetf(p3ToSrgb(eotf(c)));
+  outColor = vec4(c, 1.0);
 }`;
 
+export const DEFAULT_ADJUST = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, temperature: 0, sharpen: 0 };
+
 export class Renderer {
-  /** @param {HTMLCanvasElement|OffscreenCanvas} canvas */
   constructor(canvas, { displayP3 = false, preserve = false } = {}) {
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, premultipliedAlpha: false, preserveDrawingBuffer: preserve });
     if (!gl) throw new Error('Thiết bị không hỗ trợ WebGL2');
     this.gl = gl;
     this.canvas = canvas;
-    // Màn hình P3: để trình duyệt hiển thị đúng giá trị P3. Không hỗ trợ -> tự đổi sang sRGB.
     this.p3Output = false;
     if (displayP3 && 'drawingBufferColorSpace' in gl) {
       try { gl.drawingBufferColorSpace = 'display-p3'; this.p3Output = gl.drawingBufferColorSpace === 'display-p3'; } catch { /* bỏ qua */ }
     }
     this.maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-    this.prog = this.#program();
+    this.p1 = this.#program(FRAG1, ['uImage', 'uLut', 'uLutSize', 'uIntensity', 'uHasLut', 'uSrcSRGB', 'uOrigin', 'uSize', 'uOriSize', 'uTheta', 'uK', 'uFlip', 'uBg',
+      'uExposure', 'uContrast', 'uHighlights', 'uShadows', 'uSaturation', 'uTemp', 'uSplit']);
+    this.p2 = this.#program(FRAG2, ['uTex', 'uTexel', 'uSharpen', 'uOutSRGB', 'uSplit']);
     this.#quad();
     this.imageTex = null;
-    this.luts = new Map(); // id -> {tex, size}
+    this.luts = new Map();
+    this.fbo = null; this.fboTex = null; this.fboW = 0; this.fboH = 0;
   }
 
   #shader(type, src) {
@@ -74,51 +136,56 @@ export class Renderer {
     return s;
   }
 
-  #program() {
+  #program(frag, names) {
     const gl = this.gl, p = gl.createProgram();
     gl.attachShader(p, this.#shader(gl.VERTEX_SHADER, VERT));
-    gl.attachShader(p, this.#shader(gl.FRAGMENT_SHADER, FRAG));
+    gl.attachShader(p, this.#shader(gl.FRAGMENT_SHADER, frag));
+    gl.bindAttribLocation(p, 0, 'aPos');
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
     const u = {};
-    for (const n of ['uImage', 'uLut', 'uLutSize', 'uIntensity', 'uHasLut', 'uSrcSRGB', 'uOutSRGB']) u[n] = gl.getUniformLocation(p, n);
+    for (const n of names) u[n] = gl.getUniformLocation(p, n);
     return { p, u };
   }
 
   #quad() {
     const gl = this.gl;
-    const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
-    const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    this.vao = gl.createVertexArray(); gl.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    const loc = gl.getAttribLocation(this.prog.p, 'aPos');
-    gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    this.vao = vao;
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  }
+
+  #tex2d(t, filter) {
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   }
 
   /** Nạp ảnh (ImageBitmap đã giải mã KHÔNG chuyển màu). */
-  setImage(bitmap, srcIsSRGB) {
+  setImage(bitmap, srcIsSRGB, { mipmap = false } = {}) {
     const gl = this.gl;
     if (this.imageTex) gl.deleteTexture(this.imageTex);
-    const t = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, t);
+    this.imageTex = gl.createTexture();
+    this.#tex2d(this.imageTex, gl.LINEAR);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    this.imageTex = t;
+    if (mipmap) {
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    }
     this.srcIsSRGB = srcIsSRGB;
-    this.imgW = bitmap.width; this.imgH = bitmap.height;
   }
 
-  /** Nạp LUT từ dữ liệu RGBA của ảnh dải (n*n × n): lát thứ b = Blue, x trong lát = Red, y = Green. */
+  /** LUT từ ảnh dải (n*n × n): lát b = Blue, x trong lát = Red, y = Green. */
   addLut(id, rgba, n) {
-    const gl = this.gl;
+    const gl = this.gl, W = n * n;
     const data = new Uint8Array(n * n * n * 3);
-    const W = n * n;
     for (let b = 0; b < n; b++) for (let g = 0; g < n; g++) for (let r = 0; r < n; r++) {
       const s = (g * W + b * n + r) * 4, d = ((b * n + g) * n + r) * 3;
       data[d] = rgba[s]; data[d + 1] = rgba[s + 1]; data[d + 2] = rgba[s + 2];
@@ -133,26 +200,72 @@ export class Renderer {
     this.luts.set(id, { tex: t, size: n });
   }
 
-  /**
-   * Vẽ ảnh với bộ màu.
-   * @param {{lutId?:string|null, intensity?:number, outSRGB?:boolean}} o
-   */
-  render({ lutId = null, intensity = 1, outSRGB } = {}) {
+  #ensureFbo(w, h) {
     const gl = this.gl;
-    if (!this.imageTex) return;
-    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
-    gl.useProgram(this.prog.p);
+    if (this.fbo && this.fboW === w && this.fboH === h) return;
+    if (this.fboTex) gl.deleteTexture(this.fboTex);
+    this.fboTex = gl.createTexture();
+    this.#tex2d(this.fboTex, gl.NEAREST);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    this.fbo = this.fbo || gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.fboTex, 0);
+    this.fboW = w; this.fboH = h;
+  }
+
+  /**
+   * @param {object} o
+   * @param {string|null} o.lutId
+   * @param {number} o.intensity 0..1
+   * @param {object} o.adjust giá trị -100..100 (làm nét 0..100)
+   * @param {{origin:number[],size:number[],ori:number[],theta:number,k:number,flip:boolean}} o.view vùng cần vẽ
+   * @param {boolean} [o.outSRGB]
+   * @param {number[]} [o.bg] màu nền ngoài ảnh (P3, 0..1)
+   */
+  render({ lutId = null, intensity = 1, adjust = DEFAULT_ADJUST, view, outSRGB, bg = [0, 0, 0], split = -1 }) {
+    const gl = this.gl;
+    if (!this.imageTex || !view) return;
+    const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+    this.#ensureFbo(w, h);
     gl.bindVertexArray(this.vao);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.imageTex);
-    gl.uniform1i(this.prog.u.uImage, 0);
+
+    // lượt 1
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+    gl.viewport(0, 0, w, h);
+    const { p, u } = this.p1;
+    gl.useProgram(p);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.imageTex); gl.uniform1i(u.uImage, 0);
     const lut = lutId ? this.luts.get(lutId) : null;
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_3D, lut ? lut.tex : null);
-    gl.uniform1i(this.prog.u.uLut, 1);
-    gl.uniform1f(this.prog.u.uLutSize, lut ? lut.size : 2);
-    gl.uniform1i(this.prog.u.uHasLut, lut ? 1 : 0);
-    gl.uniform1f(this.prog.u.uIntensity, intensity);
-    gl.uniform1i(this.prog.u.uSrcSRGB, this.srcIsSRGB ? 1 : 0);
-    gl.uniform1i(this.prog.u.uOutSRGB, (outSRGB ?? !this.p3Output) ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_3D, lut ? lut.tex : null); gl.uniform1i(u.uLut, 1);
+    gl.uniform1f(u.uLutSize, lut ? lut.size : 2);
+    gl.uniform1i(u.uHasLut, lut ? 1 : 0);
+    gl.uniform1f(u.uIntensity, intensity);
+    gl.uniform1i(u.uSrcSRGB, this.srcIsSRGB ? 1 : 0);
+    gl.uniform2f(u.uOrigin, view.origin[0], view.origin[1]);
+    gl.uniform2f(u.uSize, view.size[0], view.size[1]);
+    gl.uniform2f(u.uOriSize, view.ori[0], view.ori[1]);
+    gl.uniform1f(u.uTheta, view.theta);
+    gl.uniform1i(u.uK, view.k);
+    gl.uniform1i(u.uFlip, view.flip ? 1 : 0);
+    gl.uniform3f(u.uBg, bg[0], bg[1], bg[2]);
+    gl.uniform1f(u.uExposure, adjust.exposure / 100 * 2);       // ±2 stop
+    gl.uniform1f(u.uContrast, adjust.contrast / 100 * 0.5);
+    gl.uniform1f(u.uHighlights, adjust.highlights / 100);
+    gl.uniform1f(u.uShadows, adjust.shadows / 100);
+    gl.uniform1f(u.uSaturation, adjust.saturation / 100);
+    gl.uniform1f(u.uTemp, adjust.temperature / 100);
+    gl.uniform1f(u.uSplit, split);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    // lượt 2
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(this.p2.p);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.fboTex); gl.uniform1i(this.p2.u.uTex, 0);
+    gl.uniform2f(this.p2.u.uTexel, 1 / w, 1 / h);
+    gl.uniform1f(this.p2.u.uSharpen, adjust.sharpen / 100 * 1.6);
+    gl.uniform1i(this.p2.u.uOutSRGB, (outSRGB ?? !this.p3Output) ? 1 : 0);
+    gl.uniform1f(this.p2.u.uSplit, split);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 

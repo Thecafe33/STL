@@ -15,13 +15,22 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand glass pill"><span class="logo">STL</span><span class="brand-sub">See The Light</span></div>
+    <div class="brand glass pill"><span class="logo">STL</span></div>
     <div class="actions">
+      <button id="btn-undo" class="icon-btn glass" aria-label="Hoàn tác" disabled>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+      </button>
+      <button id="btn-redo" class="icon-btn glass" aria-label="Làm lại" disabled>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
+      </button>
       <button id="btn-theme" class="icon-btn glass" aria-label="Đổi giao diện sáng/tối">
         <svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z" fill="currentColor"/></svg>
       </button>
-      <button class="icon-btn glass accent" data-open aria-label="Mở ảnh">
-        <svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      <button class="icon-btn glass" data-open aria-label="Mở ảnh">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m3 16 5-4 4 3 3-2 6 4"/></svg>
+      </button>
+      <button id="btn-save" class="icon-btn accent" aria-label="Lưu ảnh" disabled>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
       </button>
     </div>
   </header>
@@ -34,8 +43,27 @@
       <button class="btn primary" data-open>Chọn ảnh</button>
     </section>
     <div id="viewer" class="viewer">
-      <canvas id="view"></canvas>
-      <div class="hint glass pill">Giữ tay trên ảnh để xem ảnh gốc</div>
+      <div id="frame" class="frame">
+        <canvas id="view"></canvas>
+        <div id="split-ui" class="split-ui" hidden>
+          <span class="split-label left">Gốc</span><span id="split-label-right" class="split-label right">S1</span>
+          <div class="split-line"><b class="split-knob" aria-label="Kéo để so sánh"></b></div>
+        </div>
+        <div id="crop-ui" class="crop-ui" hidden>
+          <div class="crop-box">
+            <i class="grid g1"></i><i class="grid g2"></i><i class="grid g3"></i><i class="grid g4"></i>
+            <b class="h" data-h="-1,-1"></b><b class="h" data-h="1,-1"></b><b class="h" data-h="1,1"></b><b class="h" data-h="-1,1"></b>
+          </div>
+        </div>
+      </div>
+      <div class="viewer-tools">
+        <button id="btn-zoom" class="pill-btn glass" hidden>1×</button>
+        <button id="btn-split" class="pill-btn glass" aria-pressed="false" aria-label="So sánh bằng thanh gạt">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M12 4v16"/></svg>
+          So sánh
+        </button>
+      </div>
+      <div id="hint" class="hint glass pill">Giữ tay để xem gốc · chụm 2 ngón để zoom</div>
       <div class="compare-badge glass pill">Ảnh gốc</div>
     </div>
   </main>
@@ -45,41 +73,45 @@
       <button class="tab-btn" role="tab" aria-selected="true" data-tab="tab-looks">Màu</button>
       <button class="tab-btn" role="tab" aria-selected="false" data-tab="tab-adjust">Chỉnh</button>
       <button class="tab-btn" role="tab" aria-selected="false" data-tab="tab-crop">Cắt</button>
-      <button class="tab-btn" role="tab" aria-selected="false" data-tab="tab-export">Xuất</button>
     </nav>
 
+    <div class="panel-body">
     <div id="tab-looks" class="tab-panel">
       <div id="looks" class="looks"></div>
-      <div class="look-info">
-        <div class="look-head">
-          <span id="look-title" class="look-title">S1</span>
-          <span id="intensity-value" class="value"></span>
-        </div>
-        <p id="look-note" class="note"></p>
+      <div class="row-head">
+        <span id="look-title" class="row-title">S1</span>
+        <span id="look-note" class="note one-line" role="button" tabindex="0" title="Chạm để xem đầy đủ"></span>
+        <span id="intensity-value" class="value"></span>
       </div>
-      <div id="intensity" class="intensity">
-        <div id="dial" class="dial"></div>
-        <div class="dial-label">Cường độ · chạm đúp để về 100%</div>
+      <div id="intensity" class="dial-wrap">
+        <div id="dial-intensity" class="dial"></div>
       </div>
     </div>
 
-    <div id="tab-adjust" class="tab-panel soon" hidden>
-      <p class="soon-title">Sắp có</p>
-      <p class="note">Phơi sáng, tương phản, vùng sáng, vùng tối, độ bão hoà, nhiệt độ màu, làm nét.</p>
-    </div>
-
-    <div id="tab-crop" class="tab-panel soon" hidden>
-      <p class="soon-title">Sắp có</p>
-      <p class="note">Xoay, lật, làm thẳng, cắt theo tỷ lệ 1:1 · 4:5 · 3:4 · 9:16 · 16:9.</p>
-    </div>
-
-    <div id="tab-export" class="tab-panel" hidden>
-      <div class="export-actions">
-        <button id="btn-save" class="btn primary">Lưu vào máy</button>
-        <button id="btn-share" class="btn">Chia sẻ</button>
+    <div id="tab-adjust" class="tab-panel" hidden>
+      <div id="adjust-chips" class="chips"></div>
+      <div class="row-head">
+        <span id="adjust-title" class="row-title">Phơi sáng</span>
+        <span class="note">Chạm đúp thanh để về 0</span>
+        <span id="adjust-value" class="value"></span>
       </div>
-      <p class="note">Ảnh lưu vào thư mục <b>Download</b>, tên dạng <code>STL_ngày_giờ_bộmàu.jpg</code>, chất lượng gốc, không giữ vị trí GPS. "Chia sẻ" để lưu sang Gallery hoặc gửi đi.</p>
-      <p class="meta"><span id="img-info">Chưa có ảnh</span> · <span id="p3-status"></span></p>
+      <div class="dial-wrap"><div id="dial-adjust" class="dial"></div></div>
+    </div>
+
+    <div id="tab-crop" class="tab-panel" hidden>
+      <div class="chips crop-tools">
+        <button id="btn-rotate" class="chip">↻ Xoay 90°</button>
+        <button id="btn-flip" class="chip">⇋ Lật</button>
+        <button id="btn-crop-reset" class="chip">Đặt lại</button>
+      </div>
+      <div id="ratio-chips" class="chips"></div>
+      <div class="row-head">
+        <span class="row-title">Làm thẳng</span>
+        <span class="note">Chạm đúp thanh để về 0°</span>
+        <span id="straighten-value" class="value"></span>
+      </div>
+      <div class="dial-wrap"><div id="dial-straighten" class="dial"></div></div>
+    </div>
     </div>
   </section>
 
