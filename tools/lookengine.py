@@ -64,9 +64,27 @@ def apply_recipe(lab, r):
     dL = periodic_interp(cen, [s['dl'] for s in hs.values()], H) * w
     H2 = H + dH; C2 = C * gC; L2 = L2 + dL * smoothstep(0.05, 0.25, L2) * (1 - smoothstep(0.9, 1.0, L2))
 
+    # 2b) Xanh nhạt (nước, bóng râm, kính...) xoay về teal tuỳ độ sáng; trời xanh đậm thì giữ
+    br = r.get('blue_low_rotate')
+    if br:
+        d = ((H - br['center']) + 180) % 360 - 180
+        win = np.cos(np.clip(d / br['width'], -1, 1) * np.pi / 2) ** 2
+        wl = (1 - smoothstep(br['c0'], br['c1'], C)) * smoothstep(0.006, 0.02, C)
+        H2 = H2 + np.interp(L2, br['L'], br['dh']) * win * wl
+        C2 = C2 * (1 + (np.interp(L2, br['L'], br['chroma']) - 1) * win * wl)
+
     # 3) Độ đậm theo độ sáng (sau tone)
     cz = r['chroma_by_L']
     C2 = C2 * zone_interp(cz['L'], cz['gain'], L2)
+
+    # 3b) Nén độ đậm của trời xanh quá rực (kiểu điện thoại) – nén mềm trên ngưỡng
+    sk = r.get('sky_compress')
+    if sk:
+        d = ((H - sk['center']) + 180) % 360 - 180
+        win = np.cos(np.clip(d / sk['width'], -1, 1) * np.pi / 2) ** 2
+        over = np.maximum(C2 - sk['knee'], 0)
+        C2 = C2 - over * (1 - sk['slope']) * win
+
 
     a2 = C2 * np.cos(np.radians(H2)); b2 = C2 * np.sin(np.radians(H2))
 
