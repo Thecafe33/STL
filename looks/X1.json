@@ -67,8 +67,6 @@
   ]
  ],
  "samples": 400000,
- "lam_smooth": 1.0,
- "lam_prior": 0.02,
  "poco_data": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/work/cfg.json",
  "poco_groups": [
   "poco_nang",
@@ -76,12 +74,15 @@
  ],
  "norm_strength": 0.7,
  "normalize": false,
- "outdir": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/work/x1a",
  "skip_panels": [
   0,
   4
  ],
  "max_r": 0.75,
+ "ghi_chu": "Học từ 6/8 cặp ảnh gốc–đã chỉnh (bỏ 2 cặp bị cắt khác khung). Ảnh cặp KHÔNG lưu trong repo (ảnh của người khác).",
+ "lam_smooth": 1.0,
+ "lam_prior": 0.02,
  "tone_match": 0.85,
- "ghi_chu": "Học từ 6/8 cặp ảnh gốc–đã chỉnh (bỏ 2 cặp bị cắt khác khung). Ảnh cặp KHÔNG lưu trong repo (ảnh của người khác)."
+ "outdir": "(thư mục tạm)",
+ "buoc_sau": "Làm mềm: python3 tools/soften_lut.py looks/X1.png looks/X1 0.85 0.8 (giữ màu, đường cong sáng–tối đơn điệu, vai/chân mềm)"
 }
