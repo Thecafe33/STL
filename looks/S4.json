@@ -37,6 +37,6 @@
  "tone_match": 0.6,
  "outdir": "(thư mục tạm – ảnh của người khác, không lưu)",
  "can_khop": "Căn 2 bước: tìm tỉ lệ + dịch (×1.136, ×1.33), rồi căn mềm theo ô 240px (ảnh chỉnh bị méo, lệch tới 31px) → còn ≤4px",
- "buoc_sau": "python3 tools/soften_lut.py S4_tho.png looks/S4 1.0 0.6 0 0 1.0 (làm mượt giữ nguyên độ đậm)",
+ "buoc_sau": "soften_lut: RESID_SIGMA=0.5, k_L 1.0, sigma_ab 0.45, toe 0, shoulder 0, keep_local 1.0 (bám sát bảng thô để giữ độ sáng mặt nước)",
  "robust_drop": 0.15
 }

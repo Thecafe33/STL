@@ -27,6 +27,9 @@ def blur3(x, sig):
     return x
 
 
+RESID_SIGMA = 1.2
+
+
 def soften(lut, kL=0.7, sig_ab=1.0, toe=0.04, shoulder=0.05, keep_local=0.0):
     n = lut.shape[0]; g = np.linspace(0, 1, n)
     B, G, R = np.meshgrid(g, g, g, indexing='ij')
@@ -47,7 +50,7 @@ def soften(lut, kL=0.7, sig_ab=1.0, toe=0.04, shoulder=0.05, keep_local=0.0):
     Lnew = pchip(tx, ty, Li[:, 0])
     if keep_local:  # giữ phần sáng/tối riêng của từng màu (đã làm mượt), không ép mọi màu theo một đường cong
         resid = (Lo[:, 0] - pchip(tx, ty, Li[:, 0])).reshape(n, n, n)
-        Lnew = Lnew + keep_local * blur3(resid[..., None], 1.2).reshape(-1)
+        Lnew = Lnew + keep_local * blur3(resid[..., None], RESID_SIGMA).reshape(-1)
     # chân & vai mềm: nén nhẹ hai đầu thay vì cắt
     Lnew = Lnew + toe * (1 - Lnew) * np.exp(-Lnew / 0.12) - shoulder * Lnew * np.exp(-(1 - Lnew) / 0.10)
     ab = blur3(Lo[:, 1:].reshape(n, n, n, 2), sig_ab).reshape(-1, 2)
