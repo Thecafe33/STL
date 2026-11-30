@@ -1,0 +1,19 @@
+{
+ "id": "S1",
+ "data": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/work/cfg.json",
+ "outdir": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/work/s1v6",
+ "poco_groups": [
+  "poco_all"
+ ],
+ "per_img": 15000,
+ "tone_strength": 0.85,
+ "clusters": 24,
+ "cluster_power": 0.5,
+ "n_ot": 120000,
+ "ot_iters": 40,
+ "ot_L_weight": 0.3,
+ "ot_ab_strength": 1.0,
+ "max_ab_shift": 0.07,
+ "lam_smooth": 2.0,
+ "lam_prior": 0.5
+}

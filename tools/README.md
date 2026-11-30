@@ -12,3 +12,14 @@ Cần Python 3 + `numpy` + `Pillow`.
 
 Miền vào/ra của LUT: **Display P3 (đường cong sRGB)**.
 `S1.png`: 33 lát ngang (rộng 1089 × cao 33). Lát thứ b = kênh Blue, trục x trong lát = Red, trục y = Green.
+
+## Bản 6 trở đi: `ot_look.py` (khuyên dùng)
+`python3 tools/ot_look.py looks/S1.v6.json`
+
+1. Tone: khớp phân vị độ sáng (trung bình theo từng ảnh) × `tone_strength`.
+2. Gom `clusters` cụm màu (k-means trong OKLab) cho cả ảnh Poco lẫn ảnh mẫu, lấy mẫu lại theo (tỉ lệ cụm)^`cluster_power` để màu của cảnh không lấn át.
+3. Optimal transport cắt lát (IDT, Pitié et al.) trong OKLab: `ot_iters` vòng xoay ngẫu nhiên.
+   Độ sáng chỉ nhận `ot_L_weight` phần dịch chuyển; a,b bị giới hạn `max_ab_shift`.
+4. Nướng LUT 33³ bằng bình phương tối thiểu + phạt gồ ghề (`lam_smooth`) + kéo về LUT chỉ-tone (`lam_prior`) ở vùng không có dữ liệu.
+
+`S1.recipe.json` là công thức thủ công bản 5 (giữ để tham khảo).
