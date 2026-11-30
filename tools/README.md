@@ -23,3 +23,8 @@ Miền vào/ra của LUT: **Display P3 (đường cong sRGB)**.
 4. Nướng LUT 33³ bằng bình phương tối thiểu + phạt gồ ghề (`lam_smooth`) + kéo về LUT chỉ-tone (`lam_prior`) ở vùng không có dữ liệu.
 
 `S1.recipe.json` là công thức thủ công bản 5 (giữ để tham khảo).
+
+## Ảnh cặp (gốc + đã chỉnh): `pair_look.py` – chính xác nhất
+`python3 tools/pair_look.py looks/X1.json`
+Căn từng cặp cho khớp điểm ảnh → học bảng màu bằng bình phương tối thiểu có ràng buộc mượt (bỏ mép, góc tối, logo)
+→ khớp lại phân bố độ sáng (`tone_match`). `normalize` (đưa ảnh Poco về điểm xuất phát của ảnh gốc) đã thử, cho kết quả bạc màu nên tắt.

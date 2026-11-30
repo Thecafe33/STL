@@ -1,0 +1,87 @@
+{
+ "id": "X1",
+ "before": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/x1/before.jpg",
+ "after": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/x1/after.jpg",
+ "panels": [
+  [
+   2,
+   41,
+   717,
+   439
+  ],
+  [
+   723,
+   41,
+   1438,
+   439
+  ],
+  [
+   2,
+   521,
+   717,
+   919
+  ],
+  [
+   723,
+   521,
+   1438,
+   919
+  ],
+  [
+   2,
+   1001,
+   717,
+   1399
+  ],
+  [
+   723,
+   1001,
+   1438,
+   1399
+  ],
+  [
+   2,
+   1481,
+   717,
+   1879
+  ],
+  [
+   723,
+   1481,
+   1438,
+   1879
+  ]
+ ],
+ "mask": [
+  [
+   590,
+   880,
+   860,
+   1040
+  ],
+  [
+   1020,
+   1780,
+   1440,
+   1882
+  ]
+ ],
+ "samples": 400000,
+ "lam_smooth": 1.0,
+ "lam_prior": 0.02,
+ "poco_data": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/work/cfg.json",
+ "poco_groups": [
+  "poco_nang",
+  "poco_may_cua_ban"
+ ],
+ "norm_strength": 0.7,
+ "normalize": false,
+ "outdir": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/work/x1a",
+ "skip_panels": [
+  0,
+  4
+ ],
+ "max_r": 0.75,
+ "tone_match": 0.85,
+ "ghi_chu": "Học từ 6/8 cặp ảnh gốc–đã chỉnh (bỏ 2 cặp bị cắt khác khung). Ảnh cặp KHÔNG lưu trong repo (ảnh của người khác)."
+}
