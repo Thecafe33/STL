@@ -25,6 +25,17 @@
    "ghi_chu": "Kiểu Classic Chrome mềm cho người: màu trầm đều, da tự nhiên, tone lì nhẹ, ấm be. Hợp: chân dung, quán cà phê, trong nhà."
   },
   {
+   "id": "S4",
+   "ten": "S4",
+   "file": "S4.png",
+   "cuong_do_mac_dinh": 100,
+   "chinh": {
+    "clarity": 10,
+    "sharpen": 15
+   },
+   "ghi_chu": "Film nắng biển: nước xanh biển trong, cây xanh tươi ngả vàng, vùng sáng bừng có quầng, ấm nhẹ. Hợp: biển, du lịch, nắng gắt, ngược sáng."
+  },
+  {
    "id": "X1",
    "ten": "X1",
    "file": "X1.png",
