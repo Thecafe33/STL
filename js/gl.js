@@ -82,7 +82,7 @@ in vec2 vUv;
 out vec4 outColor;
 uniform sampler2D uTex;
 uniform vec2 uTexel;
-uniform float uSharpen, uSplit, uClarity, uClarityLod;
+uniform float uSharpen, uSplit, uClarity, uClarityLod, uSun, uSunLod;
 uniform bool uOutSRGB;
 ${COMMON}
 vec3 p3ToSrgb(vec3 l) {
@@ -93,6 +93,20 @@ vec3 p3ToSrgb(vec3 l) {
 void main() {
   vec2 uv = vec2(vUv.x, 1.0 - vUv.y); // texture trung gian lưu theo chiều GL
   vec3 c = textureLod(uTex, uv, 0.0).rgb;
+  // nắng: theo độ sáng TRUNG BÌNH VÙNG (bán kính lớn) – vùng vừa (mặt đất, cỏ, hoa) sáng lên + ấm nhẹ,
+  // vùng rất sáng (trời) nén xuống cho mây có khối; chi tiết bên trong vùng giữ nguyên
+  if (uSun != 0.0 && vUv.x >= uSplit) {
+    vec2 o = uTexel * exp2(uSunLod);
+    vec3 Yw = vec3(0.2290, 0.6917, 0.0793);
+    float Lb = dot(textureLod(uTex, uv, uSunLod).rgb, Yw) * 0.4
+      + (dot(textureLod(uTex, uv + vec2(o.x, 0.0), uSunLod).rgb, Yw) + dot(textureLod(uTex, uv - vec2(o.x, 0.0), uSunLod).rgb, Yw)
+       + dot(textureLod(uTex, uv + vec2(0.0, o.y), uSunLod).rgb, Yw) + dot(textureLod(uTex, uv - vec2(0.0, o.y), uSunLod).rgb, Yw)) * 0.15;
+    float L = dot(c, Yw);
+    float land = smoothstep(0.12, 0.35, Lb) * (1.0 - smoothstep(0.55, 0.75, Lb));
+    float sky = smoothstep(0.62, 0.85, Lb);
+    float Ln = clamp(L * (1.0 + uSun * (0.55 * land - 0.15 * sky)), 0.0, 1.0);
+    c = clamp(c * (Ln / max(L, 1e-4)) * mix(vec3(1.0), vec3(1.02, 1.0, 0.97), max(uSun, 0.0) * land), 0.0, 1.0);
+  }
   // độ trong: tương phản cục bộ, so với bản làm mờ (lấy từ mipmap, 5 điểm cho mượt)
   if (uClarity != 0.0 && vUv.x >= uSplit) {
     vec2 o = uTexel * exp2(uClarityLod);
@@ -118,7 +132,7 @@ void main() {
   outColor = vec4(c, 1.0);
 }`;
 
-export const DEFAULT_ADJUST = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, temperature: 0, clarity: 0, sharpen: 0 };
+export const DEFAULT_ADJUST = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, temperature: 0, clarity: 0, sun: 0, sharpen: 0 };
 
 export class Renderer {
   constructor(canvas, { displayP3 = false, preserve = false } = {}) {
@@ -133,7 +147,7 @@ export class Renderer {
     this.maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     this.p1 = this.#program(FRAG1, ['uImage', 'uLut', 'uLutSize', 'uIntensity', 'uHasLut', 'uSrcSRGB', 'uOrigin', 'uSize', 'uOriSize', 'uTheta', 'uK', 'uFlip', 'uBg',
       'uExposure', 'uContrast', 'uHighlights', 'uShadows', 'uSaturation', 'uTemp', 'uSplit']);
-    this.p2 = this.#program(FRAG2, ['uTex', 'uTexel', 'uSharpen', 'uOutSRGB', 'uSplit', 'uClarity', 'uClarityLod']);
+    this.p2 = this.#program(FRAG2, ['uTex', 'uTexel', 'uSharpen', 'uOutSRGB', 'uSplit', 'uClarity', 'uClarityLod', 'uSun', 'uSunLod']);
     this.#quad();
     this.imageTex = null;
     this.luts = new Map();
@@ -276,7 +290,10 @@ export class Renderer {
     gl.useProgram(this.p2.p);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.fboTex); gl.uniform1i(this.p2.u.uTex, 0);
     const clarity = (adjust.clarity || 0) / 100;
-    if (clarity !== 0) gl.generateMipmap(gl.TEXTURE_2D);
+    const sun = (adjust.sun || 0) / 100;
+    if (clarity !== 0 || sun !== 0) gl.generateMipmap(gl.TEXTURE_2D);
+    gl.uniform1f(this.p2.u.uSun, sun);
+    gl.uniform1f(this.p2.u.uSunLod, Math.max(0, Math.log2(0.08 * Math.min(w, h) * 1.5))); // ~8% cạnh ngắn
     // bán kính làm mờ ~2% cạnh ngắn -> cùng cảm giác ở ảnh xem trước và ảnh xuất
     const sigma = 0.02 * Math.min(w, h);
     gl.uniform1f(this.p2.u.uClarity, clarity);

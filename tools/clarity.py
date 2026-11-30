@@ -29,3 +29,19 @@ def apply(rgb, amount, radius_frac=0.02):
     w = 4 * L * (1 - L)  # mạnh ở vùng giữa
     Ln = np.clip(L + amount * 1.6 * d * w, 0, 1)
     return np.clip(rgb * (Ln / np.maximum(L, 1e-4))[..., None], 0, 1)
+
+
+def sun(rgb, amount, radius_frac=0.08):
+    """Giống shader 'Nắng' trong js/gl.js: theo độ sáng TRUNG BÌNH VÙNG (bán kính lớn):
+    vùng vừa (mặt đất, cỏ, hoa) sáng lên + ấm nhẹ, vùng rất sáng (trời) nén xuống. Giữ chi tiết trong vùng."""
+    if amount == 0: return rgb
+    L = rgb @ Y
+    Lb = blur(L, radius_frac * min(rgb.shape[:2]))
+    def ss(e0, e1, x):
+        t = np.clip((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t)
+    land = ss(0.12, 0.35, Lb) * (1 - ss(0.55, 0.75, Lb))
+    sky = ss(0.62, 0.85, Lb)
+    gain = amount * (0.55 * land - 0.15 * sky)
+    Ln = np.clip(L * (1 + gain), 0, 1)
+    warm = 1 + (np.array([1.02, 1.0, 0.97]) - 1) * (max(amount, 0) * land)[..., None]
+    return np.clip(rgb * (Ln / np.maximum(L, 1e-4))[..., None] * warm, 0, 1)

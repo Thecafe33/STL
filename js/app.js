@@ -18,6 +18,7 @@ const ADJUST = [
   { id: 'saturation', label: 'Bão hoà', min: -100, max: 100 },
   { id: 'temperature', label: 'Nhiệt độ', min: -100, max: 100 },
   { id: 'clarity', label: 'Độ trong', min: -100, max: 100 },
+  { id: 'sun', label: 'Nắng', min: -100, max: 100 },
   { id: 'sharpen', label: 'Làm nét', min: 0, max: 100 },
 ];
 
