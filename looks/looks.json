@@ -1,0 +1,13 @@
+{
+ "phien_ban": 1,
+ "mien_mau": "Display P3 (đường cong sRGB)",
+ "kich_thuoc_lut": 33,
+ "bo_mau": [
+  {"id": "S1", "ten": "S1", "file": "S1.png", "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Cuộn phim nắng vàng: tương phản mạnh, vùng sáng kem ấm, bóng xanh rêu, nước teal. Hợp: đi chơi ngoài trời, nắng, đồ ăn."},
+  {"id": "S2", "ten": "S2", "file": "S2.png", "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Kiểu Classic Chrome, tông xanh dương: trời và nước ngả cyan teal đậm, đỏ cam trầm, tương phản cứng. Hợp: biển, sông hồ, trời xanh."},
+  {"id": "S3", "ten": "S3", "file": "S3.png", "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Kiểu Classic Chrome mềm cho người: màu trầm đều, da tự nhiên, tone lì nhẹ, ấm be. Hợp: chân dung, quán cà phê, trong nhà."}
+ ]
+}
