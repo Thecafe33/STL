@@ -163,6 +163,13 @@ def main(path):
         bf = smooth_base(src, dst, cfg)
         base = oetf(to_gamut(bf(lin_to_oklab(eotf(ident.reshape(-1, 3)), M_P3)))).reshape(ident.shape)
     T = fit_lut(src, dst, base, cfg.get('lam_smooth', 1.0), cfg.get('lam_prior', 0.02))
+    rob = cfg.get('robust_drop', 0)
+    if rob:  # bỏ các điểm lệch nhiều nhất (đốm sáng lấp lánh, vùng nhoè, lệch vị trí) rồi học lại
+        res = np.abs(apply_lut(src, T) - dst).sum(1)
+        keep = res < np.quantile(res, 1 - rob)
+        src, dst = src[keep], dst[keep]
+        T = fit_lut(src, dst, base, cfg.get('lam_smooth', 1.0), cfg.get('lam_prior', 0.02))
+        print(f'học lại sau khi bỏ {rob:.0%} điểm nhiễu')
     sig = cfg.get('residual_blur', 0)
     if sig:  # làm mượt phần lệch so với nền (bỏ răng cưa, giữ hướng chỉnh lớn)
         k = np.exp(-0.5 * (np.arange(-3, 4) / sig) ** 2); k /= k.sum()

@@ -36,6 +36,7 @@
  "max_r": 0.8,
  "tone_match": 0.6,
  "outdir": "(thư mục tạm – ảnh của người khác, không lưu)",
- "can_khop": "2 cặp ảnh chỉnh bị phóng/cắt khác: căn bằng tìm tỉ lệ + dịch (cặp 1 ×1.136, cặp 2 ×1.33) rồi ghép",
- "buoc_sau": "python3 tools/soften_lut.py S4_tho.png looks/S4 1.0 1.0 0.02 0.02 0.6"
+ "can_khop": "Căn 2 bước: tìm tỉ lệ + dịch (×1.136, ×1.33), rồi căn mềm theo ô 240px (ảnh chỉnh bị méo, lệch tới 31px) → còn ≤4px",
+ "buoc_sau": "python3 tools/soften_lut.py S4_tho.png looks/S4 1.0 0.6 0 0 1.0 (làm mượt giữ nguyên độ đậm)",
+ "robust_drop": 0.15
 }

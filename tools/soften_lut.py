@@ -52,8 +52,11 @@ def soften(lut, kL=0.7, sig_ab=1.0, toe=0.04, shoulder=0.05, keep_local=0.0):
     Lnew = Lnew + toe * (1 - Lnew) * np.exp(-Lnew / 0.12) - shoulder * Lnew * np.exp(-(1 - Lnew) / 0.10)
     ab = blur3(Lo[:, 1:].reshape(n, n, n, 2), sig_ab).reshape(-1, 2)
     # giữ độ đậm tương đối khi độ sáng thay đổi
+    # làm mượt chỉ đổi HƯỚNG màu, giữ nguyên độ đậm của bảng gốc (tránh bóng tối bị nhạt màu)
+    c0 = np.hypot(Lo[:, 1], Lo[:, 2]); c1 = np.hypot(ab[:, 0], ab[:, 1])
+    ab = ab * (c0 / np.maximum(c1, 1e-6))[:, None]
     scale = np.sqrt(np.clip(Lnew, 1e-3, 1) / np.clip(Lo[:, 0], 1e-3, 1))
-    out = np.c_[Lnew, ab * np.clip(scale, 0.8, 1.2)[:, None]]
+    out = np.c_[Lnew, ab * np.clip(scale, 0.9, 1.1)[:, None]]
     res = oetf(to_gamut(out)).reshape(n, n, n, 3)
     gL = np.array([lin_to_oklab(eotf(res[i, i, i][None]), M_P3)[0, 0] for i in range(n)])
     sl = np.diff(gL) / np.diff(Li.reshape(n, n, n, 3)[np.arange(n), np.arange(n), np.arange(n), 0])
