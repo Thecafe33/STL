@@ -82,7 +82,7 @@ in vec2 vUv;
 out vec4 outColor;
 uniform sampler2D uTex;
 uniform vec2 uTexel;
-uniform float uSharpen, uSplit;
+uniform float uSharpen, uSplit, uClarity, uClarityLod;
 uniform bool uOutSRGB;
 ${COMMON}
 vec3 p3ToSrgb(vec3 l) {
@@ -92,13 +92,24 @@ vec3 p3ToSrgb(vec3 l) {
 }
 void main() {
   vec2 uv = vec2(vUv.x, 1.0 - vUv.y); // texture trung gian lưu theo chiều GL
-  vec3 c = texture(uTex, uv).rgb;
+  vec3 c = textureLod(uTex, uv, 0.0).rgb;
+  // độ trong: tương phản cục bộ, so với bản làm mờ (lấy từ mipmap, 5 điểm cho mượt)
+  if (uClarity != 0.0 && vUv.x >= uSplit) {
+    vec2 o = uTexel * exp2(uClarityLod);
+    vec3 bl = textureLod(uTex, uv, uClarityLod).rgb * 0.4
+      + (textureLod(uTex, uv + vec2(o.x, 0.0), uClarityLod).rgb + textureLod(uTex, uv - vec2(o.x, 0.0), uClarityLod).rgb
+       + textureLod(uTex, uv + vec2(0.0, o.y), uClarityLod).rgb + textureLod(uTex, uv - vec2(0.0, o.y), uClarityLod).rgb) * 0.15;
+    vec3 Yw = vec3(0.2290, 0.6917, 0.0793);
+    float L = dot(c, Yw), d = L - dot(bl, Yw);
+    float Ln = clamp(L + uClarity * 1.6 * d * 4.0 * L * (1.0 - L), 0.0, 1.0);
+    c = clamp(c * (Ln / max(L, 1e-4)), 0.0, 1.0);
+  }
   if (uSharpen > 0.0 && vUv.x >= uSplit) {
     vec3 b = c * 4.0;
-    b += (texture(uTex, uv + vec2(uTexel.x, 0.0)).rgb + texture(uTex, uv - vec2(uTexel.x, 0.0)).rgb
-        + texture(uTex, uv + vec2(0.0, uTexel.y)).rgb + texture(uTex, uv - vec2(0.0, uTexel.y)).rgb) * 2.0;
-    b += texture(uTex, uv + uTexel).rgb + texture(uTex, uv - uTexel).rgb
-       + texture(uTex, uv + vec2(uTexel.x, -uTexel.y)).rgb + texture(uTex, uv + vec2(-uTexel.x, uTexel.y)).rgb;
+    b += (textureLod(uTex, uv + vec2(uTexel.x, 0.0), 0.0).rgb + textureLod(uTex, uv - vec2(uTexel.x, 0.0), 0.0).rgb
+        + textureLod(uTex, uv + vec2(0.0, uTexel.y), 0.0).rgb + textureLod(uTex, uv - vec2(0.0, uTexel.y), 0.0).rgb) * 2.0;
+    b += textureLod(uTex, uv + uTexel, 0.0).rgb + textureLod(uTex, uv - uTexel, 0.0).rgb
+       + textureLod(uTex, uv + vec2(uTexel.x, -uTexel.y), 0.0).rgb + textureLod(uTex, uv + vec2(-uTexel.x, uTexel.y), 0.0).rgb;
     b /= 16.0;
     float d = dot(c - b, vec3(0.2290, 0.6917, 0.0793)); // chỉ làm nét độ sáng, không sinh viền màu
     c = clamp(c + uSharpen * d, 0.0, 1.0);
@@ -107,7 +118,7 @@ void main() {
   outColor = vec4(c, 1.0);
 }`;
 
-export const DEFAULT_ADJUST = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, temperature: 0, sharpen: 0 };
+export const DEFAULT_ADJUST = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, temperature: 0, clarity: 0, sharpen: 0 };
 
 export class Renderer {
   constructor(canvas, { displayP3 = false, preserve = false } = {}) {
@@ -122,7 +133,7 @@ export class Renderer {
     this.maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     this.p1 = this.#program(FRAG1, ['uImage', 'uLut', 'uLutSize', 'uIntensity', 'uHasLut', 'uSrcSRGB', 'uOrigin', 'uSize', 'uOriSize', 'uTheta', 'uK', 'uFlip', 'uBg',
       'uExposure', 'uContrast', 'uHighlights', 'uShadows', 'uSaturation', 'uTemp', 'uSplit']);
-    this.p2 = this.#program(FRAG2, ['uTex', 'uTexel', 'uSharpen', 'uOutSRGB', 'uSplit']);
+    this.p2 = this.#program(FRAG2, ['uTex', 'uTexel', 'uSharpen', 'uOutSRGB', 'uSplit', 'uClarity', 'uClarityLod']);
     this.#quad();
     this.imageTex = null;
     this.luts = new Map();
@@ -205,8 +216,10 @@ export class Renderer {
     if (this.fbo && this.fboW === w && this.fboH === h) return;
     if (this.fboTex) gl.deleteTexture(this.fboTex);
     this.fboTex = gl.createTexture();
-    this.#tex2d(this.fboTex, gl.NEAREST);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    this.#tex2d(this.fboTex, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    const levels = 1 + Math.floor(Math.log2(Math.max(w, h)));
+    gl.texStorage2D(gl.TEXTURE_2D, levels, gl.RGBA8, w, h);
     this.fbo = this.fbo || gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.fboTex, 0);
@@ -262,6 +275,12 @@ export class Renderer {
     gl.viewport(0, 0, w, h);
     gl.useProgram(this.p2.p);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.fboTex); gl.uniform1i(this.p2.u.uTex, 0);
+    const clarity = (adjust.clarity || 0) / 100;
+    if (clarity !== 0) gl.generateMipmap(gl.TEXTURE_2D);
+    // bán kính làm mờ ~2% cạnh ngắn -> cùng cảm giác ở ảnh xem trước và ảnh xuất
+    const sigma = 0.02 * Math.min(w, h);
+    gl.uniform1f(this.p2.u.uClarity, clarity);
+    gl.uniform1f(this.p2.u.uClarityLod, Math.max(0, Math.log2(sigma * 1.5)));
     gl.uniform2f(this.p2.u.uTexel, 1 / w, 1 / h);
     gl.uniform1f(this.p2.u.uSharpen, adjust.sharpen / 100 * 1.6);
     gl.uniform1i(this.p2.u.uOutSRGB, (outSRGB ?? !this.p3Output) ? 1 : 0);

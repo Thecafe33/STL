@@ -17,6 +17,7 @@ const ADJUST = [
   { id: 'shadows', label: 'Vùng tối', min: -100, max: 100 },
   { id: 'saturation', label: 'Bão hoà', min: -100, max: 100 },
   { id: 'temperature', label: 'Nhiệt độ', min: -100, max: 100 },
+  { id: 'clarity', label: 'Độ trong', min: -100, max: 100 },
   { id: 'sharpen', label: 'Làm nét', min: 0, max: 100 },
 ];
 
@@ -147,7 +148,7 @@ function renderThumbs(delay = 0) {
     const v = { origin: [-ori[0] / 2, -ori[1] / 2], size: ori, ori, theta: 0, k: state.geo.k, flip: state.geo.flip };
     for (const card of $$('.look')) {
       const cv = card.querySelector('canvas'), id = card.dataset.id || null;
-      thumbR.render({ lutId: id, intensity: 1, adjust: { ...state.adjust, sharpen: 0 }, view: v, outSRGB: true });
+      thumbR.render({ lutId: id, intensity: 1, adjust: { ...effectiveAdjust(id, 1), sharpen: 0 }, view: v, outSRGB: true });
       const ctx = cv.getContext('2d');
       const s = Math.max(cv.width / ori[0], cv.height / ori[1]), w = ori[0] * s, h = ori[1] * s;
       ctx.drawImage(thumbR.canvas, (cv.width - w) / 2, (cv.height - h) / 2, w, h);
@@ -175,6 +176,21 @@ function selectLook(id) {
   dialI.set(l ? state.intensity[id] : 0);
   showValue($('#intensity-value'), String(l ? state.intensity[id] : 0), '%');
   layoutSplit(); draw();
+}
+
+/**
+ * Thông số chỉnh thực tế = thanh người dùng + thông số đi kèm bộ màu (nhân cường độ).
+ * Ví dụ O1 kèm độ trong/nét/tương phản để giống ảnh mẫu.
+ */
+function effectiveAdjust(lookId = state.lookId, intensity = lookId ? state.intensity[lookId] / 100 : 0, base = state.adjust) {
+  const l = state.looks.find((x) => x.id === lookId);
+  if (!l?.chinh) return base;
+  const out = { ...base };
+  for (const [k, v] of Object.entries(l.chinh)) {
+    const a = ADJUST.find((x) => x.id === k);
+    out[k] = Math.max(a?.min ?? -100, Math.min(a?.max ?? 100, (out[k] || 0) + v * intensity));
+  }
+  return out;
 }
 
 // ---------- chỉnh cơ bản ----------
@@ -370,7 +386,7 @@ function draw() {
     const on = !orig && state.lookId;
     view.render({
       lutId: on ? state.lookId : null, intensity: on ? state.intensity[state.lookId] / 100 : 0,
-      adjust: orig ? DEFAULT_ADJUST : state.adjust, view: currentView(), bg: bgColor(),
+      adjust: orig ? DEFAULT_ADJUST : (state.split >= 0 ? effectiveAdjust() : effectiveAdjust(on ? state.lookId : null)), view: currentView(), bg: bgColor(),
       split: state.split >= 0 && state.tab !== 'tab-crop' && !orig ? state.split : -1,
     });
   });
@@ -424,7 +440,7 @@ async function save() {
     const r = new Renderer(off, { preserve: true });
     if (state.lookId) r.addLut(state.lookId, await lutData(state.looks.find((l) => l.id === state.lookId)), LUT_N);
     r.setImage(state.full, state.srcSRGB);
-    r.render({ lutId: state.lookId, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: state.adjust, view: v, outSRGB: false });
+    r.render({ lutId: state.lookId, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(), view: v, outSRGB: false });
     const blob = await off.convertToBlob({ type: 'image/jpeg', quality: JPEG_QUALITY });
     const bytes = injectIcc(await blob.arrayBuffer(), p3Icc); // giá trị là P3 -> gắn hồ sơ Display P3
     r.gl.getExtension('WEBGL_lose_context')?.loseContext();

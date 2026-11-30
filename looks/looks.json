@@ -36,14 +36,24 @@
    "ten": "O1",
    "file": "O1.png",
    "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Ocean: nước xanh rêu thành xanh ngọc trong, toàn ảnh ám xanh mát. Hợp: biển, hồ, sông, hồ bơi."
+   "ghi_chu": "Ocean: nước xanh rêu thành xanh ngọc trong, toàn ảnh ám xanh mát. Hợp: biển, hồ, sông, hồ bơi.",
+   "chinh": {
+    "clarity": 10,
+    "contrast": 10,
+    "sharpen": 20
+   }
   },
   {
    "id": "O1.1",
    "ten": "O1.1",
    "file": "O1.1.png",
    "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Ocean giữ trắng: nước và cây xanh ngọc như O1, nhưng mây, tường, áo trắng vẫn trắng. Hợp: cảnh nước có người, kiến trúc."
+   "ghi_chu": "Ocean giữ trắng: nước và cây xanh ngọc như O1, nhưng mây, tường, áo trắng vẫn trắng. Hợp: cảnh nước có người, kiến trúc.",
+   "chinh": {
+    "clarity": 10,
+    "contrast": 10,
+    "sharpen": 20
+   }
   }
  ]
 }

@@ -28,3 +28,8 @@ Miền vào/ra của LUT: **Display P3 (đường cong sRGB)**.
 `python3 tools/pair_look.py looks/X1.json`
 Căn từng cặp cho khớp điểm ảnh → học bảng màu bằng bình phương tối thiểu có ràng buộc mượt (bỏ mép, góc tối, logo)
 → khớp lại phân bố độ sáng (`tone_match`). `normalize` (đưa ảnh Poco về điểm xuất phát của ảnh gốc) đã thử, cho kết quả bạc màu nên tắt.
+
+## Độ trong / thông số kèm bộ màu
+Bảng màu không làm được tương phản cục bộ. `clarity.py` mô phỏng đúng công thức "Độ trong" của app (js/gl.js)
+để dò thông số. Bộ màu có thể kèm `"chinh": {"clarity":..,"contrast":..,"sharpen":..}` trong `looks/looks.json`;
+app cộng các giá trị này (nhân cường độ) vào thanh chỉnh của người dùng. O1/O1.1: độ trong +10, tương phản +10, nét +20.
