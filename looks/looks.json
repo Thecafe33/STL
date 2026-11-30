@@ -43,6 +43,17 @@
    "ghi_chu": "Phong cảnh trong trẻo: trời xanh ngả cyan, cỏ cây xanh tươi ngả vàng nhẹ, mây trắng sạch, vùng tối sâu. Hợp: công viên, đồng cỏ, trời nắng."
   },
   {
+   "id": "X2",
+   "ten": "X2",
+   "file": "X2.png",
+   "cuong_do_mac_dinh": 100,
+   "chinh": {
+    "clarity": 20,
+    "contrast": 10
+   },
+   "ghi_chu": "Phong cảnh điện ảnh: trời xanh trầm, mây kem có khối, cỏ cây xanh sâu, gỗ và hoa ấm, độ trong cao. Hợp: đồng cỏ, hồ, mây trời, hoa."
+  },
+  {
    "id": "O1",
    "ten": "O1",
    "file": "O1.png",
