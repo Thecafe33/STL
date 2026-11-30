@@ -134,7 +134,7 @@ def main(cfg_path):
     data = json.load(open(cfg['data']))
     src_items = [it for g in cfg['poco_groups'] for it in data[g]]
     src, qs_src, Q = pool(src_items, cfg['per_img'])
-    dst, qs_dst, _ = pool(data['S1_mau'], cfg['per_img'] * 3)
+    dst, qs_dst, _ = pool(data[cfg.get('ref_group', 'S1_mau')], cfg['per_img'] * 3)
     print('mẫu', len(src), len(dst))
 
     # 1) tone: khớp phân vị độ sáng trung bình theo ảnh, có hệ số mạnh
@@ -158,7 +158,13 @@ def main(cfg_path):
     mag = np.linalg.norm(dab, axis=1, keepdims=True)
     lim = cfg['max_ab_shift']
     dab = dab * np.minimum(1, lim / np.maximum(mag, 1e-9))
-    out[:, 1:] = srcT[:, 1:] + dab
+    # khoá trung tính: màu gần xám/trắng của Poco giữ (gần) nguyên sắc, chỉ đổi tone
+    lock = cfg.get('neutral_lock', 0.0)
+    if lock:
+        c_src = np.hypot(srcT[:, 1], srcT[:, 2])
+        t = np.clip((c_src - cfg.get('neutral_c0', 0.02)) / (cfg.get('neutral_c1', 0.06) - cfg.get('neutral_c0', 0.02)), 0, 1)
+        dab = dab * (1 - lock * (1 - t * t * (3 - 2 * t)))[:, None]
+    out[:, 1:] = srcT[:, 1:] * cfg.get('base_chroma', 1.0) + dab
 
     # 4) nướng LUT: mẫu (P3) -> đích (P3), nền = chỉ tone
     src_rgb = oetf(np.clip(oklab_to_lin(srcB, M_P3), 0, 1))
@@ -167,6 +173,7 @@ def main(cfg_path):
     B, G, R = np.meshgrid(g, g, g, indexing='ij')
     grid = lin_to_oklab(eotf(np.stack([R, G, B], -1).reshape(-1, 3)), M_P3)
     gl = grid.copy(); gl[:, 0] = tone(grid[:, 0])
+    gl[:, 1:] *= cfg.get('base_chroma', 1.0)  # tính cách chung của cuộn phim cho vùng không có dữ liệu
     base = oetf(to_gamut(gl)).reshape(n, n, n, 3)
     lut = fit_lut(src_rgb, dst_rgb, base, cfg['lam_smooth'], cfg['lam_prior'])
 

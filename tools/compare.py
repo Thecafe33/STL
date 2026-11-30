@@ -9,7 +9,7 @@ res_items = []
 for it in sel:
     stem = os.path.splitext(os.path.basename(it['path']))[0]
     res_items.append({'path': os.path.join(outdir, f'p3_{stem}.png'), 'wm': it.get('wm', False), 'prof': 'p3'})
-groups = {'goc': sel, 'mau': cfg['S1_mau'], 'kq': res_items}
+groups = {'goc': sel, 'mau': cfg[sys.argv[3] if len(sys.argv) > 3 else 'S1_mau'], 'kq': res_items}
 st = {}
 for g, items in groups.items():
     lab, pct = analyze.collect([(i['path'], i.get('box'), i.get('wm', False), i.get('prof')) for i in items])
