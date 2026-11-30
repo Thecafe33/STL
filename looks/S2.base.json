@@ -1,0 +1,149 @@
+{
+ "id": "S2_base",
+ "mo_ta": "Nền Classic Chrome theo đặc tính đã biết: tương phản cứng ở vùng tối, vùng sáng được giữ mềm; màu trầm; đỏ/cam nhạt và ngả nâu; xanh lá ngả olive; xanh dương tối lại và ngả cyan; trung tính gần như không ám.",
+ "tone_curve": {
+  "x": [
+   0,
+   0.15,
+   0.3,
+   0.5,
+   0.7,
+   0.85,
+   0.95,
+   1
+  ],
+  "y": [
+   0,
+   0.115,
+   0.255,
+   0.47,
+   0.675,
+   0.825,
+   0.925,
+   0.98
+  ]
+ },
+ "hue_sectors": {
+  "do": {
+   "center": 25,
+   "dh": 6,
+   "chroma": 0.62,
+   "dl": -0.02
+  },
+  "cam_da": {
+   "center": 60,
+   "dh": 3,
+   "chroma": 0.82,
+   "dl": 0.0
+  },
+  "vang": {
+   "center": 100,
+   "dh": -6,
+   "chroma": 0.68,
+   "dl": -0.02
+  },
+  "xanh_la": {
+   "center": 140,
+   "dh": -12,
+   "chroma": 0.65,
+   "dl": -0.03
+  },
+  "xanh_ngoc": {
+   "center": 195,
+   "dh": 8,
+   "chroma": 1.05,
+   "dl": -0.03
+  },
+  "xanh_duong": {
+   "center": 250,
+   "dh": -20,
+   "chroma": 0.85,
+   "dl": -0.05
+  },
+  "tim": {
+   "center": 300,
+   "dh": -20,
+   "chroma": 0.7,
+   "dl": -0.02
+  },
+  "hong": {
+   "center": 345,
+   "dh": 10,
+   "chroma": 0.7,
+   "dl": 0.0
+  }
+ },
+ "chroma_by_L": {
+  "L": [
+   0.15,
+   0.4,
+   0.6,
+   0.78,
+   0.93
+  ],
+  "gain": [
+   0.85,
+   0.95,
+   1.0,
+   0.95,
+   0.8
+  ]
+ },
+ "split_tone": {
+  "L": [
+   0.15,
+   0.4,
+   0.6,
+   0.78,
+   0.93
+  ],
+  "da": [
+   -0.004,
+   -0.003,
+   0,
+   0,
+   0
+  ],
+  "db": [
+   -0.006,
+   -0.004,
+   0,
+   0,
+   0
+  ],
+  "colorful_falloff": 0.5
+ },
+ "blue_low_rotate": {
+  "center": 240,
+  "width": 60,
+  "c0": 0.05,
+  "c1": 0.11,
+  "L": [
+   0.2,
+   0.45,
+   0.65,
+   0.8,
+   0.92
+  ],
+  "dh": [
+   -25,
+   -25,
+   -20,
+   -15,
+   -10
+  ],
+  "chroma": [
+   1.1,
+   1.1,
+   1.0,
+   0.9,
+   0.8
+  ]
+ },
+ "sky_compress": {
+  "center": 245,
+  "width": 40,
+  "knee": 0.08,
+  "slope": 0.5
+ }
+}

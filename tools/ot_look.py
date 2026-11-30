@@ -10,7 +10,7 @@ python3 tools/ot_look.py looks/S1.v6.json
 import json, sys, os
 import numpy as np
 from colorlib import load, image_oklab, lin_to_oklab, oklab_to_lin, eotf, oetf, M_P3
-from lookengine import pchip, to_gamut, write_cube
+from lookengine import pchip, to_gamut, write_cube, apply_recipe
 from render import render_samples, write_png_strip
 
 rng = np.random.default_rng(7)
@@ -147,7 +147,12 @@ def main(cfg_path):
     # 2) cân bằng cụm màu
     srcB = balanced(src, cfg['clusters'], cfg['n_ot'], cfg['cluster_power'])
     dstB = balanced(dst, cfg['clusters'], cfg['n_ot'], cfg['cluster_power'])
-    srcT = srcB.copy(); srcT[:, 0] = tone(srcB[:, 0])
+    recipe = json.load(open(cfg['base_recipe'])) if cfg.get('base_recipe') else None
+    if recipe:  # nền = đặc tính đã biết của cuộn phim (công thức), dữ liệu chỉ tinh chỉnh thêm
+        tone = lambda L: L
+        srcT = apply_recipe(srcB, recipe)
+    else:
+        srcT = srcB.copy(); srcT[:, 0] = tone(srcB[:, 0])
     dstT = dstB.copy()
 
     # 3) optimal transport trên ảnh đã qua tone
@@ -172,7 +177,8 @@ def main(cfg_path):
     n = 33; g = np.linspace(0, 1, n)
     B, G, R = np.meshgrid(g, g, g, indexing='ij')
     grid = lin_to_oklab(eotf(np.stack([R, G, B], -1).reshape(-1, 3)), M_P3)
-    gl = grid.copy(); gl[:, 0] = tone(grid[:, 0])
+    gl = apply_recipe(grid, recipe) if recipe else grid.copy()
+    gl[:, 0] = tone(gl[:, 0])
     gl[:, 1:] *= cfg.get('base_chroma', 1.0)  # tính cách chung của cuộn phim cho vùng không có dữ liệu
     base = oetf(to_gamut(gl)).reshape(n, n, n, 3)
     lut = fit_lut(src_rgb, dst_rgb, base, cfg['lam_smooth'], cfg['lam_prior'])

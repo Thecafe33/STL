@@ -1,7 +1,7 @@
 {
  "id": "S2",
  "data": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/work/cfg.json",
- "outdir": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/work/s2v3",
+ "outdir": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/work/s2v4",
  "poco_groups": [
   "poco_all"
  ],
@@ -11,14 +11,15 @@
  "cluster_power": 0.0,
  "n_ot": 120000,
  "ot_iters": 40,
- "ot_L_weight": 0.3,
- "ot_ab_strength": 1.0,
- "max_ab_shift": 0.05,
+ "ot_L_weight": 0.2,
+ "ot_ab_strength": 0.5,
+ "max_ab_shift": 0.04,
  "lam_smooth": 2.0,
  "lam_prior": 0.5,
  "ref_group": "S2_mau",
- "neutral_lock": 0.85,
+ "neutral_lock": 0.7,
  "neutral_c0": 0.02,
  "neutral_c1": 0.07,
- "base_chroma": 0.82
+ "base_chroma": 1.0,
+ "base_recipe": "looks/S2.base.json"
 }
