@@ -115,6 +115,7 @@
       <div id="pro-sections" class="seg" role="tablist">
         <button class="seg-btn" data-sec="da" aria-selected="true">Tông da</button>
         <button class="seg-btn" data-sec="phong" aria-selected="false">Xoá phông</button>
+        <button class="seg-btn" data-sec="up" aria-selected="false">Phóng to</button>
       </div>
       <div id="sec-da" class="pro-sec">
         <div id="skin-tones" class="chips"></div>
@@ -124,6 +125,18 @@
           <span id="skin-value" class="value"></span>
         </div>
         <div id="skin-dial-wrap" class="dial-wrap"><div id="dial-skin" class="dial"></div></div>
+      </div>
+      <div id="sec-up" class="pro-sec" hidden>
+        <div id="up-modes" class="chips">
+          <button class="chip" data-up="off">Tắt</button>
+          <button class="chip" data-up="2">AI ×2</button>
+          <button class="chip" data-up="4">AI ×4</button>
+        </div>
+        <div class="row-head">
+          <span id="up-title" class="row-title">Phóng to</span>
+          <span id="up-note" class="note">Áp khi lưu ảnh</span>
+        </div>
+        <button id="up-install" class="ai-note cta" hidden></button>
       </div>
       <div id="sec-phong" class="pro-sec" hidden>
       <div id="bokeh-modes" class="chips">

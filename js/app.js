@@ -9,6 +9,7 @@ import { lightMap } from './ai/light.js';
 import { dotText } from './ui/dots.js';
 import * as Video from './video.js';
 import { encodeSharp } from './export-image.js';
+import * as Up from './ai/upscale.js';
 
 /** Thông số xuất ảnh. Mạng xã hội: sRGB (nền tảng hay bỏ hồ sơ màu P3 -> màu nhạt), kích thước đúng chuẩn để nền tảng ít nén lại. */
 const IMAGE_PRESETS = [
@@ -67,7 +68,7 @@ const state = {
   zoom: { z: 1, px: 0, py: 0 },   // phóng to khi xem (không ảnh hưởng ảnh lưu)
   split: -1,                      // thanh gạt so sánh: -1 tắt, 0..1 vị trí
   ai: { installed: false, weights: null, light: null, forImage: null, running: null },
-  skin: { tone: 'off', k: 60 }, proSec: 'da',
+  skin: { tone: 'off', k: 60 }, proSec: 'da', up: 'off', upInstalled: false,
   bokeh: { mode: 'off', cx: 0, cy: 0, size: 22, feather: 35, amount: 50 }, bokehParam: 'amount',
 };
 let view, thumbR, p3Icc, dialI, dialA, dialS, dialB;
@@ -612,7 +613,7 @@ function refreshAll() {
   const card = $$('.look').find((c) => (c.dataset.id || null) === state.lookId);
   if (card) centerCard(card, false);
   selectAdjust(state.adjustParam);
-  clampZoom(); refreshCropUI(); refreshBokehUI(); refreshSkinUI(); fitCanvas(); draw(); renderThumbs();
+  clampZoom(); refreshCropUI(); refreshBokehUI(); refreshSkinUI(); refreshUpUI(); fitCanvas(); draw(); renderThumbs();
 }
 
 // ---------- mở ảnh ----------
@@ -844,7 +845,8 @@ function openSaveSheet() {
       const fps = 30, mb = (Video.bitrateFor(fps) + 192e3) / 8e6 * state.video.duration;
       mo = `${size.w}×${size.h} · H.264 High · ${Video.bitrateFor(30) / 1e6}–${Video.bitrateFor(60) / 1e6} Mbps · giữ số hình/giây (tối đa 60) · tiếng AAC giữ nguyên · ~${Math.max(1, Math.round(mb))}MB`;
     }
-    const warn = p.ratio && !ratioMatches(p.ratio) ? `<span class="export-warn">Sẽ đổi khung sang ${p.ratio}</span>` : '';
+    const warn = (p.ratio && !ratioMatches(p.ratio) ? `<span class="export-warn">Sẽ đổi khung sang ${p.ratio}</span>` : '')
+      + (!video && upPlan(p) ? `<span class="export-up">✦ Phóng to AI → ${size.w}×${size.h}</span>` : '');
     b.innerHTML = `<span class="export-name">${p.ten}</span><span class="export-sub">${mo}</span>${warn}`;
     b.addEventListener('click', () => { closeSaveSheet(); exportWith(p); });
     list.appendChild(b);
@@ -879,13 +881,48 @@ function ensureRatio(p) {
 const even = (x) => Math.max(2, Math.round(x / 2) * 2);
 function imageOutSize(p) {
   const v = currentView('export'), cw = v.size[0], ch = v.size[1];
+  const up = upPlan(p);
   let w = cw, h = ch;
-  if (p.w) {   // kích thước chuẩn của nền tảng (không phóng to quá ảnh gốc, trừ TikTok cần đúng 1080×1920)
-    const k = p.id === 'tt' ? p.w / cw : Math.min(1, p.w / cw);
+  if (p.w) {   // kích thước chuẩn của nền tảng (không phóng to quá ảnh gốc – trừ TikTok cần đúng 1080×1920, hoặc khi bật phóng to AI)
+    const k = p.id === 'tt' || up ? p.w / cw : Math.min(1, p.w / cw);
     w = cw * k; h = w * p.h / p.w;
-  } else if (p.long) { const k = Math.min(1, p.long / Math.max(cw, ch)); w = cw * k; h = ch * k; }
-  const s = Math.min(1, view.maxTex / Math.max(w, h));
+  } else if (p.long) { const k = up ? p.long / Math.max(cw, ch) : Math.min(1, p.long / Math.max(cw, ch)); w = cw * k; h = ch * k; }
+  else if (up) { w = cw * up; h = ch * up; }
+  const cap = up ? UP_MAX_SIDE : view.maxTex, s = Math.min(1, cap / Math.max(w, h));
   return { w: Math.max(1, Math.round(w * s)), h: Math.max(1, Math.round(h * s)) };
+}
+// ---------- phóng to AI (tab ✦) ----------
+const UP_MAX_SIDE = 8000;
+/** Hệ số phóng to sẽ dùng khi lưu với kiểu p (0 = không cần / không dùng). */
+function upPlan(p) {
+  if (state.up === 'off' || !state.upInstalled || state.media === 'video') return 0;
+  const v = currentView('export'), px = v.size[0] * v.size[1];
+  if (px > Up.MAX_IN) return 0;
+  if (p.id === 'goc') return +state.up;
+  const tw = p.w || (p.long ? p.long * v.size[0] / Math.max(v.size[0], v.size[1]) : 0);
+  return tw > v.size[0] * 1.05 ? 4 : 0;   // nền tảng: chỉ khi vùng cắt nhỏ hơn kích thước cần xuất
+}
+function refreshUpUI() {
+  for (const c of $$('#up-modes .chip')) c.classList.toggle('active', c.dataset.up === state.up);
+  const ib = $('#up-install');
+  ib.hidden = state.upInstalled || state.up === 'off';
+  if (!ib.hidden) Up.sizeMB().then((mb) => { ib.textContent = `✦ Tải mô-đun phóng to AI (~${mb}MB) – 1 lần, dùng offline`; });
+  const note = $('#up-note');
+  if (!state.full) { note.textContent = 'Áp khi lưu ảnh'; return; }
+  const v = currentView('export'), w = Math.round(v.size[0]), h = Math.round(v.size[1]);
+  if (state.up === 'off') { note.textContent = `Vùng ảnh ${w}×${h}. Dùng cho ảnh nhỏ, ảnh cắt sát, ảnh cũ`; return; }
+  if (w * h > Up.MAX_IN) { note.textContent = `Vùng ảnh ${w}×${h} đã đủ lớn – không cần phóng to (chỉ dùng khi ≤ ${(Up.MAX_IN / 1e6).toFixed(1)}MP)`; return; }
+  const f = +state.up, s = Math.min(1, UP_MAX_SIDE / Math.max(w * f, h * f));
+  note.textContent = `${w}×${h} → lưu Gốc ${Math.round(w * f * s)}×${Math.round(h * f * s)} · FB/TikTok: AI khi vùng ảnh nhỏ hơn cỡ xuất`;
+}
+async function installUp() {
+  if (state.busy) return;
+  busy(true, 'Đang tải mô-đun phóng to… 0%');
+  try {
+    await Up.install((f) => { $('#busy-text').textContent = `Đang tải mô-đun phóng to… ${Math.round(f * 100)}%`; });
+    state.upInstalled = true; toast('Đã tải xong mô-đun phóng to AI');
+  } catch (e) { console.error(e); toast('Tải thất bại: ' + e.message, 4000); }
+  finally { busy(false); refreshUpUI(); }
 }
 function videoOutSize(p) {
   if (p.w) return { w: p.w, h: p.h };
@@ -968,9 +1005,11 @@ async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
   try {
     const v = currentView('export');
     const { w, h } = imageOutSize(p), social = p.id !== 'goc';
+    const upF = upPlan(p);
     // render ở độ phân giải gốc của vùng cắt (tối đa 3× kích thước xuất), rồi mới thu nhỏ đúng px bằng bộ lọc sắc nét
     const k = Math.max(1, Math.min(v.size[0] / w, 3, view.maxTex / Math.max(w, h)));
-    const rw = Math.round(w * k), rh = Math.round(h * k);
+    let rw = Math.round(w * k), rh = Math.round(h * k);
+    if (upF) { rw = Math.round(v.size[0]); rh = Math.round(v.size[1]); }   // phóng to AI: render đúng cỡ gốc của vùng ảnh
     const off = new OffscreenCanvas(rw, rh);
     const r = new Renderer(off, { preserve: true });
     if (state.lookId) r.addLut(state.lookId, await lutData(state.looks.find((l) => l.id === state.lookId)), LUT_N);
@@ -988,8 +1027,22 @@ async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
     r.setImage(state.full, state.srcSRGB, { mipmap: Math.max(v.size[0] / rw, v.size[1] / rh) > 1.4 });
     r.render({ lutId: lr.lutId, region: lr.region, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(), view: v, outSRGB: social, focus: focusParams(), flashArea: flashArea(), skin: skinParams() });
     $('#busy-text').textContent = (idx ? `Ảnh ${idx}/${batch.items.length}: ` : '') + 'đang thu nhỏ & nén nét…';
-    let jpg;
-    try { jpg = await encodeSharp(off, w, h, { quality: social ? 92 : 95 }); }
+    let jpg, src = off;
+    if (upF) {   // AI ×4 trên vùng ảnh gốc, rồi thu nhỏ đúng cỡ xuất bằng bộ lọc sắc nét
+      const c2 = document.createElement('canvas'); c2.width = rw; c2.height = rh;
+      const x2 = c2.getContext('2d', { willReadFrequently: true }); x2.drawImage(await createImageBitmap(off), 0, 0);
+      const t0 = performance.now(), sig = { cancel: false };
+      busy(true, 'Đang phóng to AI…', () => { sig.cancel = true; });
+      const big = await Up.upscale4(x2.getImageData(0, 0, rw, rh), (f) => {
+        const el = (performance.now() - t0) / 1000, left = f > 0.02 ? el / f - el : 0;
+        $('#busy-text').textContent = (idx ? `Ảnh ${idx}/${batch.items.length}: ` : '') + `phóng to AI… ${Math.round(f * 100)}%` + (left > 3 ? ` · còn ~${Math.ceil(left)} giây` : '');
+      }, sig);
+      busy(true, 'Đang thu nhỏ & nén nét…');
+      const c4 = document.createElement('canvas'); c4.width = big.width; c4.height = big.height;
+      c4.getContext('2d').putImageData(big, 0, 0); src = c4;
+      $('#busy-text').textContent = 'Đang thu nhỏ & nén nét…';
+    }
+    try { jpg = await encodeSharp(src, w, h, { quality: social ? 92 : 95 }); }
     catch (e) {   // dự phòng: bộ nén của trình duyệt
       console.warn('Bộ nén nét lỗi, dùng bộ nén thường:', e);
       const c2 = new OffscreenCanvas(w, h); c2.getContext('2d').drawImage(off, 0, 0, w, h);
@@ -1002,7 +1055,7 @@ async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
     download(new Blob([bytes], { type: 'image/jpeg' }), name);
     if (!quiet) toast(social ? `Đã lưu ${w}×${h} vào Download` : 'Đã lưu vào Download');
   } catch (e) {
-    console.error(e); toast('Lưu ảnh thất bại: ' + e.message, 4000);
+    console.error(e); toast(e.message === 'Đã huỷ' ? 'Đã huỷ lưu ảnh' : 'Lưu ảnh thất bại: ' + e.message, 4000);
   } finally { busy(false); }
 }
 
@@ -1148,10 +1201,14 @@ function buildSkin() {
   dialSkin = new Dial($('#dial-skin'), { min: 0, max: 100, value: 60, def: 60,
     onInput: (v) => { state.skin.k = v; showValue($('#skin-value'), String(v), '%'); draw(); } });
   dialSkin.onEnd = () => commit();
+  for (const c of $$('#up-modes .chip')) c.addEventListener('click', () => { state.up = c.dataset.up; refreshUpUI(); });
+  $('#up-install').addEventListener('click', installUp);
+  Up.isInstalled().then((ok) => { state.upInstalled = ok; refreshUpUI(); });
   for (const b of $$('#pro-sections .seg-btn')) b.addEventListener('click', () => {
     state.proSec = b.dataset.sec;
     for (const x of $$('#pro-sections .seg-btn')) x.setAttribute('aria-selected', String(x === b));
-    $('#sec-da').hidden = state.proSec !== 'da'; $('#sec-phong').hidden = state.proSec !== 'phong';
+    $('#sec-da').hidden = state.proSec !== 'da'; $('#sec-phong').hidden = state.proSec !== 'phong'; $('#sec-up').hidden = state.proSec !== 'up';
+    if (state.proSec === 'up') refreshUpUI();
     layoutFocus(state.proSec === 'phong'); requestAnimationFrame(() => { dialSkin.draw(); dialB.draw(); });
     if (state.proSec === 'phong') showHint('bokeh', 'Chạm / kéo để chọn chỗ nét');
   });

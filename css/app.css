@@ -325,3 +325,6 @@ code { font-size: 0.92em; }
 #btn-split[aria-pressed="true"] { background: var(--ink); color: var(--ink-text); border-color: transparent; }
 body:not(.has-image) #btn-split, .cropping #btn-split { display: none; }
 .split-label { bottom: auto; top: 10px; }
+
+.export-up { font-size: 12px; font-weight: 600; color: var(--text); }
+#up-install[hidden] { display: none; }
