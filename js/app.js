@@ -420,7 +420,7 @@ function viewArea() {
   }
   vw.style.setProperty('--dock', dock + 'px');
   // video / nhiều ảnh: chừa chỗ cho thanh ở dưới để không che hình
-  const sh = Math.max(1, vw.clientHeight - dock - ((state.media === 'video' || batch.items.length > 0) && state.tab !== 'tab-crop' ? 64 : 0));
+  const sh = Math.max(1, vw.clientHeight - dock - ((state.media === 'video' || batch.items.length > 1) && state.tab !== 'tab-crop' ? 64 : 0));
   const hdr = Math.max(0, Math.min(sh * 0.4, $('.topbar').getBoundingClientRect().bottom + 8 - vw.getBoundingClientRect().top));
   vw.style.setProperty('--hdr', hdr + 'px');
   return { sw, sh, hdr, avail: Math.max(1, sh - hdr) };
@@ -752,7 +752,9 @@ function setLinked(on) {
 }
 function renderBatchBar() {
   const bar = $('#batch-bar'), show = state.media !== 'video' && batch.items.length > 0;
-  bar.hidden = !show; document.body.classList.toggle('has-batch', show);
+  const single = show && batch.items.length === 1;   // 1 ảnh: chỉ còn nút + nhỏ ở góc trái, nhường chỗ cho ảnh
+  bar.hidden = !show; bar.classList.toggle('single', single);
+  document.body.classList.toggle('has-batch', show && !single);
   if (!show) return;
   const wrap = $('#batch-thumbs'); wrap.innerHTML = '';
   batch.items.forEach((it, i) => {
@@ -773,6 +775,7 @@ function renderBatchBar() {
   $('#batch-add').hidden = batch.items.length >= BATCH_MAX;
   for (const s of $$('#batch-mode .seg-btn')) s.setAttribute('aria-selected', String((s.dataset.m === 'chung') === batch.linked));
   $('#batch-mode').hidden = batch.items.length < 2;
+  fitCanvas(); draw();
 }
 
 async function openFile(file, { append = false } = {}) {
