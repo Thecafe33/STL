@@ -28,15 +28,15 @@
  "hue_sectors": {
   "do": {
    "center": 25,
-   "dh": 3,
-   "chroma": 0.7,
-   "dl": 0.0
+   "dh": 0,
+   "chroma": 0.8,
+   "dl": 0.04
   },
   "cam_da": {
    "center": 60,
-   "dh": 0,
-   "chroma": 1.08,
-   "dl": 0.01
+   "dh": -7,
+   "chroma": 1.45,
+   "dl": 0.16
   },
   "vang": {
    "center": 100,
