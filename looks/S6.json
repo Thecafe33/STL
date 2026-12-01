@@ -1,0 +1,48 @@
+{
+ "id": "S6",
+ "before": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/s6/b.png",
+ "after": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/s6/a.png",
+ "panels": [
+  [
+   0,
+   0,
+   1416,
+   932
+  ],
+  [
+   1416,
+   0,
+   2832,
+   932
+  ]
+ ],
+ "mask": [
+  [
+   1080,
+   800,
+   1416,
+   932
+  ],
+  [
+   2496,
+   800,
+   2832,
+   932
+  ]
+ ],
+ "samples": 400000,
+ "normalize": true,
+ "max_r": 9,
+ "lam_smooth": 1.5,
+ "lam_prior": 0.05,
+ "robust_drop": 0.15,
+ "tone_match": 0.85,
+ "outdir": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/s6/out",
+ "ghi_chu": "Học từ 2 cặp ảnh cùng cảnh (BEFORE trên / AFTER dưới, After phóng 1,17× và 1,5× – căn bằng dò tỉ lệ + tương quan pha + căn mềm theo ô). Ảnh cặp KHÔNG lưu trong repo. Ảnh Before thiếu sáng ~1 stop -> chuẩn hoá ảnh Poco về điểm xuất phát đó (0.85) trước khi áp màu, nếu không ảnh Poco cháy sáng.",
+ "poco_data": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/work/cfg.json",
+ "poco_groups": [
+  "poco_nang",
+  "poco_may_cua_ban"
+ ],
+ "norm_strength": 0.85
+}
