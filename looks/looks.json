@@ -106,6 +106,13 @@
    "ghi_chu": "Trầm tối moody: cảnh sáng thấp, trắng nén, màu rất lì, xanh lá trầm ngả lạnh; da vẫn sáng và hồng hào. Hợp: chiều tối, trời âm u, đồ đen, cây lá."
   },
   {
+   "id": "OTTD3",
+   "ten": "OTTD3",
+   "file": "OTTD3.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Nắng gắt trong trẻo: tương phản mạnh, đen sâu, xám/trắng ngả ấm nhẹ, màu lì, xanh dương thành pastel sáng, da sáng ấm nắng. Hợp: quán cà phê, outfit sơ mi, phố nắng."
+  },
+  {
    "id": "Gx7",
    "ten": "Gx7",
    "file": "Gx7.png",
