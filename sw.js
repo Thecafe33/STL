@@ -1,5 +1,5 @@
 // Service worker: lưu sẵn toàn bộ app để chạy offline.
-const VERSION = 'stl-v0.20.3';
+const VERSION = 'stl-v0.20.4';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/gl.js', 'js/geom.js', 'js/image-io.js', 'js/ui/dial.js', 'js/ui/dots.js', 'js/ui/feedback.js', 'js/ai/segment.js', 'js/ai/depth.js', 'js/ai/light.js', 'js/ai/worker.js', 'js/video.js', 'js/lib/mp4-muxer.mjs', 'js/lib/mp4box.all.min.js',
