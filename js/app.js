@@ -406,10 +406,21 @@ function refreshCropUI() {
  * Trả về kích thước khung (px CSS), tỉ lệ px/đơn vị F và kích thước vùng ảnh thấy được (hệ F).
  */
 /** Vùng xem: cả màn hình phía trên bảng công cụ; header nổi đè lên phần trên (hdr). */
+// Khung ảnh KHÔNG đổi cỡ/vị trí khi đổi tab: luôn tính theo vùng xem lúc bảng công cụ cao nhất (refPanel);
+// bảng thấp hơn thì phần dư ở dưới để trống (--dock), ảnh đứng yên – người chỉnh không mất vị trí đang nhìn.
+let refPanel = 0;
+const sidePanel = () => matchMedia('(orientation: landscape) and (min-width: 820px)').matches;
 function viewArea() {
   const vw = $('#viewer'), sw = Math.max(1, vw.clientWidth);
-  // video: chừa chỗ cho thanh phát ở dưới để không che hình
-  const sh = Math.max(1, vw.clientHeight - ((state.media === 'video' || batch.items.length > 0) && state.tab !== 'tab-crop' ? 64 : 0));
+  let dock = 0;
+  if (!sidePanel()) {
+    const ph = $('.panel').getBoundingClientRect().height;
+    refPanel = Math.max(refPanel, ph);
+    dock = Math.max(0, refPanel - ph);
+  }
+  vw.style.setProperty('--dock', dock + 'px');
+  // video / nhiều ảnh: chừa chỗ cho thanh ở dưới để không che hình
+  const sh = Math.max(1, vw.clientHeight - dock - ((state.media === 'video' || batch.items.length > 0) && state.tab !== 'tab-crop' ? 64 : 0));
   const hdr = Math.max(0, Math.min(sh * 0.4, $('.topbar').getBoundingClientRect().bottom + 8 - vw.getBoundingClientRect().top));
   vw.style.setProperty('--hdr', hdr + 'px');
   return { sw, sh, hdr, avail: Math.max(1, sh - hdr) };
@@ -556,7 +567,9 @@ function fitCanvas() {
   frame.style.width = cw + 'px'; frame.style.height = ch + 'px';
   frame.style.left = Math.round(b.left) + 'px'; frame.style.top = Math.round(b.top) + 'px';
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const cvs = view.canvas, pw = cvs.width, ph = cvs.height;
   view.resize(Math.max(1, Math.min(4096, Math.round(cw * dpr))), Math.max(1, Math.min(4096, Math.round(ch * dpr))));
+  if (cvs.width !== pw || cvs.height !== ph) { cancelAnimationFrame(raf); renderNow(); }
   layoutSplit();
   layoutCropBox();
 }
@@ -569,7 +582,10 @@ function bgColor() {
 let raf = 0;
 function draw() {
   cancelAnimationFrame(raf);
-  raf = requestAnimationFrame(() => {
+  raf = requestAnimationFrame(renderNow);
+}
+function renderNow() {
+  {
     if (!state.preview || !state.geo.crop) return;
     const orig = state.showOriginal;
     const on = !orig && state.lookId;
@@ -581,7 +597,7 @@ function draw() {
       focus: orig || state.tab === 'tab-crop' ? null : focusParams(), flashArea: flashArea(),
       skin: orig ? null : skinParams(),
     });
-  });
+  }
 }
 
 function refreshAll() {
@@ -1255,6 +1271,7 @@ async function main() {
   $('#btn-redo').addEventListener('click', () => history.i < history.list.length - 1 && restore(history.i + 1));
   $('#look-note').addEventListener('click', (e) => e.currentTarget.classList.toggle('expanded'));
   new ResizeObserver(() => { fitCanvas(); draw(); }).observe($('#viewer'));
+  addEventListener('resize', () => { refPanel = 0; });   // xoay máy / đổi cỡ cửa sổ: đo lại
 
   state.ai.installed = await AI.isInstalled();
   $('#ai-note').addEventListener('click', installAi);
