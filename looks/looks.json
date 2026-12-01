@@ -64,6 +64,13 @@
    "ghi_chu": "Biển chiều trong: nước xanh ngọc, trời sáng mờ sương, cỏ xanh vàng, ảnh thoáng sáng mà vẫn giữ khối. Hợp: biển, đồi, trời rộng, du lịch."
   },
   {
+   "id": "P4-1",
+   "ten": "P4-1",
+   "file": "P4-1.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Nắng hè rực trong: xanh lá & lúa tươi đậm, nước xanh ngọc, đỏ cà chua & vàng hoa rực, trời xanh mây trắng, tương phản mạnh. Hợp: du lịch, đồng quê, biển, hoa."
+  },
+  {
    "id": "Nik1",
    "ten": "Nik1",
    "file": "Nik1.png",
