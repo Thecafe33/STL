@@ -195,6 +195,22 @@ code { font-size: 0.92em; }
 .h[data-h="1,1"] { right: 0; bottom: 0; } .h[data-h="1,1"]::before { border-left: 0; border-top: 0; }
 .h[data-h="-1,1"] { left: 0; bottom: 0; } .h[data-h="-1,1"]::before { border-right: 0; border-top: 0; }
 .cropping .compare-badge { display: none; }
+/* tay cầm ở giữa các cạnh */
+.crop-box .h.e { width: 44px; height: 44px; margin: -22px; }
+.crop-box .h.e::before { inset: auto; border: 0; background: #fff; border-radius: 2px; }
+.h[data-h="0,-1"] { left: 50%; top: 0; } .h[data-h="0,1"] { left: 50%; bottom: 0; }
+.h[data-h="-1,0"] { left: 0; top: 50%; } .h[data-h="1,0"] { right: 0; top: 50%; }
+.crop-box .h.e[data-h="0,-1"]::before, .crop-box .h.e[data-h="0,1"]::before { left: 10px; right: 10px; top: 20px; height: 4px; }
+.crop-box .h.e[data-h="-1,0"]::before, .crop-box .h.e[data-h="1,0"]::before { top: 10px; bottom: 10px; left: 20px; width: 4px; }
+.crop-box .h:not(.e) { width: 36px; height: 36px; margin: -18px; }
+.crop-box .h:not(.e)::before { inset: 13px; }
+/* tab Cắt: ảnh to hết cỡ – bảng công cụ chỉ cao bằng tab Cắt, khung ảnh vuông góc, tay cầm không bị cắt ở mép */
+body.cropping { gap: 8px; }
+.cropping .tab-panel[hidden] { display: none; }
+.cropping .panel { padding-top: 10px; padding-bottom: 12px; gap: 8px; }
+.cropping .frame, .cropping .frame:is(*) { border-radius: 0; corner-shape: round; box-shadow: none; overflow: visible; }
+.cropping .viewer { overflow: hidden; }
+.cropping .stage { margin: 0 -12px; }   /* ảnh tràn hết bề ngang màn hình */
 
 /* công cụ trên ảnh: zoom, so sánh */
 .viewer-tools { position: absolute; top: 8px; right: 8px; display: flex; gap: 6px; z-index: 2; }

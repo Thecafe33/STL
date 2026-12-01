@@ -442,13 +442,17 @@ function initCropDrag() {
     const ori = geoOri(), th = rad(state.geo.theta), s0 = drag.start;
     const make = (t) => {
       if (!drag.handle) return { ...s0, cx: s0.cx + dx * t, cy: s0.cy + dy * t };
+      // góc: góc đối diện đứng yên · cạnh (hx hoặc hy = 0): cạnh đối diện đứng yên, chiều kia giữ nguyên tâm
       const [hx, hy] = drag.handle, minS = Math.max(ori[0], ori[1]) * 0.05;
-      const ox = s0.cx - hx * s0.w / 2, oy = s0.cy - hy * s0.h / 2;      // góc đối diện đứng yên
-      let w = Math.max(minS, hx * (s0.cx + hx * s0.w / 2 + dx * t - ox));
-      let h = Math.max(minS, hy * (s0.cy + hy * s0.h / 2 + dy * t - oy));
+      const ox = s0.cx - hx * s0.w / 2, oy = s0.cy - hy * s0.h / 2;
+      let w = hx ? Math.max(minS, hx * (s0.cx + hx * s0.w / 2 + dx * t - ox)) : s0.w;
+      let h = hy ? Math.max(minS, hy * (s0.cy + hy * s0.h / 2 + dy * t - oy)) : s0.h;
       const r = RATIOS.find((x) => x.id === state.geo.ratio)?.r;
-      if (r) { if (w / r > h) h = w / r; else w = h * r; }
-      return { cx: ox + hx * w / 2, cy: oy + hy * h / 2, w, h };
+      if (r) {
+        if (hx && hy) { if (w / r > h) h = w / r; else w = h * r; }
+        else if (hx) h = w / r; else w = h * r;
+      }
+      return { cx: hx ? ox + hx * w / 2 : s0.cx, cy: hy ? oy + hy * h / 2 : s0.cy, w, h };
     };
     let next = make(1);
     if (!inside(next, ori, th)) { // đi được bao nhiêu thì đi
@@ -494,7 +498,8 @@ function fitCanvas() {
   if (!state.preview) return;
   const frame = $('#frame'), cv = $('#view'), vw = $('#viewer');
   const v = currentView(state.tab === 'tab-crop' ? 'crop' : 'export');
-  const sw = vw.clientWidth, sh = vw.clientHeight;
+  const pad = state.tab === 'tab-crop' ? 28 : 0;   // tab Cắt: chừa lề để kéo được các góc/cạnh sát mép ảnh
+  const sw = vw.clientWidth - pad, sh = vw.clientHeight - pad;
   const s = Math.min(sw / v.size[0], sh / v.size[1]);
   let cw = Math.max(1, Math.floor(v.size[0] * s)), ch = Math.max(1, Math.floor(v.size[1] * s));
   if (state.tab !== 'tab-crop' && state.zoom.z > 1) { const b = zoomBox(); cw = Math.max(1, Math.floor(b.fw)); ch = Math.max(1, Math.floor(b.fh)); }
@@ -622,7 +627,7 @@ function initTabs() {
       for (const b of $$('.tab-btn')) b.setAttribute('aria-selected', String(b === t));
       for (const p of $$('.tab-panel')) p.hidden = p.id !== state.tab;
       document.body.classList.toggle('cropping', state.tab === 'tab-crop');
-      if (state.tab === 'tab-crop') showHint('crop', 'Kéo khung hoặc các góc để cắt');
+      if (state.tab === 'tab-crop') showHint('crop', 'Kéo khung, các góc hoặc cạnh để cắt');
       else if (state.tab === 'tab-bokeh') showHint('bokeh', 'Chạm / kéo để chọn chỗ nét');
       layoutSplit(); layoutFocus(state.tab === 'tab-bokeh');
       requestAnimationFrame(() => {
