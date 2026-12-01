@@ -1,0 +1,41 @@
+{
+ "id": "S8",
+ "before": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/s8/b.png",
+ "after": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/s8/a.png",
+ "panels": [
+  [
+   0,
+   0,
+   990,
+   692
+  ]
+ ],
+ "mask": [
+  [
+   400,
+   110,
+   700,
+   240
+  ],
+  [
+   960,
+   0,
+   990,
+   120
+  ]
+ ],
+ "samples": 400000,
+ "normalize": false,
+ "max_r": 9,
+ "lam_smooth": 1.5,
+ "lam_prior": 0.05,
+ "robust_drop": 0.15,
+ "tone_match": 0.85,
+ "outdir": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/s8/out",
+ "ghi_chu": "Học từ 1 cặp ảnh cùng cảnh (before trên / after dưới). Che chữ before/after. Ảnh cặp KHÔNG lưu trong repo. Dùng bản không chuẩn hoá (khớp 1,74/255; ảnh Poco không bị cháy).",
+ "poco_data": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/work/cfg.json",
+ "poco_groups": [
+  "poco_nang",
+  "poco_may_cua_ban"
+ ]
+}

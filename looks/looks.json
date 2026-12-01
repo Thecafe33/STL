@@ -57,6 +57,13 @@
    "ghi_chu": "Nắng hè film: trắng ngả kem ấm, trời xanh ngọc, lá xanh vàng có chiều sâu, tương phản rõ, bóng tối sâu. Hợp: phố, nhà cũ, cây xanh, nắng gắt."
   },
   {
+   "id": "S8",
+   "ten": "S8",
+   "file": "S8.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Biển chiều trong: nước xanh ngọc, trời sáng mờ sương, cỏ xanh vàng, ảnh thoáng sáng mà vẫn giữ khối. Hợp: biển, đồi, trời rộng, du lịch."
+  },
+  {
    "id": "Nik1",
    "ten": "Nik1",
    "file": "Nik1.png",
