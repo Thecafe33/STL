@@ -103,6 +103,20 @@
     </div>
 
     <div id="tab-bokeh" class="tab-panel" hidden>
+      <div id="pro-sections" class="seg" role="tablist">
+        <button class="seg-btn" data-sec="da" aria-selected="true">Tông da</button>
+        <button class="seg-btn" data-sec="phong" aria-selected="false">Xoá phông</button>
+      </div>
+      <div id="sec-da" class="pro-sec">
+        <div id="skin-tones" class="chips"></div>
+        <div class="row-head">
+          <span id="skin-title" class="row-title">Tắt</span>
+          <span id="skin-note" class="note one-line">Chọn một tông da rồi kéo cường độ</span>
+          <span id="skin-value" class="value"></span>
+        </div>
+        <div id="skin-dial-wrap" class="dial-wrap"><div id="dial-skin" class="dial"></div></div>
+      </div>
+      <div id="sec-phong" class="pro-sec" hidden>
       <div id="bokeh-modes" class="chips">
         <button class="chip" data-mode="off">Tắt</button>
         <button class="chip" data-mode="radial">◎ Tròn</button>
@@ -120,6 +134,7 @@
         <span id="bokeh-value" class="value"></span>
       </div>
       <div id="bokeh-dial-wrap" class="dial-wrap"><div id="dial-bokeh" class="dial"></div></div>
+      </div>
     </div>
 
     <div id="tab-crop" class="tab-panel" hidden>
@@ -140,7 +155,7 @@
     <nav class="tabs glass pill" role="tablist">
       <button class="tab-btn" role="tab" aria-selected="true" data-tab="tab-looks">Màu</button>
       <button class="tab-btn" role="tab" aria-selected="false" data-tab="tab-adjust">Chỉnh</button>
-      <button class="tab-btn" role="tab" aria-selected="false" data-tab="tab-bokeh">Phông</button>
+      <button class="tab-btn tab-star" role="tab" aria-selected="false" data-tab="tab-bokeh" aria-label="Tông da và xoá phông"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 1.5c.5 5.6 4.9 10 10.5 10.5-5.6.5-10 4.9-10.5 10.5C11.5 16.9 7.1 12.5 1.5 12 7.1 11.5 11.5 7.1 12 1.5Z" fill="currentColor"/></svg></button>
       <button class="tab-btn" role="tab" aria-selected="false" data-tab="tab-crop">Cắt</button>
     </nav>
   </section>

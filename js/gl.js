@@ -30,6 +30,12 @@ uniform sampler3D uLut;
 uniform sampler2D uMask;     // trọng số vùng theo ảnh gốc: R da · G quần áo · B tóc · A chặn-viền; nền = 1 - R - G - B
 uniform sampler2D uCurves;   // 256×4: mỗi hàng 1 vùng (da, áo, tóc, nền): L, độ đậm/2, (da+0.05)*10, (db+0.05)*10
 uniform bool uRegion;
+// Tông da (dựa theo GPUImageSkinToneFilter – BSD, GPUImage/Brad Larson & r3mus): trọng số Gauss theo khoảng cách sắc tới sắc da,
+// nhân với mặt nạ da của AI (nếu có). Thay vì chỉ đẩy hue/saturation trong HSV, ở đây kéo sắc/độ đậm/độ sáng trong OKLCh
+// về tông da đã chọn – giữ chi tiết (chỉ dịch, không thay màu).
+uniform float uSkinK;          // cường độ 0..1 (0 = tắt)
+uniform vec4 uSkinT;           // (sắc đích rad, tỉ lệ kéo sắc, hệ số độ đậm, cộng độ sáng)
+uniform bool uSkinAI;          // có mặt nạ da của AI (kênh R của uMask)
 uniform float uLutSize, uIntensity;
 uniform bool uHasLut, uSrcSRGB;
 // hình học: vùng hiển thị trong hệ toạ độ ảnh đã xoay 90°/lật (gốc ở tâm ảnh, đơn vị pixel ảnh gốc)
@@ -121,6 +127,25 @@ void main() {
       if (uLightOn) { vec4 lt = texture(uLight, n); outLight = vec4(mix(0.5, lt.r, uIntensity), lt.g * uIntensity, 0.0, 1.0); }
     }
     c = mix(c, lc, uIntensity);
+  }
+
+  // --- tông da ---
+  if (uSkinK > 0.0) {
+    vec3 lab = toLab(eotf(c));
+    float C = length(lab.yz), h = atan(lab.z, lab.y);
+    float d = h - 0.873;                                   // khoảng cách tới sắc da chuẩn (~50°)
+    d = mod(d + 3.14159265, 6.2831853) - 3.14159265;
+    float wHue = uSkinAI ? exp(-pow(d / 0.70, 2.0)) : exp(-pow(d / 0.32, 2.0));   // có AI thì rộng, không có thì hẹp (như GPUImage)
+    float w = wHue * smoothstep(0.012, 0.03, C) * smoothstep(0.22, 0.38, lab.x) * (1.0 - smoothstep(0.93, 0.99, lab.x));
+    if (uSkinAI) w *= texture(uMask, n).r; else w *= 1.0 - smoothstep(0.10, 0.16, C);   // không AI: bỏ màu quá rực (cam, gỗ)
+    w *= uSkinK;
+    if (w > 0.001) {
+      float dt = uSkinT.x - h; dt = mod(dt + 3.14159265, 6.2831853) - 3.14159265;
+      float h2 = h + dt * uSkinT.y * w;
+      float C2 = C * (1.0 + (uSkinT.z - 1.0) * w);
+      float L2 = lab.x + uSkinT.w * w * (1.0 - lab.x);
+      c = oetf(clamp(fromLab(vec3(L2, C2 * cos(h2), C2 * sin(h2))), 0.0, 1.0));
+    }
   }
   outColor = vec4(c, coc);
 }`;
@@ -269,7 +294,7 @@ export class Renderer {
     this.maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     this.p1 = this.#program(FRAG1, ['uImage', 'uLut', 'uLutSize', 'uIntensity', 'uHasLut', 'uSrcSRGB', 'uOrigin', 'uSize', 'uOriSize', 'uTheta', 'uK', 'uFlip', 'uBg',
       'uExposure', 'uContrast', 'uHighlights', 'uShadows', 'uSaturation', 'uTemp', 'uSplit', 'uFlash', 'uFlashC', 'uFlashR',
-      'uFocusMode', 'uFocusC', 'uFocusR', 'uFocusF', 'uDepth', 'uFocusDepth', 'uDepthRange', 'uMask', 'uCurves', 'uRegion', 'uLight', 'uLightOn']);
+      'uFocusMode', 'uFocusC', 'uFocusR', 'uFocusF', 'uDepth', 'uFocusDepth', 'uDepthRange', 'uMask', 'uCurves', 'uRegion', 'uLight', 'uLightOn', 'uSkinK', 'uSkinT', 'uSkinAI']);
     this.pb = this.#program(FRAGB, ['uSrc', 'uTexel', 'uRadius', 'uBoost']);
     this.depthTex = null;
     this.p2 = this.#program(FRAG2, ['uTex', 'uTexel', 'uSharpen', 'uOutSRGB', 'uSplit', 'uClarity', 'uClarityLod', 'uSun', 'uSunLod',
@@ -440,7 +465,8 @@ export class Renderer {
    * focus (phông): { mode: 'off'|'radial'|'band'|'depth', cx, cy (hệ F), r, feather (hệ F), amount 0..100, depth 0..1, range }
    */
   /** region: { curvesId, det1: [da,áo,tóc,nền], det2: [...] } – chỉ có tác dụng khi đã setMask() */
-  render({ lutId = null, intensity = 1, adjust = DEFAULT_ADJUST, view, outSRGB, bg = [0, 0, 0], split = -1, focus = null, flashArea = null, region = null }) {
+  /** skin: { k 0..1, h (rad), hk, c, l, ai } – tông da */
+  render({ lutId = null, intensity = 1, adjust = DEFAULT_ADJUST, view, outSRGB, bg = [0, 0, 0], split = -1, focus = null, flashArea = null, region = null, skin = null }) {
     const gl = this.gl;
     if (!this.imageTex || !view) return;
     const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
@@ -488,7 +514,11 @@ export class Renderer {
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, useDepth ? this.depthTex : null); gl.uniform1i(u.uDepth, 2);
     const regionOn = !!(region && lut && this.maskTex && this.curves.get(region.curvesId));
     gl.uniform1i(u.uRegion, regionOn ? 1 : 0);
-    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, regionOn ? this.maskTex : null); gl.uniform1i(u.uMask, 3);
+    const skinAI = !!(skin && skin.ai && this.maskTex);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, regionOn || skinAI ? this.maskTex : null); gl.uniform1i(u.uMask, 3);
+    gl.uniform1f(u.uSkinK, skin ? skin.k : 0);
+    gl.uniform1i(u.uSkinAI, skinAI ? 1 : 0);
+    if (skin) gl.uniform4f(u.uSkinT, skin.h, skin.hk, skin.c, skin.l);
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, regionOn ? this.curves.get(region.curvesId) : null); gl.uniform1i(u.uCurves, 4);
     const lightOn = regionOn && !!this.lightTex && region.light !== false;
     gl.uniform1i(u.uLightOn, lightOn ? 1 : 0);

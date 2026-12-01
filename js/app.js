@@ -16,6 +16,22 @@ const IMAGE_PRESETS = [
   { id: 'fb45', ten: 'Facebook bảng tin 4:5', ratio: '4:5', w: 1638, h: 2048, mo: '1638×2048 (4:5) · sRGB · JPEG 92%' },
   { id: 'tt', ten: 'TikTok 9:16', ratio: '9:16', w: 1080, h: 1920, mo: '1080×1920 · sRGB · JPEG 92%' },
 ];
+/** Tông da: sắc đích (độ, OKLCh), mức kéo sắc, hệ số độ đậm, cộng độ sáng (phần còn lại tới trắng). */
+const SKIN_TONES = [
+  { id: 'off', ten: 'Tắt' },
+  { id: 'tunhien', ten: 'Tự nhiên', h: 50, hk: 0.55, c: 1.0, l: 0.06, sw: '#e2b597', mo: 'Cân lại sắc da: bớt vàng/xanh, bớt đỏ ửng, sáng nhẹ' },
+  { id: 'hong', ten: 'Hồng hào', h: 36, hk: 0.6, c: 1.12, l: 0.08, sw: '#eeb1a2', mo: 'Da hồng tươi, có sức sống' },
+  { id: 'su', ten: 'Trắng sứ', h: 48, hk: 0.5, c: 0.72, l: 0.22, sw: '#f3d9cb', mo: 'Da sáng trong, giảm sắc tố, kiểu sứ' },
+  { id: 'dao', ten: 'Đào', h: 42, hk: 0.55, c: 1.05, l: 0.12, sw: '#f0bda4', mo: 'Da sáng hồng đào mềm' },
+  { id: 'nang', ten: 'Ấm nắng', h: 60, hk: 0.5, c: 1.12, l: 0.03, sw: '#d9a67c', mo: 'Da vàng ấm như nắng chiều' },
+  { id: 'mat', ten: 'Bánh mật', h: 55, hk: 0.45, c: 1.15, l: -0.10, sw: '#b9825d', mo: 'Da rám nắng, sẫm khoẻ' },
+];
+function skinParams() {
+  const s = state.skin, t = SKIN_TONES.find((x) => x.id === s.tone);
+  if (!t || t.id === 'off' || s.k <= 0 || state.media === 'video') return null;
+  const ai = !!(state.ai.weights && state.ai.forImage === state.full);
+  return { k: s.k / 100, h: t.h * Math.PI / 180, hk: t.hk, c: t.c, l: t.l, ai };
+}
 const PRESET_TAG = { goc: '', fb: 'FB', fb45: 'FB45', tt: 'TikTok', keep: '1080p' };
 
 const PREVIEW_MAX = 2560;
@@ -50,6 +66,7 @@ const state = {
   zoom: { z: 1, px: 0, py: 0 },   // phóng to khi xem (không ảnh hưởng ảnh lưu)
   split: -1,                      // thanh gạt so sánh: -1 tắt, 0..1 vị trí
   ai: { installed: false, weights: null, light: null, forImage: null, running: null },
+  skin: { tone: 'off', k: 60 }, proSec: 'da',
   bokeh: { mode: 'off', cx: 0, cy: 0, size: 22, feather: 35, amount: 50 }, bokehParam: 'amount',
 };
 let view, thumbR, p3Icc, dialI, dialA, dialS, dialB;
@@ -73,7 +90,7 @@ function showValue(el, text, unit) { el.innerHTML = dotText(text) + (unit ? `<sp
 
 // ---------- lịch sử: hoàn tác / làm lại ----------
 const history = { list: [], i: -1, timer: 0 };
-const snapshot = () => JSON.stringify({ lookId: state.lookId, intensity: state.intensity, adjust: state.adjust, geo: state.geo, bokeh: state.bokeh });
+const snapshot = () => JSON.stringify({ lookId: state.lookId, intensity: state.intensity, adjust: state.adjust, geo: state.geo, bokeh: state.bokeh, skin: state.skin });
 function commit(now = false) {
   clearTimeout(history.timer);
   const run = () => {
@@ -88,7 +105,7 @@ function commit(now = false) {
 function restore(i) {
   history.i = i;
   const s = JSON.parse(history.list[i]);
-  Object.assign(state, { lookId: s.lookId, intensity: s.intensity, adjust: s.adjust, geo: s.geo, bokeh: s.bokeh || state.bokeh });
+  Object.assign(state, { lookId: s.lookId, intensity: s.intensity, adjust: s.adjust, geo: s.geo, bokeh: s.bokeh || state.bokeh, skin: s.skin || { tone: 'off', k: 60 } });
   refreshAll(); updateHistoryButtons();
 }
 function updateHistoryButtons() {
@@ -266,11 +283,13 @@ async function aiRunHere(light, onSeg) {
 async function ensureRegions() {
   const l = lookOf();
   if (state.media === 'video') return refreshAiNote();
-  if (!l?.vung || !state.preview) return refreshAiNote();
+  const needSkin = state.skin.tone !== 'off';
+  if ((!l?.vung && !needSkin) || !state.preview) return refreshAiNote();
   if (!state.ai.installed) return refreshAiNote();
-  if (state.ai.forImage === state.full && state.ai.weights) return refreshAiNote();
+  // đã có mặt nạ; Gx7 cần thêm ánh sáng mà chưa có (lần trước chạy cho tông da) -> chạy lại
+  if (state.ai.forImage === state.full && state.ai.weights && !(l?.vung?.den_flash && !state.ai.light)) return refreshAiNote();
   if (state.ai.running) return;
-  const img = state.full, wantLight = !!l.vung.den_flash;
+  const img = state.full, wantLight = !!l?.vung?.den_flash;
   state.ai.running = (async () => {
     refreshAiNote('Đang tách chủ thể…', 1);
     state.ai.light = null; view.setLight(null);
@@ -297,6 +316,7 @@ async function ensureRegions() {
   })();
 }
 function refreshAiNote(msg, step = 1) {
+  refreshSkinUI();
   const l = lookOf(), el = $('#ai-note');
   if (!l?.vung || state.media === 'video') { el.hidden = true; return; }
   el.hidden = false;
@@ -558,6 +578,7 @@ function draw() {
       adjust: orig ? DEFAULT_ADJUST : (state.split >= 0 ? effectiveAdjust() : effectiveAdjust(on ? state.lookId : null)), view: currentView(), bg: bgColor(),
       split: state.split >= 0 && state.tab !== 'tab-crop' && !orig ? state.split : -1,
       focus: orig || state.tab === 'tab-crop' ? null : focusParams(), flashArea: flashArea(),
+      skin: orig ? null : skinParams(),
     });
   });
 }
@@ -567,7 +588,7 @@ function refreshAll() {
   const card = $$('.look').find((c) => (c.dataset.id || null) === state.lookId);
   if (card) centerCard(card, false);
   selectAdjust(state.adjustParam);
-  clampZoom(); refreshCropUI(); refreshBokehUI(); fitCanvas(); draw(); renderThumbs();
+  clampZoom(); refreshCropUI(); refreshBokehUI(); refreshSkinUI(); fitCanvas(); draw(); renderThumbs();
 }
 
 // ---------- mở ảnh ----------
@@ -584,6 +605,7 @@ function resetEditState() {
   state.geo = { k: 0, flip: false, theta: 0, crop: null, ratio: 'free', auto: true };
   resetCrop(); resetZoom();
   state.bokeh = { ...state.bokeh, mode: 'off', cx: 0, cy: 0 };
+  state.skin = { tone: 'off', k: 60 };
   state.ai.weights = null; state.ai.forImage = null; state.ai.light = null; view.setMask(null); view.setLight(null);
 }
 async function openVideo(file) {
@@ -774,6 +796,8 @@ async function save(p = IMAGE_PRESETS[0]) {
     const r = new Renderer(off, { preserve: true });
     if (state.lookId) r.addLut(state.lookId, await lutData(state.looks.find((l) => l.id === state.lookId)), LUT_N);
     const lr = state.lookId ? lookRender() : { lutId: null, region: null };
+    const sp = skinParams();
+    if (sp?.ai && !lr.region) r.setMask(state.ai.weights.data, state.ai.weights.w, state.ai.weights.h);
     if (lr.region) {
       const l = lookOf();
       r.addLut(lr.lutId, await lutData({ id: lr.lutId, file: l.vung.lut }), LUT_N);
@@ -783,7 +807,7 @@ async function save(p = IMAGE_PRESETS[0]) {
     }
     // thu nhỏ nhiều (ảnh 50MP -> 2048px): dùng mipmap để không bị răng cưa
     r.setImage(state.full, state.srcSRGB, { mipmap: Math.max(v.size[0] / w, v.size[1] / h) > 1.4 });
-    r.render({ lutId: lr.lutId, region: lr.region, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(), view: v, outSRGB: social, focus: focusParams(), flashArea: flashArea() });
+    r.render({ lutId: lr.lutId, region: lr.region, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(), view: v, outSRGB: social, focus: focusParams(), flashArea: flashArea(), skin: skinParams() });
     const blob = await off.convertToBlob({ type: 'image/jpeg', quality: social ? 0.92 : JPEG_QUALITY });
     // gốc: giá trị P3 -> gắn hồ sơ Display P3 · mạng xã hội: sRGB, không cần hồ sơ
     const bytes = social ? await blob.arrayBuffer() : injectIcc(await blob.arrayBuffer(), p3Icc);
@@ -838,10 +862,10 @@ function initTabs() {
       document.body.classList.toggle('cropping', state.tab === 'tab-crop');
       animatePanel(pb, h0);
       if (state.tab === 'tab-crop') showHint('crop', 'Kéo khung, các góc hoặc cạnh để cắt');
-      else if (state.tab === 'tab-bokeh') showHint('bokeh', 'Chạm / kéo để chọn chỗ nét');
+      else if (state.tab === 'tab-bokeh' && state.proSec === 'phong') showHint('bokeh', 'Chạm / kéo để chọn chỗ nét');
       layoutSplit(); layoutFocus(state.tab === 'tab-bokeh');
       requestAnimationFrame(() => {
-        [dialI, dialA, dialS, dialB].forEach((d) => d.draw()); tiltCards();
+        [dialI, dialA, dialS, dialB, dialSkin].forEach((d) => d?.draw()); tiltCards();
         fitCanvas(); draw();
       });
     });
@@ -866,7 +890,7 @@ function initGestures() {
       return;
     }
     moved = false;
-    if (state.tab === 'tab-bokeh' && state.bokeh.mode !== 'off') { setFocusAt(e.clientX, e.clientY); pan = null; focusDrag = true; return; }
+    if (state.tab === 'tab-bokeh' && state.proSec === 'phong' && state.bokeh.mode !== 'off') { setFocusAt(e.clientX, e.clientY); pan = null; focusDrag = true; return; }
     pan = { x: e.clientX, y: e.clientY, px: state.zoom.px, py: state.zoom.py };
     if (state.split < 0) holdTimer = setTimeout(() => { state.showOriginal = true; v.classList.add('comparing'); draw(); }, 180);
   });
@@ -924,6 +948,45 @@ function flashArea() {
   return { cx: useFocus ? b.cx : c.cx, cy: useFocus ? b.cy : c.cy, w: c.w, h: c.h };
 }
 
+// ---------- tab ✦: tông da ----------
+let dialSkin;
+function buildSkin() {
+  const wrap = $('#skin-tones');
+  for (const t of SKIN_TONES) {
+    const b = document.createElement('button');
+    b.className = 'chip'; b.dataset.tone = t.id;
+    b.innerHTML = (t.sw ? `<i class="sw" style="background:${t.sw}"></i>` : '') + t.ten;
+    b.addEventListener('click', () => { state.skin.tone = t.id; refreshSkinUI(); draw(); commit(true); if (t.id !== 'off') ensureRegions(); });
+    wrap.appendChild(b);
+  }
+  dialSkin = new Dial($('#dial-skin'), { min: 0, max: 100, value: 60, def: 60,
+    onInput: (v) => { state.skin.k = v; showValue($('#skin-value'), String(v), '%'); draw(); } });
+  dialSkin.onEnd = () => commit();
+  for (const b of $$('#pro-sections .seg-btn')) b.addEventListener('click', () => {
+    state.proSec = b.dataset.sec;
+    for (const x of $$('#pro-sections .seg-btn')) x.setAttribute('aria-selected', String(x === b));
+    $('#sec-da').hidden = state.proSec !== 'da'; $('#sec-phong').hidden = state.proSec !== 'phong';
+    layoutFocus(state.proSec === 'phong'); requestAnimationFrame(() => { dialSkin.draw(); dialB.draw(); });
+    if (state.proSec === 'phong') showHint('bokeh', 'Chạm / kéo để chọn chỗ nét');
+  });
+}
+function refreshSkinUI() {
+  if (!dialSkin) return;
+  const s = state.skin, t = SKIN_TONES.find((x) => x.id === s.tone) || SKIN_TONES[0], off = t.id === 'off';
+  for (const c of $$('#skin-tones .chip')) c.classList.toggle('active', c.dataset.tone === s.tone);
+  $('#skin-title').textContent = t.ten;
+  let note = off ? 'Chọn một tông da rồi kéo cường độ' : t.mo;
+  if (!off) {
+    if (state.ai.running) note = 'Đang tách da bằng AI…';
+    else if (!state.ai.installed) note = 'Chưa có mô-đun AI: chỉnh theo màu da – tải mô-đun ở Gx7 để chỉ chỉnh đúng da';
+    else if (state.ai.forImage === state.full && !state.ai.weights) note = 'Không thấy người – chỉnh theo màu da';
+  }
+  $('#skin-note').textContent = note;
+  $('#skin-dial-wrap').classList.toggle('disabled', off);
+  dialSkin.configure({ min: 0, max: 100, value: s.k, def: 60 });
+  showValue($('#skin-value'), off ? '0' : String(s.k), '%');
+}
+
 // ---------- phông (xoá phông) ----------
 const BOKEH_P = { amount: ['Độ mờ', 0, 100], size: ['Vùng nét', 2, 100], feather: ['Chuyển', 5, 100] };
 function focusParams() {
@@ -942,7 +1005,7 @@ function setFocusAt(x, y) {
 let focusHide = 0;
 function layoutFocus(show) {
   const ui = $('#focus-ui'), f = focusParams();
-  ui.hidden = !f || state.tab !== 'tab-bokeh' || f.mode === 'depth';
+  ui.hidden = !f || state.tab !== 'tab-bokeh' || state.proSec !== 'phong' || f.mode === 'depth';
   if (ui.hidden) return;
   const v = currentView('edit'), fr = $('#frame'), sx = fr.clientWidth / v.size[0], sy = fr.clientHeight / v.size[1];
   const px = (f.cx - v.origin[0]) * sx, py = (f.cy - v.origin[1]) * sy;
@@ -1035,7 +1098,7 @@ async function main() {
     onInput: (v) => { state.bokeh[state.bokehParam] = v; showValue($('#bokeh-value'), String(v)); layoutFocus(true); draw(); },
   });
   dialB.onEnd = () => commit();
-  initTabs(); initGestures(); initSplit(); initCropDrag(); buildAdjust(); buildRatios(); initBokeh(); refreshBokehUI();
+  initTabs(); initGestures(); initSplit(); initCropDrag(); buildAdjust(); buildRatios(); initBokeh(); refreshBokehUI(); buildSkin(); refreshSkinUI();
   const input = $('#file');
   for (const b of $$('[data-open]')) b.addEventListener('click', () => input.click());
   input.addEventListener('change', () => { openFile(input.files[0]); input.value = ''; });
