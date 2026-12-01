@@ -163,6 +163,10 @@ code { font-size: 0.92em; }
   }
   .stage { margin: 0 0 0 -12px; }
   .panel { overflow-y: auto; margin-top: calc(max(12px, env(safe-area-inset-top)) + 56px); }
+  /* máy tính: dải tab luôn nằm sát đáy bảng công cụ, nội dung tab ở trên */
+  .panel { overflow: hidden; }
+  .panel-body { flex: 1; min-height: 0; overflow-y: auto; align-content: start; }
+  .panel > .tabs { margin-top: auto; flex: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
