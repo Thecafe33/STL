@@ -205,5 +205,10 @@
  },
  "can_bang": 0.85,
  "lam_prior": 0.1,
- "ghi_chu": "Đường dẫn trỏ tới ảnh mẫu & mặt nạ ở thư mục làm việc tạm (ảnh mẫu của người khác KHÔNG đưa vào repo). Làm hoàn toàn bằng công cụ bản 7, không có công thức tay."
+ "ghi_chu": "Đường dẫn trỏ tới ảnh mẫu & mặt nạ ở thư mục làm việc tạm (ảnh mẫu của người khác KHÔNG đưa vào repo). Làm hoàn toàn bằng công cụ bản 7, không có công thức tay.",
+ "diem_trang": 0.0,
+ "nen_sang": [
+  0.55,
+  0.86
+ ]
 }

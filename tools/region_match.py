@@ -134,6 +134,7 @@ def targets(lab, g, E, src, ref, strength, Et=None):
 def build(cfg, bump=None):
     ms = cfg.get('max_side', 700)
     _, rlab, rg, rE = pool(cfg['refs'], ms, cfg.get('per_img', 60000))
+    cfg['_ref_p97'] = float(np.mean(np.unique(rE)))
     src_p3, slab, sg, sE = pool(cfg['poco'], ms, cfg.get('per_img', 60000) // 2)
     ref, src = stats(rlab, rg, rE), stats(slab, sg, sE)
     ref_true = {k: (dict(v) if isinstance(v, dict) else v) for k, v in ref.items()}
@@ -145,6 +146,12 @@ def build(cfg, bump=None):
         bl = read_strip(cfg['base_lut'])
         sEt = lin_to_oklab(eotf(apply_lut(oetf(oklab_to_lin(np.stack([sE, 0 * sE, 0 * sE], -1), M_P3)), bl)), M_P3)[:, 0]
     else: sEt = sE
+    # điểm trắng của ảnh: ảnh mẫu có trắng dịu (không chói) thì hạ điểm trắng của ảnh Poco theo (mọi nhóm tính theo nó)
+    dt = cfg.get('diem_trang', 0.0)
+    if dt:
+        k = float(np.mean(np.unique(rE)) / np.mean(np.unique(sE)))
+        sEt = sEt * (1 + dt * (k - 1))
+        print(f'điểm trắng: mẫu {np.mean(np.unique(rE)):.3f} / Poco {np.mean(np.unique(sE)):.3f} -> nhân {1 + dt * (k - 1):.3f}')
     tgt = targets(slab, sg, sE, src, ref, cfg.get('strength', {}), sEt)
     if cfg.get('base_lut'):
         # Giữ "tính cách cảnh" của bộ màu đã duyệt (công thức), chỉ NEO da & áo trắng theo số đo đúng-vật-với-vật
@@ -164,6 +171,14 @@ def build(cfg, bump=None):
     B, G, R = np.meshgrid(gl, gl, gl, indexing='ij')
     base = np.stack([R, G, B], -1) if base_lut is None else base_lut
     lut = fit_lut(src_p3[idx], dst, base, cfg.get('lam_smooth', 2.0), cfg.get('lam_prior', 0.3))
+    if cfg.get('nen_sang'):   # trắng dịu như ảnh mẫu: nén vùng sáng (đường cong mềm trên độ sáng OKLab)
+        k, top = cfg['nen_sang']   # giữ nguyên dưới k; trắng thuần (1.0) -> top
+        lab = lin_to_oklab(eotf(lut.reshape(-1, 3)), M_P3); L = lab[:, 0]
+        t = np.clip((L - k) / (1 - k), 0, 1)
+        Ln = np.where(L > k, k + (1 - k) * (t + (top - 1) / (1 - k) * t * t), L)   # độ dốc 1 tại k (không gãy)
+        r = np.where(L > 1e-4, Ln / np.maximum(L, 1e-4), 1)
+        lab[:, 0] = Ln; lab[:, 1:] *= np.clip(r, 0.8, 1)[:, None]
+        lut = oetf(to_gamut(lab)).reshape(lut.shape)
     return lut, ref_true, src
 
 
@@ -177,6 +192,16 @@ def check(lut, cfg, ref, want_dev=False):
     before, after = stats(slab, sg, sE), stats(out, sg, np.maximum(eo, 0.3))
     tol = dict(L=0.045, Cr=0.2, h=8, ab=0.008)
     rows, bad, dev = [], [], {}
+    # độ chói: phân vị 97% độ sáng của ảnh (trắng có dịu như ảnh mẫu không)
+    rq = cfg.get('_ref_p97')
+    if rq:
+        q = []
+        for it in cfg['poco'][:14]:
+            p3, lab, _ = load_lab(it[0], it[1], ms)
+            q.append(np.quantile(lin_to_oklab(eotf(apply_lut(p3.reshape(-1, 3), lut)), M_P3)[:, 0], 0.97))
+        d = float(np.mean(q)) - rq
+        rows.append(f"{'Độ chói (p97)':16s} mẫu {rq:.3f} | Poco sau bộ màu {np.mean(q):.3f} (lệch {d:+.3f})" + ('   <<< LỆCH: chói' if d > 0.04 else '   ok'))
+        if d > 0.04: bad.append('trang')
     if ref.get('_C_all') and after.get('_C_all'):
         rows.append(f"{'Độ đậm chung':16s} mẫu {ref['_C_all']:.3f} | Poco {before['_C_all']:.3f} -> {after['_C_all']:.3f}   (tham khảo)")
     for name in GROUPS:
