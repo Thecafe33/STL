@@ -67,6 +67,8 @@ def stats(lab, g, E):
     """Số đo từng nhóm: phân vị L, trung vị C, sắc (trung bình vòng), ám a/b (nhóm trung tính), tỉ lệ."""
     out = {}
     n = len(g)
+    Ca = np.hypot(lab[:, 1], lab[:, 2]); col = (Ca > 0.03) & (g != GROUPS.index('da'))
+    out['_C_all'] = float(np.median(Ca[col])) if col.sum() > 300 else None
     for k, name in enumerate(GROUPS):
         sel = g == k
         if sel.sum() < 300: out[name] = None; continue
@@ -102,7 +104,13 @@ def targets(lab, g, E, src, ref, strength, Et=None):
     for k, name in enumerate(GROUPS):
         sel = g == k
         s, r = src.get(name), ref.get(name)
-        if not sel.any() or s is None or r is None: continue
+        if not sel.any() or s is None: continue
+        if r is None:
+            # ảnh mẫu KHÔNG có nhóm này (vd. không có cây lá): theo "độ lì chung" của ảnh mẫu, giữ sắc & độ sáng
+            if name in NEUTRAL or '_C_all' not in ref: continue
+            gain = 1 + strength.get(name, STRENGTH[name]) * (np.clip(ref['_C_all'] / max(src['_C_all'], 1e-4), 0.35, 1.5) - 1)
+            out[sel, 1:] = lab[sel, 1:] * gain
+            continue
         t = strength.get(name, STRENGTH[name])
         x = lab[sel]
         # độ sáng: khớp phân vị trong nhóm (đường cong đơn điệu, mượt)
@@ -123,11 +131,14 @@ def targets(lab, g, E, src, ref, strength, Et=None):
     return out
 
 
-def build(cfg):
+def build(cfg, bump=None):
     ms = cfg.get('max_side', 700)
     _, rlab, rg, rE = pool(cfg['refs'], ms, cfg.get('per_img', 60000))
     src_p3, slab, sg, sE = pool(cfg['poco'], ms, cfg.get('per_img', 60000) // 2)
     ref, src = stats(rlab, rg, rE), stats(slab, sg, sE)
+    ref_true = {k: (dict(v) if isinstance(v, dict) else v) for k, v in ref.items()}
+    for name, d in (bump or {}).items():   # bù phần LUT mượt chưa với tới (vòng lặp tinh chỉnh)
+        if ref.get(name): ref[name] = dict(ref[name]); ref[name]['Lq'] = ref[name]['Lq'] + d
     base_lut = None
     if cfg.get('base_lut'):
         from soften_lut import read_strip
@@ -145,7 +156,7 @@ def build(cfg):
     w = np.zeros(len(sg))
     for k, name in enumerate(GROUPS):
         sel = sg == k
-        if sel.any(): w[sel] = WEIGHT[name] * cfg.get('weight', {}).get(name, 1.0) / np.sqrt(sel.sum())
+        if sel.any(): w[sel] = WEIGHT[name] * cfg.get('weight', {}).get(name, 1.0) / sel.sum() ** cfg.get('can_bang', 0.5)
     rng = np.random.default_rng(5)
     idx = rng.choice(len(sg), 160000, p=w / w.sum())
     dst = oetf(to_gamut(tgt[idx]))
@@ -153,10 +164,10 @@ def build(cfg):
     B, G, R = np.meshgrid(gl, gl, gl, indexing='ij')
     base = np.stack([R, G, B], -1) if base_lut is None else base_lut
     lut = fit_lut(src_p3[idx], dst, base, cfg.get('lam_smooth', 2.0), cfg.get('lam_prior', 0.3))
-    return lut, ref, src
+    return lut, ref_true, src
 
 
-def check(lut, cfg, ref):
+def check(lut, cfg, ref, want_dev=False):
     """Áp LUT lên ảnh Poco, đo lại theo nhóm (nhóm xếp theo ảnh GỐC), so với ảnh mẫu."""
     ms = cfg.get('max_side', 700)
     src_p3, slab, sg, sE = pool(cfg['poco'], ms, 40000)
@@ -165,11 +176,13 @@ def check(lut, cfg, ref):
     eo = lin_to_oklab(eotf(apply_lut(oetf(oklab_to_lin(np.stack([sE, 0 * sE, 0 * sE], -1), M_P3)), lut)), M_P3)[:, 0]
     before, after = stats(slab, sg, sE), stats(out, sg, np.maximum(eo, 0.3))
     tol = dict(L=0.045, Cr=0.2, h=8, ab=0.008)
-    rows, bad = [], []
+    rows, bad, dev = [], [], {}
+    if ref.get('_C_all') and after.get('_C_all'):
+        rows.append(f"{'Độ đậm chung':16s} mẫu {ref['_C_all']:.3f} | Poco {before['_C_all']:.3f} -> {after['_C_all']:.3f}   (tham khảo)")
     for name in GROUPS:
         r, b0, a = ref.get(name), before.get(name), after.get(name)
         if not (r and a and b0) or name == 'khac': continue
-        dL = a['L'] - r['L']
+        dL = a['L'] - r['L']; dev[name] = dL
         line = f"{TEN[name]:16s} sáng/điểm trắng: mẫu {r['L']:.3f} | Poco {b0['L']:.3f} -> {a['L']:.3f} (lệch {dL:+.3f})"
         flags = []
         # độ sáng nhóm cảnh phụ thuộc nội dung cảnh -> chỉ xét chặt da & trắng
@@ -187,13 +200,18 @@ def check(lut, cfg, ref):
         line += ('   <<< LỆCH: ' + ', '.join(flags)) if flags else ('   ok' if name in ANCHOR or name in NEUTRAL else '   (tham khảo – phụ thuộc cảnh)')
         if flags: bad.append(name)
         rows.append(line)
-    return rows, bad
+    return (rows, bad, dev) if want_dev else (rows, bad)
 
 
 def main(path):
     cfg = json.load(open(path))
-    lut, ref, src = build(cfg)
-    rows, bad = check(lut, cfg, ref)
+    bump = {}
+    for it in range(cfg.get('vong', 3)):   # tinh chỉnh: nhóm neo còn lệch sáng thì đẩy đích thêm rồi nướng lại
+        lut, ref, src = build(cfg, bump)
+        rows, bad, dev = check(lut, cfg, ref, want_dev=True)
+        miss = {n: d for n, d in dev.items() if n in ANCHOR and abs(d) > 0.015}
+        if not miss: break
+        for n, d in miss.items(): bump[n] = bump.get(n, 0) - d
     print(f"=== {cfg['id']}: kiểm tra theo nhóm (ảnh Poco sau bộ màu so với ảnh mẫu) ===")
     for r in rows: print(r)
     print('KẾT QUẢ:', 'ĐẠT' if not bad else 'LỆCH ở ' + ', '.join(TEN[b] for b in bad))
