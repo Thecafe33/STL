@@ -66,6 +66,14 @@
           So sánh
         </button>
       </div>
+      <div id="batch-bar" class="batch-bar glass" hidden>
+        <div id="batch-thumbs" class="batch-thumbs"></div>
+        <button id="batch-add" class="bt add" aria-label="Thêm ảnh">+</button>
+        <div id="batch-mode" class="seg" hidden>
+          <button class="seg-btn" data-m="chung" aria-selected="true" title="Chỉnh màu áp cho tất cả ảnh">Chung</button>
+          <button class="seg-btn" data-m="rieng" aria-selected="false" title="Chỉ chỉnh ảnh đang chọn">Riêng</button>
+        </div>
+      </div>
       <div id="video-bar" class="video-bar glass pill" hidden>
         <button id="btn-play" class="play-btn" aria-label="Phát">▶</button>
         <input id="video-seek" type="range" min="0" max="1000" value="0" aria-label="Tua video">
@@ -160,7 +168,7 @@
     </nav>
   </section>
 
-  <input id="file" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" hidden>
+  <input id="file" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" multiple hidden>
   <div id="busy" class="busy" hidden><div class="glass card busy-card"><span class="spinner"></span><span id="busy-text">Đang xử lý…</span><button id="busy-cancel" class="btn small" hidden>Huỷ</button></div></div>
   <div id="export-sheet" class="sheet-wrap" hidden>
     <div class="sheet glass card" role="dialog" aria-labelledby="export-title">

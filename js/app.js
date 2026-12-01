@@ -99,6 +99,7 @@ function commit(now = false) {
     history.list = history.list.slice(0, history.i + 1); history.list.push(s); history.i++;
     if (history.list.length > 100) { history.list.shift(); history.i--; }
     updateHistoryButtons();
+    propagateShared();
   };
   if (now) run(); else history.timer = setTimeout(run, 300);
 }
@@ -106,7 +107,7 @@ function restore(i) {
   history.i = i;
   const s = JSON.parse(history.list[i]);
   Object.assign(state, { lookId: s.lookId, intensity: s.intensity, adjust: s.adjust, geo: s.geo, bokeh: s.bokeh || state.bokeh, skin: s.skin || { tone: 'off', k: 60 } });
-  refreshAll(); updateHistoryButtons();
+  refreshAll(); updateHistoryButtons(); propagateShared();
 }
 function updateHistoryButtons() {
   $('#btn-undo').disabled = history.i <= 0;
@@ -408,7 +409,7 @@ function refreshCropUI() {
 function viewArea() {
   const vw = $('#viewer'), sw = Math.max(1, vw.clientWidth);
   // video: chừa chỗ cho thanh phát ở dưới để không che hình
-  const sh = Math.max(1, vw.clientHeight - (state.media === 'video' && state.tab !== 'tab-crop' ? 60 : 0));
+  const sh = Math.max(1, vw.clientHeight - ((state.media === 'video' || batch.items.length > 0) && state.tab !== 'tab-crop' ? 64 : 0));
   const hdr = Math.max(0, Math.min(sh * 0.4, $('.topbar').getBoundingClientRect().bottom + 8 - vw.getBoundingClientRect().top));
   vw.style.setProperty('--hdr', hdr + 'px');
   return { sw, sh, hdr, avail: Math.max(1, sh - hdr) };
@@ -659,25 +660,133 @@ function initVideoBar() {
   sk.addEventListener('change', () => { updateVideoBar.drag = false; });
 }
 
-async function openFile(file) {
-  if (!file) return;
-  if (isVideoFile(file)) return openVideo(file);
-  closeVideo();
-  busy(true, 'Đang mở ảnh…');
-  try {
-    const head = new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer());
-    const srcSRGB = detectColorSpace(head) !== 'p3';
-    const { full, preview } = await decode(file, PREVIEW_MAX);
-    if (Math.max(full.width, full.height) > view.maxTex) toast(`Ảnh rất lớn – sẽ xuất ở tối đa ${view.maxTex}px`);
-    state.full?.close?.();
-    Object.assign(state, { file, full, preview, srcSRGB, thumb: await shrink(preview, THUMB_MAX) });
-    const viewSrc = Math.max(full.width, full.height) > view.maxTex ? await shrink(full, view.maxTex) : full;
-    view.setImage(viewSrc, srcSRGB, { mipmap: true }); thumbR.setImage(state.thumb, srcSRGB);
+// ---------- nhiều ảnh (tối đa 5): Chung = chỉnh màu áp cho tất cả · Riêng = chỉ ảnh đang chọn ----------
+const BATCH_MAX = 5;
+const batch = { items: [], active: -1, linked: true };
+const clone = (o) => JSON.parse(JSON.stringify(o));
+/** phần chỉnh dùng chung giữa các ảnh (khung cắt và chỗ nét là của từng ảnh) */
+const sharedOf = (e) => clone({ lookId: e.lookId, intensity: e.intensity, adjust: e.adjust, skin: e.skin });
+function captureEdit() { return clone({ lookId: state.lookId, intensity: state.intensity, adjust: state.adjust, geo: state.geo, bokeh: state.bokeh, skin: state.skin }); }
+function stashActive() {
+  const it = batch.items[batch.active]; if (!it) return;
+  clearTimeout(history.timer);
+  it.edit = captureEdit(); it.pending = null;
+  it.ai = { weights: state.ai.weights, light: state.ai.light, done: state.ai.forImage === state.full };
+  it.history = { list: history.list, i: history.i };
+}
+function propagateShared() {
+  if (!batch.linked || batch.items.length < 2 || state.media === 'video') return;
+  const sh = sharedOf(captureEdit());
+  batch.items.forEach((it, i) => {
+    if (i === batch.active) return;
+    if (it.edit) Object.assign(it.edit, clone(sh)); else it.pending = clone(sh);
+  });
+}
+async function decodeItem(file) {
+  const head = new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer());
+  const srcSRGB = detectColorSpace(head) !== 'p3';
+  const { full, preview } = await decode(file, PREVIEW_MAX);
+  if (Math.max(full.width, full.height) > view.maxTex) toast(`Ảnh rất lớn – sẽ xuất ở tối đa ${view.maxTex}px`);
+  const viewSrc = Math.max(full.width, full.height) > view.maxTex ? await shrink(full, view.maxTex) : full;
+  return { file, full, preview, srcSRGB, viewSrc, thumb: await shrink(preview, THUMB_MAX), edit: null, pending: null,
+    ai: { weights: null, light: null, done: false }, history: { list: [], i: -1 } };
+}
+/** Chuyển sang ảnh i: lưu trạng thái ảnh đang chọn, nạp ảnh i (ảnh, chỉnh sửa, mặt nạ AI, lịch sử). */
+function activate(i, { silent = false } = {}) {
+  if (i === batch.active && state.full === batch.items[i]?.full) return;
+  stashActive();
+  const prev = batch.items[batch.active]?.edit;
+  batch.active = i;
+  const it = batch.items[i];
+  Object.assign(state, { file: it.file, full: it.full, preview: it.preview, srcSRGB: it.srcSRGB, thumb: it.thumb });
+  view.setImage(it.viewSrc, it.srcSRGB, { mipmap: true }); thumbR.setImage(it.thumb, it.srcSRGB);
+  if (it.edit) {
+    Object.assign(state, clone(it.edit));
+    resetZoom();
+  } else {
     resetEditState();
+    const sh = it.pending || (batch.linked && prev ? sharedOf(prev) : null);
+    if (sh) Object.assign(state, sh);
+  }
+  state.ai.weights = it.ai.weights; state.ai.light = it.ai.light; state.ai.forImage = it.ai.done ? it.full : null;
+  view.setMask(it.ai.weights?.data || null, it.ai.weights?.w, it.ai.weights?.h);
+  view.setLight(it.ai.light?.data || null, it.ai.light?.w, it.ai.light?.h);
+  history.list = it.history.list; history.i = it.history.i;
+  if (!silent) { refreshAll(); if (history.i < 0) commit(true); updateHistoryButtons(); renderBatchBar(); ensureRegions(); }
+}
+function removeItem(i) {
+  if (batch.items.length <= 1) return;
+  stashActive();
+  const [it] = batch.items.splice(i, 1);
+  it.full?.close?.();
+  const cur = batch.active;
+  const next = i < cur ? cur - 1 : i > cur ? cur : Math.min(i, batch.items.length - 1);
+  batch.active = -1;
+  activate(next);
+  toast(`Đã bỏ ảnh – còn ${batch.items.length}/${BATCH_MAX}`);
+}
+function setLinked(on) {
+  batch.linked = on;
+  if (on && batch.items.length > 1) {
+    stashActive();
+    propagateShared();
+    toast(`Chung: chỉnh sửa của ảnh ${batch.active + 1} đã áp cho cả ${batch.items.length} ảnh`, 2800);
+  }
+  renderBatchBar();
+}
+function renderBatchBar() {
+  const bar = $('#batch-bar'), show = state.media !== 'video' && batch.items.length > 0;
+  bar.hidden = !show; document.body.classList.toggle('has-batch', show);
+  if (!show) return;
+  const wrap = $('#batch-thumbs'); wrap.innerHTML = '';
+  batch.items.forEach((it, i) => {
+    const b = document.createElement('button');
+    b.className = 'bt' + (i === batch.active ? ' active' : ''); b.setAttribute('aria-label', 'Ảnh ' + (i + 1));
+    const cv = document.createElement('canvas'); cv.width = 88; cv.height = 88;
+    const s = Math.max(88 / it.thumb.width, 88 / it.thumb.height);
+    cv.getContext('2d').drawImage(it.thumb, (88 - it.thumb.width * s) / 2, (88 - it.thumb.height * s) / 2, it.thumb.width * s, it.thumb.height * s);
+    b.append(cv, Object.assign(document.createElement('span'), { className: 'n', textContent: i + 1 }));
+    if (batch.items.length > 1) {
+      const x = Object.assign(document.createElement('i'), { className: 'x', textContent: '×', title: 'Bỏ ảnh này' });
+      x.addEventListener('click', (e) => { e.stopPropagation(); removeItem(i); });
+      b.append(x);
+    }
+    b.addEventListener('click', () => activate(i));
+    wrap.append(b);
+  });
+  $('#batch-add').hidden = batch.items.length >= BATCH_MAX;
+  for (const s of $$('#batch-mode .seg-btn')) s.setAttribute('aria-selected', String((s.dataset.m === 'chung') === batch.linked));
+  $('#batch-mode').hidden = batch.items.length < 2;
+}
+
+async function openFile(file, { append = false } = {}) {
+  const files = (file instanceof FileList || Array.isArray(file)) ? [...file] : file ? [file] : [];
+  if (!files.length) return;
+  const vid = files.find(isVideoFile);
+  if (vid) { batch.items = []; batch.active = -1; renderBatchBar(); return openVideo(vid); }
+  closeVideo();
+  const room = append ? BATCH_MAX - batch.items.length : BATCH_MAX;
+  if (files.length > room) toast(`Tối đa ${BATCH_MAX} ảnh một lượt – chỉ lấy ${room} ảnh`, 3200);
+  const pick = files.slice(0, Math.max(0, room));
+  if (!pick.length) return;
+  busy(true, pick.length > 1 ? `Đang mở ${pick.length} ảnh…` : 'Đang mở ảnh…');
+  try {
+    const items = [];
+    for (const f of pick) { try { items.push(await decodeItem(f)); } catch (e) { console.error(e); toast('Bỏ qua 1 file không mở được', 3000); } }
+    if (!items.length) throw new Error('no image');
+    if (!append) {
+      stashActive();
+      for (const it of batch.items) it.full?.close?.();
+      batch.items = []; batch.active = -1;
+    }
+    const first = batch.items.length;
+    batch.items.push(...items);
     document.body.classList.add('has-image');
     $('#btn-save').disabled = false;
-    history.list = []; history.i = -1;
-    refreshAll(); commit(true);
+    activate(append ? batch.active : first);
+    if (append && batch.linked) propagateShared();   // ảnh mới nhận chỉnh sửa của ảnh đang chọn
+    renderBatchBar();
+    if (append) toast(batch.linked ? `Đã thêm ${items.length} ảnh – áp chung chỉnh sửa của ảnh ${batch.active + 1}` : `Đã thêm ${items.length} ảnh`, 2800);
     showHint('view', 'Giữ tay để xem gốc · chụm 2 ngón để zoom');
   } catch (e) {
     console.error(e);
@@ -690,7 +799,7 @@ async function openFile(file) {
 function openSaveSheet() {
   if (!state.full || state.busy) return;
   const video = state.media === 'video', list = $('#export-list');
-  $('#export-title').textContent = video ? 'Xuất video' : 'Lưu ảnh';
+  $('#export-title').textContent = video ? 'Xuất video' : batch.items.length > 1 ? `Lưu ${batch.items.length} ảnh` : 'Lưu ảnh';
   list.innerHTML = '';
   const presets = video ? Video.VIDEO_PRESETS : IMAGE_PRESETS;
   for (const p of presets) {
@@ -716,6 +825,18 @@ function ratioMatches(id) {
 }
 /** Preset cần tỉ lệ khác khung hiện tại: đổi khung (cắt giữa), mở tab Cắt để người dùng chỉnh vùng rồi lưu lại. */
 function ensureRatio(p) {
+  if (p.ratio && batch.items.length > 1 && state.media !== 'video') {
+    const back = batch.active; let changed = 0;
+    batch.items.forEach((_, i) => {
+      activate(i, { silent: true });
+      if (!ratioMatches(p.ratio)) { state.geo.ratio = p.ratio; resetCrop(); changed++; history.list = history.list.slice(0, history.i + 1); history.list.push(snapshot()); history.i++; }
+    });
+    activate(back, { silent: true }); refreshAll(); renderBatchBar(); updateHistoryButtons();
+    if (!changed) return true;
+    $('.tab-btn[data-tab="tab-crop"]').click();
+    toast(`Đã đặt khung ${p.ratio} cho ${changed} ảnh – chạm từng ảnh ở dưới để chỉnh vùng cắt rồi bấm Lưu lần nữa`, 4200);
+    return false;
+  }
   if (!p.ratio || ratioMatches(p.ratio)) return true;
   state.geo.ratio = p.ratio; resetCrop(); refreshCropUI(); fitCanvas(); draw(); commit(true);
   $('.tab-btn[data-tab="tab-crop"]').click();
@@ -742,7 +863,29 @@ async function exportWith(p) {
   state.lastPreset = p.id;
   if (!ensureRatio(p)) return;
   if (state.media === 'video') return saveVideo(p);
+  if (batch.items.length > 1) return saveAll(p);
   return save(p);
+}
+/** Đợi phần AI (Gx7 / tông da) của ảnh đang chọn chạy xong. */
+async function waitAi() {
+  ensureRegions();
+  while (state.ai.running) { try { await state.ai.running; } catch { /* bỏ qua */ } }
+}
+async function saveAll(p) {
+  if (state.busy) return;
+  const back = batch.active, n = batch.items.length;
+  try {
+    for (let i = 0; i < n; i++) {
+      activate(i, { silent: i !== back });
+      if (i !== back) { refreshAll(); renderBatchBar(); }
+      busy(true, `Đang lưu ảnh ${i + 1}/${n}…`);
+      await waitAi();
+      busy(false);
+      await save(p, { idx: i + 1, quiet: true });
+      await new Promise((r) => setTimeout(r, 350));   // trình duyệt cho tải nhiều file liên tiếp
+    }
+    toast(`Đã lưu ${n} ảnh vào Download`, 3000);
+  } finally { busy(false); activate(back); }
 }
 function download(blob, name) {
   const a = document.createElement('a');
@@ -786,9 +929,9 @@ async function saveVideo(p) {
   } finally { lock?.release?.(); busy(false); }
 }
 
-async function save(p = IMAGE_PRESETS[0]) {
+async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
   if (!state.full || state.busy) return;
-  busy(true, 'Đang lưu ảnh…');
+  busy(true, idx ? `Đang lưu ảnh ${idx}/${batch.items.length}…` : 'Đang lưu ảnh…');
   try {
     const v = currentView('export');
     const { w, h } = imageOutSize(p), social = p.id !== 'goc';
@@ -812,9 +955,9 @@ async function save(p = IMAGE_PRESETS[0]) {
     // gốc: giá trị P3 -> gắn hồ sơ Display P3 · mạng xã hội: sRGB, không cần hồ sơ
     const bytes = social ? await blob.arrayBuffer() : injectIcc(await blob.arrayBuffer(), p3Icc);
     r.gl.getExtension('WEBGL_lose_context')?.loseContext();
-    const name = fileName(state.lookId).replace(/\.jpg$/, PRESET_TAG[p.id] ? `_${PRESET_TAG[p.id]}.jpg` : '.jpg');
+    const name = fileName(state.lookId).replace(/\.jpg$/, (PRESET_TAG[p.id] ? `_${PRESET_TAG[p.id]}` : '') + (idx ? `_${idx}` : '') + '.jpg');
     download(new Blob([bytes], { type: 'image/jpeg' }), name);
-    toast(social ? `Đã lưu ${w}×${h} vào Download` : 'Đã lưu vào Download');
+    if (!quiet) toast(social ? `Đã lưu ${w}×${h} vào Download` : 'Đã lưu vào Download');
   } catch (e) {
     console.error(e); toast('Lưu ảnh thất bại: ' + e.message, 4000);
   } finally { busy(false); }
@@ -1100,8 +1243,10 @@ async function main() {
   dialB.onEnd = () => commit();
   initTabs(); initGestures(); initSplit(); initCropDrag(); buildAdjust(); buildRatios(); initBokeh(); refreshBokehUI(); buildSkin(); refreshSkinUI();
   const input = $('#file');
-  for (const b of $$('[data-open]')) b.addEventListener('click', () => input.click());
-  input.addEventListener('change', () => { openFile(input.files[0]); input.value = ''; });
+  for (const b of $$('[data-open]')) b.addEventListener('click', () => { input.dataset.append = ''; input.click(); });
+  $('#batch-add').addEventListener('click', () => { input.dataset.append = '1'; input.click(); });
+  input.addEventListener('change', () => { openFile(input.files, { append: !!input.dataset.append }); input.value = ''; });
+  for (const s of $$('#batch-mode .seg-btn')) s.addEventListener('click', () => setLinked(s.dataset.m === 'chung'));
   $('#btn-save').addEventListener('click', openSaveSheet);
   $('#export-cancel').addEventListener('click', closeSaveSheet);
   $('#export-sheet').addEventListener('click', (e) => { if (e.target.id === 'export-sheet') closeSaveSheet(); });

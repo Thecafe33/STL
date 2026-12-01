@@ -39,3 +39,9 @@ Web app (PWA) chỉnh màu ảnh **chạy offline hoàn toàn** trên Android, t
 - Xuất ảnh: Gốc (P3, JPEG 95%) · Facebook (cạnh dài 2048, sRGB, JPEG 92%) · Facebook 4:5 (1638×2048) · TikTok 9:16 (1080×1920).
   Preset cần tỉ lệ khác khung hiện tại thì app đổi khung (cắt giữa) và mở tab Cắt để chỉnh trước khi lưu.
 - Thư viện (js/lib/): mp4box.js 0.5.3 (BSD-3-Clause), mp4-muxer 5.2.1 (MIT) – lưu sẵn offline.
+
+## Chỉnh nhiều ảnh (tối đa 5)
+- Chọn nhiều ảnh cùng lúc (nút mở ảnh), hoặc bấm **+** ở dải ảnh nhỏ để thêm. Chạm ảnh nhỏ để chọn, **×** để bỏ.
+- **Chung**: bộ màu, cường độ, Chỉnh, Tông da áp cho tất cả ảnh (khung cắt, chỗ nét là của từng ảnh).
+  Bật Chung = chép chỉnh sửa của ảnh đang chọn cho mọi ảnh. **Riêng**: chỉ chỉnh ảnh đang chọn.
+- Mỗi ảnh có hoàn tác riêng. Bấm Lưu → lưu cả lượt với cùng kiểu xuất (tên file có `_1`…`_5`).
