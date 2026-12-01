@@ -1,5 +1,5 @@
 // Service worker: lưu sẵn toàn bộ app để chạy offline.
-const VERSION = 'stl-v0.22.3';
+const VERSION = 'stl-v0.22.4';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/gl.js', 'js/geom.js', 'js/image-io.js', 'js/ui/dial.js', 'js/ui/dots.js', 'js/ui/feedback.js', 'js/ai/segment.js', 'js/ai/depth.js', 'js/ai/light.js', 'js/ai/worker.js', 'js/ai/upscale.js', 'js/video.js', 'js/export-image.js', 'js/lib/pica.min.js', 'js/lib/jsquash-jpeg/encode.js', 'js/lib/jsquash-jpeg/meta.js', 'js/lib/jsquash-jpeg/utils.js', 'js/lib/jsquash-jpeg/codec/enc/mozjpeg_enc.js', 'js/lib/jsquash-jpeg/codec/enc/mozjpeg_enc.wasm', 'js/lib/mp4-muxer.mjs', 'js/lib/mp4box.all.min.js',
@@ -27,8 +27,9 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(caches.open('stl-ai-v1').then((c) => c.match(e.request)).then((r) => r || fetch(e.request)));
     return;
   }
+  // luôn hỏi lại máy chủ (no-cache: dùng ETag, nhẹ) – tránh bộ nhớ đệm HTTP 10 phút của GitHub Pages giữ bản cũ
   e.respondWith(
-    fetch(e.request).then((res) => {
+    fetch(url.href, { cache: 'no-cache', credentials: 'same-origin' }).then((res) => {
       if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(e.request, copy)); }
       return res;
     }).catch(() => caches.match(e.request, { ignoreSearch: true }))

@@ -153,7 +153,7 @@ async function curvesData(l) {
 }
 async function lutData(l) {
   if (!lutCache.has(l.id)) {
-    const blob = await (await fetch('looks/' + l.file)).blob();
+    const blob = await (await fetch('looks/' + l.file, { cache: 'no-cache' })).blob();
     const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
     const c = new OffscreenCanvas(bmp.width, bmp.height), ctx = c.getContext('2d', { willReadFrequently: true });
     ctx.drawImage(bmp, 0, 0);
@@ -163,7 +163,7 @@ async function lutData(l) {
 }
 
 async function loadLooks() {
-  const meta = await (await fetch('looks/looks.json')).json();
+  const meta = await (await fetch('looks/looks.json', { cache: 'no-cache' })).json();
   state.looks = meta.bo_mau; LUT_N = meta.kich_thuoc_lut;
   for (const l of state.looks) {
     const rgba = await lutData(l);
