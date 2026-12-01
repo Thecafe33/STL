@@ -90,7 +90,9 @@
    "file": "Gx7.png",
    "cuong_do_mac_dinh": 100,
    "chinh": {
-    "flash": 75
+    "flash": 100,
+    "highlights": 40,
+    "clarity": 15
    },
    "ghi_chu": "Flash đường phố: chủ thể sáng bật, nền và mép tối trầm, trời xanh xám, áo trắng sạch. Hợp: chân dung đường phố, outfit, người ở giữa khung."
   }

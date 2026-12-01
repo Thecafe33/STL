@@ -71,8 +71,8 @@ void main() {
   if (uFlash != 0.0) {
     float d = length((q - uFlashC) / uFlashR);
     float inner = 1.0 - smoothstep(0.15, 0.8, d), outer = smoothstep(0.35, 1.15, d);
-    lin *= exp2(uFlash * (0.55 * inner - 0.75 * outer));
-    lin = lin / (1.0 + max(lin - 0.7, 0.0) * 0.9);   // nén vùng sáng mềm – áo trắng không cháy
+    lin *= exp2(uFlash * (0.55 * inner - 1.0 * outer));
+    lin = lin / (1.0 + max(lin - 0.85, 0.0) * 0.5);  // nén nhẹ phần rất sáng – trắng vẫn bật như flash, không cháy
   }
   vec3 wb = vec3(1.0 + 0.10 * uTemp, 1.0, 1.0 - 0.10 * uTemp);
   lin *= wb / luma(wb);
