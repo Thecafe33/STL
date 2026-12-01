@@ -199,3 +199,14 @@ Mỗi giai đoạn kết thúc bằng một link để chủ dự án test trên
 - Giao diện: cả sáng và tối.
 - Ảnh gốc Poco F9 Ultra: upload vào `samples/poco/` (xem `samples/README.md`).
 - Tên app: **STL**. Logo: chưa cần.
+
+## Công cụ làm màu bản 7 (tools/region_match.py) – so đúng vật với vật
+Lỗi lặp lại ở OTTD1/Matcha/OTTD2/OTTD4: đo cả ảnh mẫu nên nội dung cảnh lấn át (tường trắng, gạch xanh, bê tông, chiều tối).
+Cách mới:
+1. Tách người bằng chính mô-đun AI của app (dump mặt nạ qua Chromium headless) cho ảnh mẫu và ảnh Poco.
+2. Xếp điểm ảnh vào nhóm: da, áo trắng, trắng, xám, tối, cây lá, xanh dương, đỏ/cam/vàng/gỗ, khác.
+3. Độ sáng chuẩn hoá theo điểm trắng của chính ảnh (phân vị 97%) – "da so với trắng của ảnh", không so tuyệt đối.
+   Kiểm chứng với nhận xét chủ dự án: da/điểm trắng OTTD1 0.62 (da sẫm) < OTTD2 0.67 < Poco 0.69; sắc da OTTD2 36° (hồng).
+4. Neo da & áo trắng (khớp mạnh, trọng số lớn); nhóm cảnh giữ theo bộ màu công thức đã duyệt (`base_lut`) hoặc khớp nhẹ.
+5. Tự kiểm tra: in bảng từng nhóm (mẫu vs Poco sau bộ màu), nhóm neo lệch quá ngưỡng -> LỆCH; nhóm cảnh chỉ để tham khảo.
+`python3 tools/region_match.py looks/OTTD4.match.json` · kiểm tra LUT có sẵn: `... --kiem-tra <lut.png>`.
