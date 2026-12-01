@@ -228,7 +228,7 @@ async function ensureRegions() {
   if (state.ai.running) return;
   const img = state.full;
   state.ai.running = (async () => {
-    refreshAiNote('Đang tách chủ thể…');
+    refreshAiNote('Đang tách chủ thể…', 1);
     try {
       const seg = await AI.segment(state.preview, 1024);
       if (img !== state.full) return;
@@ -238,7 +238,7 @@ async function ensureRegions() {
       state.ai.light = null; view.setLight(null);
       if (seg && lookOf()?.vung?.den_flash) {
         draw();   // hiện bản theo vùng trước, ánh sáng tính sau
-        refreshAiNote('Đang dựng ánh sáng flash…');
+        refreshAiNote('Đo độ sâu, dựng ánh sáng flash…', 2);
         try {
           const d = await Depth.depth(state.preview, seg.w, seg.h);
           if (img !== state.full) return;
@@ -251,11 +251,22 @@ async function ensureRegions() {
     finally { state.ai.running = null; refreshAiNote(); draw(); }
   })();
 }
-function refreshAiNote(msg) {
+function refreshAiNote(msg, step = 1) {
   const l = lookOf(), el = $('#ai-note');
   if (!l?.vung) { el.hidden = true; return; }
   el.hidden = false;
-  if (msg) { el.textContent = msg; el.classList.remove('cta'); return; }
+  if (msg) {   // đang chạy: vòng xoay + bước + thanh tiến độ (ước lượng theo thời gian, mỗi bước ~5 giây)
+    const steps = l.vung.den_flash ? 2 : 1;
+    el.classList.remove('cta'); el.classList.add('busy');
+    el.replaceChildren(Object.assign(document.createElement('i'), { className: 'spin' }),
+      document.createTextNode(steps > 1 ? `${step}/${steps} · ${msg}` : msg),
+      Object.assign(document.createElement('b'), { className: 'bar' }));
+    const bar = el.querySelector('.bar'), a = (step - 1) / steps, b = (step - 0.08) / steps;
+    bar.style.transform = `scaleX(${a})`;
+    requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.transition = 'transform 5s cubic-bezier(.2,.6,.3,1)'; bar.style.transform = `scaleX(${b})`; }));
+    return;
+  }
+  el.classList.remove('busy');
   if (!state.ai.installed) { el.textContent = `✦ Tải mô-đun AI (${AI.sizeMB}MB) để có đủ ${l.ten}`; el.classList.add('cta'); return; }
   el.classList.remove('cta');
   el.textContent = state.ai.weights && state.ai.forImage === state.full ? `✦ ${l.ten} đầy đủ: đã tách chủ thể${state.ai.light ? ' + đèn flash' : ''}` : `✦ ${l.ten}: chưa có người trong ảnh`;
