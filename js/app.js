@@ -367,13 +367,25 @@ function refreshCropUI() {
  * Khung hiển thị khi zoom: ảnh to dần, khung lớn theo tới khi chiếm hết vùng xem (không bị nhốt trong ô ban đầu).
  * Trả về kích thước khung (px CSS), tỉ lệ px/đơn vị F và kích thước vùng ảnh thấy được (hệ F).
  */
-function zoomBox(z = state.zoom.z) {
-  const c = state.geo.crop, vw = $('#viewer');
-  const sw = Math.max(1, vw.clientWidth), sh = Math.max(1, vw.clientHeight);
-  const sc = Math.min(sw / c.w, sh / c.h) * z;
-  const fw = Math.min(sw, c.w * sc), fh = Math.min(sh, c.h * sc);
-  return { fw, fh, sc, w: fw / sc, h: fh / sc, sw, sh };
+/** Vùng xem: cả màn hình phía trên bảng công cụ; header nổi đè lên phần trên (hdr). */
+function viewArea() {
+  const vw = $('#viewer'), sw = Math.max(1, vw.clientWidth), sh = Math.max(1, vw.clientHeight);
+  const hdr = Math.max(0, Math.min(sh * 0.4, $('.topbar').getBoundingClientRect().bottom + 8 - vw.getBoundingClientRect().top));
+  vw.style.setProperty('--hdr', hdr + 'px');
+  return { sw, sh, hdr, avail: Math.max(1, sh - hdr) };
 }
+/**
+ * Khung ảnh cho vùng W×H (hệ F) ở mức zoom z: 1× nằm gọn dưới header; phóng to thì khung lớn dần,
+ * tràn lên dưới các nút header rồi chiếm hết vùng xem (ảnh luôn được ưu tiên chỗ hiển thị).
+ */
+function frameRect(W, H, z = 1, crop = false) {
+  const a = viewArea(), mx = crop ? 26 : 12, my = crop ? 14 : 0;
+  const sc = Math.min((a.sw - 2 * mx) / W, (a.avail - 2 * my) / H) * z;
+  const fw = Math.min(a.sw, W * sc), fh = Math.min(a.sh, H * sc);
+  const left = (a.sw - fw) / 2, top = fh <= a.avail ? a.hdr + (a.avail - fh) / 2 : a.sh - fh;
+  return { ...a, fw, fh, sc, left, top, w: fw / sc, h: fh / sc };
+}
+function zoomBox(z = state.zoom.z) { const c = state.geo.crop; return frameRect(c.w, c.h, z); }
 
 function currentView(mode = state.tab === 'tab-crop' ? 'crop' : 'edit') {
   const ori = geoOri(), th = rad(state.geo.theta);
@@ -407,7 +419,7 @@ function zoomAt(z, sx, sy) {
   const c = state.geo.crop;
   state.zoom.z = Math.min(8, Math.max(1, z));
   const b = zoomBox(), vr = $('#viewer').getBoundingClientRect();
-  const left = vr.left + (b.sw - b.fw) / 2, top = vr.top + (b.sh - b.fh) / 2;   // khung luôn nằm giữa vùng xem
+  const left = vr.left + b.left, top = vr.top + b.top;
   state.zoom.px = fx - (sx - left) / b.sc + b.w / 2 - c.cx; state.zoom.py = fy - (sy - top) / b.sc + b.h / 2 - c.cy;
   clampZoom(); fitCanvas(); draw();
 }
@@ -496,14 +508,13 @@ function onStraighten(v) {
 // ---------- vẽ ----------
 function fitCanvas() {
   if (!state.preview) return;
-  const frame = $('#frame'), cv = $('#view'), vw = $('#viewer');
-  const v = currentView(state.tab === 'tab-crop' ? 'crop' : 'export');
-  const pad = state.tab === 'tab-crop' ? 28 : 0;   // tab Cắt: chừa lề để kéo được các góc/cạnh sát mép ảnh
-  const sw = vw.clientWidth - pad, sh = vw.clientHeight - pad;
-  const s = Math.min(sw / v.size[0], sh / v.size[1]);
-  let cw = Math.max(1, Math.floor(v.size[0] * s)), ch = Math.max(1, Math.floor(v.size[1] * s));
-  if (state.tab !== 'tab-crop' && state.zoom.z > 1) { const b = zoomBox(); cw = Math.max(1, Math.floor(b.fw)); ch = Math.max(1, Math.floor(b.fh)); }
+  const frame = $('#frame'), crop = state.tab === 'tab-crop';
+  const v = currentView(crop ? 'crop' : 'export');
+  // tab Cắt: chừa lề để kéo được các góc/cạnh sát mép ảnh
+  const b = frameRect(v.size[0], v.size[1], crop ? 1 : state.zoom.z, crop);
+  const cw = Math.max(1, Math.floor(b.fw)), ch = Math.max(1, Math.floor(b.fh));
   frame.style.width = cw + 'px'; frame.style.height = ch + 'px';
+  frame.style.left = Math.round(b.left) + 'px'; frame.style.top = Math.round(b.top) + 'px';
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   view.resize(Math.max(1, Math.min(4096, Math.round(cw * dpr))), Math.max(1, Math.min(4096, Math.round(ch * dpr))));
   layoutSplit();
@@ -619,14 +630,35 @@ function showHint(key, text) {
 }
 
 // ---------- tab ----------
+/** Bảng công cụ đổi chiều cao từ từ (ảnh phía trên co giãn theo, vẽ lại mỗi khung hình qua ResizeObserver). */
+function animatePanel(pb, h0) {
+  pb.style.transition = 'none'; pb.style.height = '';
+  const h1 = pb.getBoundingClientRect().height;
+  if (Math.abs(h1 - h0) < 1 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  pb.style.height = h0 + 'px'; pb.style.overflow = 'hidden';
+  void pb.offsetHeight;
+  pb.style.transition = 'height 0.32s cubic-bezier(0.2, 0.8, 0.2, 1)'; pb.style.height = h1 + 'px';
+  const done = (e) => {
+    if (e && e.target !== pb) return;
+    pb.removeEventListener('transitionend', done); clearTimeout(tm);
+    pb.style.transition = ''; pb.style.height = ''; pb.style.overflow = '';
+  };
+  const tm = setTimeout(done, 450);
+  pb.addEventListener('transitionend', done);
+}
+
+
 function initTabs() {
   for (const t of $$('.tab-btn')) {
     t.addEventListener('click', () => {
+      if (t.dataset.tab === state.tab) return;
       if (state.tab === 'tab-crop' && t.dataset.tab !== 'tab-crop' && state.full) resetZoom();
+      const pb = $('.panel-body'), h0 = pb.getBoundingClientRect().height;
       state.tab = t.dataset.tab;
       for (const b of $$('.tab-btn')) b.setAttribute('aria-selected', String(b === t));
       for (const p of $$('.tab-panel')) p.hidden = p.id !== state.tab;
       document.body.classList.toggle('cropping', state.tab === 'tab-crop');
+      animatePanel(pb, h0);
       if (state.tab === 'tab-crop') showHint('crop', 'Kéo khung, các góc hoặc cạnh để cắt');
       else if (state.tab === 'tab-bokeh') showHint('bokeh', 'Chạm / kéo để chọn chỗ nét');
       layoutSplit(); layoutFocus(state.tab === 'tab-bokeh');
