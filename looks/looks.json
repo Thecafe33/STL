@@ -99,6 +99,13 @@
    "ghi_chu": "OTTD Matcha: xanh lá đậm ngả lục, trắng/kem ngà ấm, nâu gỗ trầm ngả cam, da nhạt màu tự nhiên, vùng sáng dịu. Hợp: quán cà phê, đồ uống, outfit tông kem."
   },
   {
+   "id": "OTTD2",
+   "ten": "OTTD2",
+   "file": "OTTD2.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Trầm tối moody: sáng thấp, trắng nén không cháy, màu rất lì, xanh lá trầm ngả lạnh, vùng sáng hơi lạnh, da tự nhiên trầm nhẹ. Hợp: chiều tối, trời âm u, đồ đen, cây lá."
+  },
+  {
    "id": "Gx7",
    "ten": "Gx7",
    "file": "Gx7.png",

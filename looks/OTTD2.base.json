@@ -1,0 +1,120 @@
+{
+ "id": "OTTD2_base",
+ "mo_ta": "Trầm tối kiểu moody: sáng giữa thấp, trắng nén không cháy, màu rất lì, xanh lá trầm ngả lạnh, vùng sáng hơi lạnh, bóng tối hơi rêu; da giữ tự nhiên, trầm nhẹ.",
+ "tone_curve": {
+  "x": [
+   0,
+   0.121,
+   0.175,
+   0.383,
+   0.572,
+   0.774,
+   0.919,
+   0.976,
+   1
+  ],
+  "y": [
+   0,
+   0.095,
+   0.132,
+   0.292,
+   0.47,
+   0.67,
+   0.83,
+   0.88,
+   0.9
+  ]
+ },
+ "hue_sectors": {
+  "do": {
+   "center": 25,
+   "dh": 3,
+   "chroma": 0.7,
+   "dl": 0.0
+  },
+  "cam_da": {
+   "center": 60,
+   "dh": 0,
+   "chroma": 1.08,
+   "dl": 0.01
+  },
+  "vang": {
+   "center": 100,
+   "dh": -5,
+   "chroma": 0.8,
+   "dl": 0.0
+  },
+  "xanh_la": {
+   "center": 140,
+   "dh": 3,
+   "chroma": 0.85,
+   "dl": -0.03
+  },
+  "xanh_ngoc": {
+   "center": 195,
+   "dh": 0,
+   "chroma": 0.7,
+   "dl": 0.0
+  },
+  "xanh_duong": {
+   "center": 250,
+   "dh": 0,
+   "chroma": 0.72,
+   "dl": 0.0
+  },
+  "tim": {
+   "center": 300,
+   "dh": 0,
+   "chroma": 0.7,
+   "dl": 0.0
+  },
+  "hong": {
+   "center": 345,
+   "dh": 0,
+   "chroma": 0.7,
+   "dl": 0.0
+  }
+ },
+ "chroma_by_L": {
+  "L": [
+   0.15,
+   0.4,
+   0.6,
+   0.78,
+   0.93
+  ],
+  "gain": [
+   0.9,
+   0.86,
+   0.82,
+   0.72,
+   0.66
+  ]
+ },
+ "split_tone": {
+  "L": [
+   0.15,
+   0.4,
+   0.6,
+   0.78,
+   0.93
+  ],
+  "da": [
+   -0.005,
+   -0.003,
+   0.0,
+   -0.001,
+   0.0
+  ],
+  "db": [
+   0.0,
+   0.003,
+   -0.002,
+   -0.006,
+   -0.005
+  ],
+  "colorful_falloff": 1.0,
+  "c0": 0.012,
+  "c1": 0.035
+ }
+}
