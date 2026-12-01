@@ -1,0 +1,249 @@
+{
+ "id": "OTTD7",
+ "refs": [
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/ottd7/r1.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/ottd7/masks/mask_r1.png",
+   [
+    0,
+    0,
+    1440,
+    1770
+   ]
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/ottd7/r2.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/ottd7/masks/mask_r2.png",
+   [
+    0,
+    0,
+    1440,
+    1770
+   ]
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/ottd7/r3.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/ottd7/masks/mask_r3.png",
+   [
+    0,
+    0,
+    1440,
+    1770
+   ]
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/ottd7/r4.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/ottd7/masks/mask_r4.png",
+   [
+    0,
+    0,
+    1440,
+    1770
+   ]
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/ottd7/r5.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/ottd7/masks/mask_r5.png",
+   [
+    0,
+    0,
+    1440,
+    1770
+   ]
+  ]
+ ],
+ "poco": [
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/gx7/a19.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/gx7/mask_a19.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/gx7/a20.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/gx7/mask_a20.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/gx7/a21.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/gx7/mask_a21.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/gx7/a22.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/gx7/mask_a22.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/gx7/a23.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/gx7/mask_a23.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/IMG_20260907_181657.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_IMG_20260907_181657.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/IMG_20260907_181701.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_IMG_20260907_181701.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/IMG_20260907_181710.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_IMG_20260907_181710.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/IMG_20260907_181725.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_IMG_20260907_181725.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/IMG_20260907_181728.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_IMG_20260907_181728.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/IMG_20260907_181732.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_IMG_20260907_181732.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/IMG_20260907_181737.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_IMG_20260907_181737.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/IMG_20260907_181818.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_IMG_20260907_181818.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/IMG_20260907_181836.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_IMG_20260907_181836.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/IMG_20260907_181841.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_IMG_20260907_181841.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/IMG_20260912_160737.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_IMG_20260912_160737.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/IMG_20260912_160743.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_IMG_20260912_160743.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/IMG_20260912_160749.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_IMG_20260912_160749.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/IMG_20260912_171427.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_IMG_20260912_171427.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/IMG_20260912_171429.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_IMG_20260912_171429.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/IMG_20260912_171536.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_IMG_20260912_171536.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/IMG_20260912_171540.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_IMG_20260912_171540.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/IMG_20260912_171547.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_IMG_20260912_171547.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/IMG_20260912_171554.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_IMG_20260912_171554.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/IMG_20260912_171605.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_IMG_20260912_171605.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/IMG_20260912_171715.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_IMG_20260912_171715.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/IMG_20260912_171751.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_IMG_20260912_171751.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/IMG_20260912_171843.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_IMG_20260912_171843.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/IMG_20260912_171854.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_IMG_20260912_171854.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/Poco_F9_Ultra_AmyDavies_IMG_20260823_105238_Portrait.webp",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_Poco_F9_Ultra_AmyDavies_IMG_20260823_105238_Portrait.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/Poco_F9_Ultra_AmyDavies_IMG_20260823_214020_LowLight_1x.webp",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_Poco_F9_Ultra_AmyDavies_IMG_20260823_214020_LowLight_1x.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/Poco_F9_Ultra_AmyDavies_MVIMG_20260821_104638.webp",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_Poco_F9_Ultra_AmyDavies_MVIMG_20260821_104638.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/Poco_F9_Ultra_AmyDavies_MVIMG_20260821_104922.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_Poco_F9_Ultra_AmyDavies_MVIMG_20260821_104922.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/Poco_F9_Ultra_AmyDavies_MVIMG_20260821_112806_1x.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_Poco_F9_Ultra_AmyDavies_MVIMG_20260821_112806_1x.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/Poco_F9_Ultra_AmyDavies_MVIMG_20260821_112807_Ultrawide.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_Poco_F9_Ultra_AmyDavies_MVIMG_20260821_112807_Ultrawide.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/Poco_F9_Ultra_AmyDavies_MVIMG_20260821_112810_2x.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_Poco_F9_Ultra_AmyDavies_MVIMG_20260821_112810_2x.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/Poco_F9_Ultra_AmyDavies_MVIMG_20260822_104103.webp",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_Poco_F9_Ultra_AmyDavies_MVIMG_20260822_104103.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/Poco_F9_Ultra_AmyDavies_MVIMG_20260822_104303.webp",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_Poco_F9_Ultra_AmyDavies_MVIMG_20260822_104303.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/Poco_F9_Ultra_AmyDavies_MVIMG_20260822_113417.webp",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_Poco_F9_Ultra_AmyDavies_MVIMG_20260822_113417.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/Poco_F9_Ultra_AmyDavies_MVIMG_20260822_121410.webp",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_Poco_F9_Ultra_AmyDavies_MVIMG_20260822_121410.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/Poco_F9_Ultra_AmyDavies_MVIMG_20260822_143738.webp",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_Poco_F9_Ultra_AmyDavies_MVIMG_20260822_143738.png"
+  ],
+  [
+   "/home/user/STL/samples/poco/Poco_F9_Ultra_AmyDavies_MVIMG_20260823_121200.webp",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/masks/poco/mask_Poco_F9_Ultra_AmyDavies_MVIMG_20260823_121200.png"
+  ]
+ ],
+ "out_dir": "/home/user/STL/looks",
+ "strength": {
+  "xam": 0.9,
+  "toi": 0.9,
+  "la": 0.8,
+  "xanh": 0.85,
+  "am": 1.0,
+  "khac": 0.7,
+  "da": 1.0,
+  "ao_trang": 1.0,
+  "trang": 0.9
+ },
+ "weight": {
+  "da": 6.0,
+  "ao_trang": 5.0
+ },
+ "can_bang": 0.7,
+ "lam_smooth": 1.0,
+ "max_side": 900,
+ "per_img": 150000,
+ "strength_sang": {
+  "da": 0.35
+ },
+ "ghi_chu": "Ảnh mẫu & mặt nạ ở thư mục tạm (không đưa vào repo). Da: mặt trong mẫu nằm trong bóng râm -> chỉ hạ sáng 35% để da không bị tối."
+}

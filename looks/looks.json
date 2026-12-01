@@ -148,6 +148,13 @@
    "ghi_chu": "OTTD Black: tương phản mạnh, đen sâu sạch, trắng trong không ám, màu lì gần đơn sắc, đỏ vẫn nổi; da sáng sạch. Hợp: outfit đen trắng, tường tối, bê tông, biển báo."
   },
   {
+   "id": "OTTD7",
+   "ten": "OTTD7",
+   "file": "OTTD7.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Nắng thu: sáng tối rõ, bóng đổ sâu, trắng ngả kem ấm, nâu camel trầm, màu lì nhẹ, da tự nhiên. Hợp: outfit nâu/jean, cà phê, phố nắng gắt."
+  },
+  {
    "id": "Gx7",
    "ten": "Gx7",
    "file": "Gx7.png",
