@@ -177,16 +177,10 @@ function renderThumbs(delay = 0) {
       const ctx = cv.getContext('2d');
       const s = Math.max(cv.width / ori[0], cv.height / ori[1]), w = ori[0] * s, h = ori[1] * s;
       ctx.drawImage(thumbR.canvas, (cv.width - w) / 2, (cv.height - h) / 2, w, h);
-      if ((card.dataset.id || null) === state.lookId) updateAmbient(cv);
     }
   }, delay);
 }
 
-/** Nền mờ lấy màu từ ảnh đang sửa (thumbnail của bộ màu đang chọn). */
-function updateAmbient(src) {
-  const c = $('#ambient');
-  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
-}
 
 function selectLook(id) {
   state.lookId = id;
@@ -195,8 +189,6 @@ function selectLook(id) {
   $('#look-title').textContent = l ? l.ten : 'Gốc';
   $('#look-note').textContent = l ? l.ghi_chu : 'Ảnh gốc, chưa áp bộ màu';
   $('#look-note').classList.remove('expanded');
-  const card = $$('.look').find((c) => (c.dataset.id || null) === id);
-  if (card && state.thumb) updateAmbient(card.querySelector('canvas'));
   $('#intensity').classList.toggle('disabled', !l);
   dialI.set(l ? state.intensity[id] : 0);
   showValue($('#intensity-value'), String(l ? state.intensity[id] : 0), '%');
@@ -332,13 +324,26 @@ function refreshCropUI() {
  * Vùng cần vẽ trong hệ F.
  * mode 'crop': toàn bộ ảnh đã xoay (tab Cắt) · 'edit': khung cắt có tính zoom · 'export': khung cắt
  */
+/**
+ * Khung hiển thị khi zoom: ảnh to dần, khung lớn theo tới khi chiếm hết vùng xem (không bị nhốt trong ô ban đầu).
+ * Trả về kích thước khung (px CSS), tỉ lệ px/đơn vị F và kích thước vùng ảnh thấy được (hệ F).
+ */
+function zoomBox(z = state.zoom.z) {
+  const c = state.geo.crop, vw = $('#viewer');
+  const sw = Math.max(1, vw.clientWidth), sh = Math.max(1, vw.clientHeight);
+  const sc = Math.min(sw / c.w, sh / c.h) * z;
+  const fw = Math.min(sw, c.w * sc), fh = Math.min(sh, c.h * sc);
+  return { fw, fh, sc, w: fw / sc, h: fh / sc, sw, sh };
+}
+
 function currentView(mode = state.tab === 'tab-crop' ? 'crop' : 'edit') {
   const ori = geoOri(), th = rad(state.geo.theta);
   let origin, size;
   if (mode === 'crop') { const h = rotatedHalf(ori, th); origin = [-h[0], -h[1]]; size = [2 * h[0], 2 * h[1]]; }
   else {
-    const c = state.geo.crop, z = mode === 'edit' ? state.zoom.z : 1;
-    const w = c.w / z, h = c.h / z;
+    const c = state.geo.crop;
+    let w = c.w, h = c.h;
+    if (mode === 'edit' && state.zoom.z > 1) ({ w, h } = zoomBox());
     const cx = c.cx + (mode === 'edit' ? state.zoom.px : 0), cy = c.cy + (mode === 'edit' ? state.zoom.py : 0);
     origin = [cx - w / 2, cy - h / 2]; size = [w, h];
   }
@@ -349,21 +354,23 @@ function currentView(mode = state.tab === 'tab-crop' ? 'crop' : 'edit') {
 function clampZoom() {
   const z = state.zoom, c = state.geo.crop;
   z.z = Math.min(8, Math.max(1, z.z));
-  const mx = (c.w - c.w / z.z) / 2, my = (c.h - c.h / z.z) / 2;
+  const zb = z.z > 1 && state.preview ? zoomBox() : { w: c.w, h: c.h };
+  const mx = Math.max(0, (c.w - zb.w) / 2), my = Math.max(0, (c.h - zb.h) / 2);
   z.px = Math.min(mx, Math.max(-mx, z.px)); z.py = Math.min(my, Math.max(-my, z.py));
   const b = $('#btn-zoom');
   b.hidden = z.z <= 1.01; b.textContent = (Math.round(z.z * 10) / 10) + '× · đặt lại';
 }
-function resetZoom() { state.zoom = { z: 1, px: 0, py: 0 }; clampZoom(); }
-/** Zoom tới z, giữ nguyên điểm ảnh dưới vị trí màn hình (u,v ∈ 0..1 trong khung). */
-function zoomAt(z, u, v) {
-  const before = currentView('edit');
-  const fx = before.origin[0] + u * before.size[0], fy = before.origin[1] + v * before.size[1];
+function resetZoom() { state.zoom = { z: 1, px: 0, py: 0 }; clampZoom(); fitCanvas(); }
+/** Zoom tới z, giữ nguyên điểm ảnh nằm dưới điểm màn hình (sx, sy). */
+function zoomAt(z, sx, sy) {
+  const r = $('#frame').getBoundingClientRect(), before = currentView('edit');
+  const fx = before.origin[0] + (sx - r.left) / r.width * before.size[0], fy = before.origin[1] + (sy - r.top) / r.height * before.size[1];
   const c = state.geo.crop;
   state.zoom.z = Math.min(8, Math.max(1, z));
-  const w = c.w / state.zoom.z, h = c.h / state.zoom.z;
-  state.zoom.px = fx - u * w + w / 2 - c.cx; state.zoom.py = fy - v * h + h / 2 - c.cy;
-  clampZoom(); draw();
+  const b = zoomBox(), vr = $('#viewer').getBoundingClientRect();
+  const left = vr.left + (b.sw - b.fw) / 2, top = vr.top + (b.sh - b.fh) / 2;   // khung luôn nằm giữa vùng xem
+  state.zoom.px = fx - (sx - left) / b.sc + b.w / 2 - c.cx; state.zoom.py = fy - (sy - top) / b.sc + b.h / 2 - c.cy;
+  clampZoom(); fitCanvas(); draw();
 }
 
 function layoutCropBox() {
@@ -450,7 +457,8 @@ function fitCanvas() {
   const v = currentView(state.tab === 'tab-crop' ? 'crop' : 'export');
   const sw = vw.clientWidth, sh = vw.clientHeight;
   const s = Math.min(sw / v.size[0], sh / v.size[1]);
-  const cw = Math.max(1, Math.floor(v.size[0] * s)), ch = Math.max(1, Math.floor(v.size[1] * s));
+  let cw = Math.max(1, Math.floor(v.size[0] * s)), ch = Math.max(1, Math.floor(v.size[1] * s));
+  if (state.tab !== 'tab-crop' && state.zoom.z > 1) { const b = zoomBox(); cw = Math.max(1, Math.floor(b.fw)); ch = Math.max(1, Math.floor(b.fh)); }
   frame.style.width = cw + 'px'; frame.style.height = ch + 'px';
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   view.resize(Math.max(1, Math.min(4096, Math.round(cw * dpr))), Math.max(1, Math.min(4096, Math.round(ch * dpr))));
@@ -500,6 +508,7 @@ async function openFile(file) {
     state.full?.close?.();
     Object.assign(state, { file, full, preview, srcSRGB, thumb: await shrink(preview, THUMB_MAX) });
     state.adjust = { ...DEFAULT_ADJUST };
+    state.lookId = null;
     state.geo = { k: 0, flip: false, theta: 0, crop: null, ratio: 'free', auto: true };
     resetCrop();
     const viewSrc = Math.max(full.width, full.height) > view.maxTex ? await shrink(full, view.maxTex) : full;
@@ -511,6 +520,7 @@ async function openFile(file) {
     $('#btn-save').disabled = false;
     history.list = []; history.i = -1;
     refreshAll(); commit(true);
+    showHint('view', 'Giữ tay để xem gốc · chụm 2 ngón để zoom');
   } catch (e) {
     console.error(e);
     toast('Không mở được ảnh này. Hãy dùng JPG/PNG/WebP.', 3500);
@@ -553,6 +563,17 @@ async function save() {
   } finally { busy(false); }
 }
 
+// ---------- gợi ý thao tác: hiện 2,5 giây, mỗi loại tối đa 2 lần rồi thôi ----------
+let hintTimer = 0;
+function showHint(key, text) {
+  let n = 0;
+  try { n = +localStorage.getItem('stl-hint-' + key) || 0; } catch { /* bỏ qua */ }
+  if (n >= 2) return;
+  try { localStorage.setItem('stl-hint-' + key, String(n + 1)); } catch { /* bỏ qua */ }
+  const el = $('#hint'); el.textContent = text; el.classList.add('show');
+  clearTimeout(hintTimer); hintTimer = setTimeout(() => el.classList.remove('show'), 2500);
+}
+
 // ---------- tab ----------
 function initTabs() {
   for (const t of $$('.tab-btn')) {
@@ -562,7 +583,8 @@ function initTabs() {
       for (const b of $$('.tab-btn')) b.setAttribute('aria-selected', String(b === t));
       for (const p of $$('.tab-panel')) p.hidden = p.id !== state.tab;
       document.body.classList.toggle('cropping', state.tab === 'tab-crop');
-      $('#hint').textContent = state.tab === 'tab-crop' ? 'Kéo khung hoặc các góc để cắt' : state.tab === 'tab-bokeh' ? 'Chạm / kéo để chọn chỗ nét · chụm 2 ngón để zoom' : 'Giữ tay để xem gốc · chụm 2 ngón để zoom';
+      if (state.tab === 'tab-crop') showHint('crop', 'Kéo khung hoặc các góc để cắt');
+      else if (state.tab === 'tab-bokeh') showHint('bokeh', 'Chạm / kéo để chọn chỗ nét');
       layoutSplit(); layoutFocus(state.tab === 'tab-bokeh');
       requestAnimationFrame(() => {
         [dialI, dialA, dialS, dialB].forEach((d) => d.draw()); tiltCards();
@@ -577,7 +599,6 @@ function initGestures() {
   const v = $('#viewer'), frame = $('#frame');
   const pts = new Map();
   let pinch = null, pan = null, holdTimer = 0, lastTap = { t: 0, x: 0, y: 0 }, moved = false, focusDrag = false;
-  const rel = (x, y) => { const r = frame.getBoundingClientRect(); return [(x - r.left) / r.width, (y - r.top) / r.height]; };
   const stopOriginal = () => { clearTimeout(holdTimer); if (state.showOriginal) { state.showOriginal = false; v.classList.remove('comparing'); draw(); } };
 
   v.addEventListener('pointerdown', (e) => {
@@ -587,8 +608,7 @@ function initGestures() {
     if (pts.size === 2) {
       stopOriginal();
       const [a, b] = [...pts.values()];
-      const [u, w] = rel((a.x + b.x) / 2, (a.y + b.y) / 2);
-      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: state.zoom.z, u, w }; pan = null;
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: state.zoom.z, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; pan = null;
       return;
     }
     moved = false;
@@ -602,7 +622,7 @@ function initGestures() {
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pinch && pts.size >= 2) {
       const [a, b] = [...pts.values()];
-      zoomAt(pinch.z * Math.hypot(a.x - b.x, a.y - b.y) / Math.max(1, pinch.d), pinch.u, pinch.w);
+      zoomAt(pinch.z * Math.hypot(a.x - b.x, a.y - b.y) / Math.max(1, pinch.d), pinch.x, pinch.y);
       return;
     }
     if (focusDrag && pts.size === 1) { setFocusAt(e.clientX, e.clientY); return; }
@@ -626,8 +646,7 @@ function initGestures() {
       if (pan && !moved) { // chạm đúp: 1× ↔ 2.5×
         const now = performance.now();
         if (now - lastTap.t < 300 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
-          const [u, w] = rel(e.clientX, e.clientY);
-          if (state.zoom.z > 1.01) { resetZoom(); draw(); } else zoomAt(2.5, u, w);
+          if (state.zoom.z > 1.01) { resetZoom(); draw(); } else zoomAt(2.5, e.clientX, e.clientY);
           lastTap.t = 0;
         } else lastTap = { t: now, x: e.clientX, y: e.clientY };
       }
@@ -638,8 +657,7 @@ function initGestures() {
   v.addEventListener('wheel', (e) => {
     if (!state.preview || state.tab === 'tab-crop') return;
     e.preventDefault();
-    const [u, w] = rel(e.clientX, e.clientY);
-    zoomAt(state.zoom.z * Math.exp(-e.deltaY * 0.002), u, w);
+    zoomAt(state.zoom.z * Math.exp(-e.deltaY * 0.002), e.clientX, e.clientY);
   }, { passive: false });
   v.addEventListener('contextmenu', (e) => e.preventDefault());
   $('#btn-zoom').addEventListener('click', () => { resetZoom(); draw(); });
@@ -777,7 +795,7 @@ async function main() {
   $('#ai-note').addEventListener('click', installAi);
   await loadLooks();
   buildCards();
-  state.lookId = state.looks[0]?.id ?? null;
+  state.lookId = null;
   selectLook(state.lookId); selectAdjust('exposure'); refreshCropUI();
   requestAnimationFrame(() => { const c = $('.look.active'); if (c) centerCard(c, false); });
 

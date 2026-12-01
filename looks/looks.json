@@ -15,14 +15,14 @@
    "ten": "S2",
    "file": "S2.png",
    "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Kiểu Classic Chrome, tông xanh dương: trời và nước ngả cyan teal đậm, đỏ cam trầm, tương phản cứng. Hợp: biển, sông hồ, trời xanh."
+   "ghi_chu": "Tông xanh dương lạnh: trời và nước ngả cyan teal đậm, đỏ cam trầm, tương phản cứng. Hợp: biển, sông hồ, trời xanh."
   },
   {
    "id": "S3",
    "ten": "S3",
    "file": "S3.png",
    "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Kiểu Classic Chrome mềm cho người: màu trầm đều, da tự nhiên, tone lì nhẹ, ấm be. Hợp: chân dung, quán cà phê, trong nhà."
+   "ghi_chu": "Màu trầm mềm cho người: màu đều, da tự nhiên, tone lì nhẹ, ấm be. Hợp: chân dung, quán cà phê, trong nhà."
   },
   {
    "id": "S4",
@@ -89,7 +89,7 @@
    "ten": "Gx7",
    "file": "Gx7.png",
    "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Chủ thể nổi bật kiểu Meitu: tách người + đo độ sâu bằng AI – đèn flash ảo (khối, bóng đổ), da mịn, áo trắng phẳng, nền trầm có chiều sâu. Cần mô-đun AI cho bản đầy đủ.",
+   "ghi_chu": "Chủ thể nổi bật: tách người + đo độ sâu bằng AI – đèn flash ảo (khối, bóng đổ), da mịn, áo trắng phẳng, nền trầm có chiều sâu. Cần mô-đun AI cho bản đầy đủ.",
    "vung": {
     "lut": "Gx7_mau.png",
     "duong_cong": "Gx7_vung.json",
