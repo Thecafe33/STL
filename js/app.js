@@ -76,9 +76,15 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* bỏ qua */ } },
 };
 
-function toast(msg, ms = 2400) {
+function toast(msg, ms = 2400, action = null) {
   const t = $('#toast');
-  t.textContent = msg; t.classList.add('show');
+  t.textContent = msg; t.classList.toggle('has-action', !!action);
+  if (action) {
+    const b = Object.assign(document.createElement('button'), { className: 'toast-act', textContent: action.label });
+    b.addEventListener('click', () => { t.classList.remove('show'); action.run(); });
+    t.append(b);
+  }
+  t.classList.add('show');
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms);
 }
 function busy(on, text = 'Đang xử lý…', onCancel = null) {
@@ -734,12 +740,19 @@ function removeItem(i) {
   if (batch.items.length <= 1) return;
   stashActive();
   const [it] = batch.items.splice(i, 1);
-  it.full?.close?.();
   const cur = batch.active;
   const next = i < cur ? cur - 1 : i > cur ? cur : Math.min(i, batch.items.length - 1);
   batch.active = -1;
   activate(next);
-  toast(`Đã bỏ ảnh – còn ${batch.items.length}/${BATCH_MAX}`);
+  // giữ ảnh đã bỏ để hoàn tác (không đóng ảnh ngay)
+  clearTimeout(removeItem.t);
+  removeItem.t = setTimeout(() => { if (!batch.items.includes(it)) it.full?.close?.(); }, 6000);
+  toast(`Đã bỏ ảnh ${i + 1} – còn ${batch.items.length}/${BATCH_MAX}`, 5000, { label: 'Hoàn tác', run: () => {
+    if (batch.items.includes(it) || batch.items.length >= BATCH_MAX) return;
+    stashActive();
+    batch.items.splice(Math.min(i, batch.items.length), 0, it);
+    batch.active = -1; activate(i);
+  } });
 }
 function setLinked(on) {
   batch.linked = on;
@@ -764,7 +777,7 @@ function renderBatchBar() {
     const s = Math.max(88 / it.thumb.width, 88 / it.thumb.height);
     cv.getContext('2d').drawImage(it.thumb, (88 - it.thumb.width * s) / 2, (88 - it.thumb.height * s) / 2, it.thumb.width * s, it.thumb.height * s);
     b.append(cv, Object.assign(document.createElement('span'), { className: 'n', textContent: i + 1 }));
-    if (batch.items.length > 1) {
+    if (batch.items.length > 1 && i === batch.active) {   // chỉ ảnh đang chọn mới có nút bỏ – tránh bấm nhầm khi chuyển ảnh
       const x = Object.assign(document.createElement('i'), { className: 'x', textContent: '×', title: 'Bỏ ảnh này' });
       x.addEventListener('click', (e) => { e.stopPropagation(); removeItem(i); });
       b.append(x);
