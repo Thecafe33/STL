@@ -1,0 +1,60 @@
+{
+ "id": "S7",
+ "before": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/s7/b.png",
+ "after": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/s7/a.png",
+ "panels": [
+  [
+   0,
+   0,
+   1400,
+   932
+  ],
+  [
+   1400,
+   0,
+   2816,
+   932
+  ]
+ ],
+ "mask": [
+  [
+   850,
+   90,
+   1400,
+   330
+  ],
+  [
+   1080,
+   790,
+   1400,
+   932
+  ],
+  [
+   2380,
+   70,
+   2816,
+   270
+  ],
+  [
+   2480,
+   790,
+   2816,
+   935
+  ]
+ ],
+ "samples": 400000,
+ "normalize": true,
+ "max_r": 9,
+ "lam_smooth": 1.5,
+ "lam_prior": 0.05,
+ "robust_drop": 0.15,
+ "tone_match": 0.85,
+ "outdir": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/s7/out",
+ "ghi_chu": "Học từ 2 cặp ảnh cùng cảnh (before trên / after dưới, căn bằng dò tỉ lệ + tương quan pha + căn mềm). Che chữ before/after và watermark. Ảnh cặp KHÔNG lưu trong repo. Chuẩn hoá ảnh Poco 0.5 (thô thì bệch, 0.85 thì tối).",
+ "poco_data": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/work/cfg.json",
+ "poco_groups": [
+  "poco_nang",
+  "poco_may_cua_ban"
+ ],
+ "norm_strength": 0.5
+}

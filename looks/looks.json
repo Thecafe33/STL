@@ -50,6 +50,13 @@
    "ghi_chu": "Nắng Nhật trong veo: sáng ấm kem, da hồng trong sáng, gạch/nước xanh ngọc, vàng bơ mềm, bóng tối nhẹ. Hợp: chân dung ngoài nắng, váy vàng/kem, phố, công viên."
   },
   {
+   "id": "S7",
+   "ten": "S7",
+   "file": "S7.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Nắng hè film: trắng ngả kem ấm, trời xanh ngọc, lá xanh vàng có chiều sâu, tương phản rõ, bóng tối sâu. Hợp: phố, nhà cũ, cây xanh, nắng gắt."
+  },
+  {
    "id": "Nik1",
    "ten": "Nik1",
    "file": "Nik1.png",
