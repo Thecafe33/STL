@@ -12,7 +12,7 @@
  "n_ot": 120000,
  "ot_iters": 40,
  "ot_L_weight": 0.0,
- "ot_ab_strength": 0.3,
+ "ot_ab_strength": 0.0,
  "max_ab_shift": 0.02,
  "lam_smooth": 2.0,
  "lam_prior": 0.5,
@@ -22,5 +22,5 @@
  "neutral_c1": 0.07,
  "base_chroma": 1.0,
  "base_recipe": "looks/OTTD_Matcha.base.json",
- "ghi_chu": "Học từ 3 ảnh mẫu (không có ảnh gốc): công thức đo được + tinh chỉnh nhẹ bằng khớp phân bố màu."
+ "ghi_chu": "Học từ 3 ảnh mẫu: công thức đo được, KHÔNG khớp phân bố màu chung (sẽ kéo da sang xanh/vàng). Ám ngà chỉ ở trắng/kem/xám; xanh matcha chỉ ở các màu xanh lá sẵn có."
 }
