@@ -134,6 +134,13 @@
    "ghi_chu": "Phố chiều nắng muộn: sáng tối rõ, đen sâu, vùng sáng dịu không chói, trắng ngà kem, da ấm tự nhiên, cây lá xanh rêu trầm. Hợp: outfit đen trắng, phố gạch cũ, giờ vàng."
   },
   {
+   "id": "OTTD_Black",
+   "ten": "Black",
+   "file": "OTTD_Black.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "OTTD Black: tương phản mạnh, đen sâu sạch, trắng trong không ám, màu lì gần đơn sắc, đỏ vẫn nổi; da sáng sạch. Hợp: outfit đen trắng, tường tối, bê tông, biển báo."
+  },
+  {
    "id": "Gx7",
    "ten": "Gx7",
    "file": "Gx7.png",
