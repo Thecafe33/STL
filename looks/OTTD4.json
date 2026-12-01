@@ -1,0 +1,26 @@
+{
+ "id": "OTTD4",
+ "data": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/work/cfg.json",
+ "outdir": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/ottd4/out",
+ "poco_groups": [
+  "poco_all"
+ ],
+ "per_img": 15000,
+ "tone_strength": 0.85,
+ "clusters": 24,
+ "cluster_power": 0.0,
+ "n_ot": 120000,
+ "ot_iters": 40,
+ "ot_L_weight": 0.0,
+ "ot_ab_strength": 0.0,
+ "max_ab_shift": 0.02,
+ "lam_smooth": 2.0,
+ "lam_prior": 0.5,
+ "ref_group": "T4_mau",
+ "neutral_lock": 0.0,
+ "neutral_c0": 0.02,
+ "neutral_c1": 0.07,
+ "base_chroma": 1.0,
+ "base_recipe": "looks/OTTD4.base.json",
+ "ghi_chu": "Học từ 5 ảnh mẫu: công thức đo được theo từng nhóm màu, không khớp phân bố màu chung."
+}

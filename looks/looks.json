@@ -113,6 +113,13 @@
    "ghi_chu": "Nắng gắt trong trẻo: tương phản mạnh, đen sâu, xám/trắng ngả ấm nhẹ, màu lì, xanh dương thành pastel sáng, da sáng ấm nắng. Hợp: quán cà phê, outfit sơ mi, phố nắng."
   },
   {
+   "id": "OTTD4",
+   "ten": "OTTD4",
+   "file": "OTTD4.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Xám bê tông trời âm: gần đơn sắc, màu rất lì, trắng nén ngả lạnh, bóng tối ấm nâu nhẹ, đen sâu; da vẫn sáng tự nhiên. Hợp: phố xám, kiến trúc bê tông, outfit trắng đen, jean wash."
+  },
+  {
    "id": "Gx7",
    "ten": "Gx7",
    "file": "Gx7.png",
