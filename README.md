@@ -28,3 +28,5 @@ Web app (PWA) chỉnh màu ảnh **chạy offline hoàn toàn** trên Android, t
 | `docs/SPEC.md` | Đặc tả dự án |
 | `samples/` | Ảnh mẫu Poco để nghiên cứu màu |
 | `docs/BOKEH.md` | Xoá phông: đã làm (bước A), kế hoạch AI (bước C), nguồn tham khảo |
+| `docs/GX7.md` | Gx7 theo vùng: mô-đun AI tách người, đường cong theo vùng |
+| `ai/` | Mô-đun AI (MediaPipe, Apache-2.0) – chỉ tải khi người dùng bấm |

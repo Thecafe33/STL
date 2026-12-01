@@ -89,12 +89,23 @@
    "ten": "Gx7",
    "file": "Gx7.png",
    "cuong_do_mac_dinh": 100,
-   "chinh": {
-    "flash": 100,
-    "highlights": 40,
-    "clarity": 15
-   },
-   "ghi_chu": "Flash đường phố: chủ thể sáng bật, nền và mép tối trầm, trời xanh xám, áo trắng sạch. Hợp: chân dung đường phố, outfit, người ở giữa khung."
+   "ghi_chu": "Chủ thể nổi bật kiểu Meitu: tách người bằng AI – da sáng mượt giữ khối, áo trắng bật, nền và trời trầm có chiều sâu. Cần mô-đun AI cho bản đầy đủ.",
+   "vung": {
+    "lut": "Gx7_mau.png",
+    "duong_cong": "Gx7_vung.json",
+    "khoi_nho": [
+     0.12,
+     0.06,
+     0.15,
+     0.05
+    ],
+    "khoi_lon": [
+     0.11,
+     0.03,
+     0.08,
+     0.08
+    ]
+   }
   }
  ]
 }

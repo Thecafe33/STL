@@ -20,9 +20,13 @@ const FRAG1 = `#version 300 es
 precision highp float;
 precision highp sampler3D;
 in vec2 vUv;
-out vec4 outColor;
+layout(location = 0) out vec4 outColor;
+layout(location = 1) out vec4 outRegion;   // (da, quần áo, tóc, chặn-viền) theo khung nhìn – cho lượt 2
 uniform sampler2D uImage;
 uniform sampler3D uLut;
+uniform sampler2D uMask;     // trọng số vùng theo ảnh gốc: R da · G quần áo · B tóc · A chặn-viền; nền = 1 - R - G - B
+uniform sampler2D uCurves;   // 256×4: mỗi hàng 1 vùng (da, áo, tóc, nền): L, độ đậm/2, (da+0.05)*10, (db+0.05)*10
+uniform bool uRegion;
 uniform float uLutSize, uIntensity;
 uniform bool uHasLut, uSrcSRGB;
 // hình học: vùng hiển thị trong hệ toạ độ ảnh đã xoay 90°/lật (gốc ở tâm ảnh, đơn vị pixel ảnh gốc)
@@ -48,8 +52,20 @@ vec3 srgbToP3(vec3 l) {
               dot(vec3(0.017083, 0.072397, 0.910520), l));
 }
 float luma(vec3 c) { return dot(c, vec3(0.2290, 0.6917, 0.0793)); } // Y của Display P3
+const mat3 P3_LMS = mat3(0.4813273, 0.2288381, 0.0839860, 0.4620679, 0.6532344, 0.2242728, 0.0564956, 0.1179544, 0.6922209);
+const mat3 LMS_P3 = mat3(3.1281110, -1.0911285, -0.0260136, -2.2570754, 2.4132671, -0.5080277, 0.1293048, -0.3221681, 1.5333166);
+const mat3 LMS_LAB = mat3(0.2104543, 1.9779985, 0.0259040, 0.7936178, -2.4285922, 0.7827718, -0.0040720, 0.4505937, -0.8086758);
+const mat3 LAB_LMS = mat3(1.0, 1.0, 1.0, 0.3963378, -0.1055613, -0.0894842, 0.2158038, -0.0638542, -1.2914855);
+vec3 toLab(vec3 lin) { vec3 l = P3_LMS * max(lin, 0.0); return LMS_LAB * (sign(l) * pow(abs(l), vec3(1.0 / 3.0))); }
+vec3 fromLab(vec3 lab) { vec3 l = LAB_LMS * lab; return LMS_P3 * (l * l * l); }
+vec3 curveRow(float row, float L, vec3 lab) {
+  vec4 t = texture(uCurves, vec2(clamp(L, 0.0, 1.0) * (255.0 / 256.0) + 0.5 / 256.0, (row + 0.5) / 4.0));
+  float g = t.g * 2.0;
+  return vec3(t.r, lab.y * g + t.b / 10.0 - 0.05, lab.z * g + t.a / 10.0 - 0.05);
+}
 
 void main() {
+  outRegion = vec4(0.0, 0.0, 0.0, 1.0);
   vec2 q = uOrigin + vUv * uSize;
   float cs = cos(uTheta), sn = sin(uTheta);
   vec2 p = vec2(cs * q.x + sn * q.y, -sn * q.x + cs * q.y) + uOriSize * 0.5;
@@ -89,7 +105,17 @@ void main() {
   // --- bộ màu ---
   if (uHasLut && uIntensity > 0.0) {
     vec3 uvw = c * ((uLutSize - 1.0) / uLutSize) + 0.5 / uLutSize;
-    c = mix(c, texture(uLut, uvw).rgb, uIntensity);
+    vec3 lc = texture(uLut, uvw).rgb;
+    if (uRegion) {
+      // theo vùng: đường cong sáng/đậm/màu riêng cho da, quần áo, tóc, nền – trộn bằng mặt nạ AI
+      vec4 m = texture(uMask, n);
+      float wn = max(0.0, 1.0 - m.r - m.g - m.b);
+      vec3 lab = toLab(eotf(lc));
+      vec3 o = m.r * curveRow(0.0, lab.x, lab) + m.g * curveRow(1.0, lab.x, lab) + m.b * curveRow(2.0, lab.x, lab) + wn * curveRow(3.0, lab.x, lab);
+      lc = oetf(clamp(fromLab(o), 0.0, 1.0));
+      outRegion = vec4(m.rgb * uIntensity, m.a);
+    }
+    c = mix(c, lc, uIntensity);
   }
   outColor = vec4(c, coc);
 }`;
@@ -140,6 +166,16 @@ out vec4 outColor;
 uniform sampler2D uTex;
 uniform vec2 uTexel;
 uniform float uSharpen, uSplit, uClarity, uClarityLod, uSun, uSunLod;
+uniform sampler2D uRegionTex;
+uniform bool uRegionDetail;
+uniform vec4 uDet1, uDet2;     // hệ số khối nhỏ / khối lớn cho (da, áo, tóc, nền)
+uniform float uDetLod1, uDetLod2;
+float blurL(float lod, vec2 uv) {
+  vec2 o = uTexel * exp2(lod); vec3 Yw = vec3(0.2290, 0.6917, 0.0793);
+  return dot(textureLod(uTex, uv, lod).rgb, Yw) * 0.4
+    + (dot(textureLod(uTex, uv + vec2(o.x, 0.0), lod).rgb, Yw) + dot(textureLod(uTex, uv - vec2(o.x, 0.0), lod).rgb, Yw)
+     + dot(textureLod(uTex, uv + vec2(0.0, o.y), lod).rgb, Yw) + dot(textureLod(uTex, uv - vec2(0.0, o.y), lod).rgb, Yw)) * 0.15;
+}
 uniform bool uOutSRGB;
 ${COMMON}
 vec3 p3ToSrgb(vec3 l) {
@@ -152,6 +188,15 @@ void main() {
   vec4 c4 = textureLod(uTex, uv, 0.0);
   vec3 c = c4.rgb;
   float sharpZone = 1.0 - smoothstep(0.05, 0.5, c4.a);   // vùng đã làm mờ: không làm nét lại
+  if (uRegionDetail && vUv.x >= uSplit) {
+    vec4 rg = textureLod(uRegionTex, uv, 0.0);
+    vec4 w = vec4(rg.rgb, max(0.0, 1.0 - rg.r - rg.g - rg.b));
+    float G = rg.a;
+    float L = dot(c, vec3(0.2290, 0.6917, 0.0793));
+    float a1 = dot(w, uDet1) * (0.4 + 0.6 * G), a2 = dot(w, uDet2) * G;
+    float Ln = clamp(L + sharpZone * (a1 * (L - blurL(uDetLod1, uv)) + a2 * (L - blurL(uDetLod2, uv))), 0.0, 1.0);
+    c = clamp(c * (Ln / max(L, 1e-4)), 0.0, 1.0);
+  }
   // nắng: theo độ sáng TRUNG BÌNH VÙNG (bán kính lớn) – vùng vừa (mặt đất, cỏ, hoa) sáng lên + ấm nhẹ,
   // vùng rất sáng (trời) nén xuống cho mây có khối; chi tiết bên trong vùng giữ nguyên
   if (uSun != 0.0 && vUv.x >= uSplit) {
@@ -206,15 +251,37 @@ export class Renderer {
     this.maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     this.p1 = this.#program(FRAG1, ['uImage', 'uLut', 'uLutSize', 'uIntensity', 'uHasLut', 'uSrcSRGB', 'uOrigin', 'uSize', 'uOriSize', 'uTheta', 'uK', 'uFlip', 'uBg',
       'uExposure', 'uContrast', 'uHighlights', 'uShadows', 'uSaturation', 'uTemp', 'uSplit', 'uFlash', 'uFlashC', 'uFlashR',
-      'uFocusMode', 'uFocusC', 'uFocusR', 'uFocusF', 'uDepth', 'uFocusDepth', 'uDepthRange']);
+      'uFocusMode', 'uFocusC', 'uFocusR', 'uFocusF', 'uDepth', 'uFocusDepth', 'uDepthRange', 'uMask', 'uCurves', 'uRegion']);
     this.pb = this.#program(FRAGB, ['uSrc', 'uTexel', 'uRadius', 'uBoost']);
     this.depthTex = null;
-    this.p2 = this.#program(FRAG2, ['uTex', 'uTexel', 'uSharpen', 'uOutSRGB', 'uSplit', 'uClarity', 'uClarityLod', 'uSun', 'uSunLod']);
+    this.p2 = this.#program(FRAG2, ['uTex', 'uTexel', 'uSharpen', 'uOutSRGB', 'uSplit', 'uClarity', 'uClarityLod', 'uSun', 'uSunLod',
+      'uRegionTex', 'uRegionDetail', 'uDet1', 'uDet2', 'uDetLod1', 'uDetLod2']);
+    this.maskTex = null; this.curves = new Map();
     this.#quad();
     this.imageTex = null;
     this.luts = new Map();
     this.fbo = null; this.fboTex = null; this.fboW = 0; this.fboH = 0;
     this.fbo2 = null; this.fboTex2 = null;
+  }
+
+  /** Trọng số vùng (RGBA8: da, áo, tóc, chặn-viền), cùng hướng ảnh gốc. null để xoá. */
+  setMask(data, w, h) {
+    const gl = this.gl;
+    if (this.maskTex) { gl.deleteTexture(this.maskTex); this.maskTex = null; }
+    if (!data) return;
+    this.maskTex = gl.createTexture();
+    this.#tex2d(this.maskTex, gl.LINEAR);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  }
+
+  /** Đường cong vùng (ảnh 256×4 RGBA). */
+  addCurves(id, rgba) {
+    const gl = this.gl, t = gl.createTexture();
+    this.#tex2d(t, gl.LINEAR);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 4, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+    this.curves.set(id, t);
   }
 
   /** Bản đồ độ sâu (Uint8 1 kênh, w×h, cùng hướng ảnh gốc). null để xoá. */
@@ -314,9 +381,15 @@ export class Renderer {
   #ensureFbo(w, h) {
     const gl = this.gl;
     if (this.fbo && this.fboW === w && this.fboH === h) return;
-    for (const t of [this.fboTex, this.fboTex2]) if (t) gl.deleteTexture(t);
+    for (const t of [this.fboTex, this.fboTex2, this.regionTex]) if (t) gl.deleteTexture(t);
     for (const f of [this.fbo, this.fbo2]) if (f) gl.deleteFramebuffer(f);
     [this.fbo, this.fboTex] = this.#makeTarget(w, h);
+    this.regionTex = gl.createTexture();
+    this.#tex2d(this.regionTex, gl.LINEAR);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, this.regionTex, 0);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
     [this.fbo2, this.fboTex2] = this.#makeTarget(w, h);
     this.fboW = w; this.fboH = h;
   }
@@ -333,7 +406,8 @@ export class Renderer {
   /**
    * focus (phông): { mode: 'off'|'radial'|'band'|'depth', cx, cy (hệ F), r, feather (hệ F), amount 0..100, depth 0..1, range }
    */
-  render({ lutId = null, intensity = 1, adjust = DEFAULT_ADJUST, view, outSRGB, bg = [0, 0, 0], split = -1, focus = null, flashArea = null }) {
+  /** region: { curvesId, det1: [da,áo,tóc,nền], det2: [...] } – chỉ có tác dụng khi đã setMask() */
+  render({ lutId = null, intensity = 1, adjust = DEFAULT_ADJUST, view, outSRGB, bg = [0, 0, 0], split = -1, focus = null, flashArea = null, region = null }) {
     const gl = this.gl;
     if (!this.imageTex || !view) return;
     const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
@@ -379,6 +453,10 @@ export class Renderer {
       gl.uniform1f(u.uFocusDepth, focus.depth ?? 0.5); gl.uniform1f(u.uDepthRange, Math.max(0.01, focus.range ?? 0.25));
     }
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, useDepth ? this.depthTex : null); gl.uniform1i(u.uDepth, 2);
+    const regionOn = !!(region && lut && this.maskTex && this.curves.get(region.curvesId));
+    gl.uniform1i(u.uRegion, regionOn ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, regionOn ? this.maskTex : null); gl.uniform1i(u.uMask, 3);
+    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, regionOn ? this.curves.get(region.curvesId) : null); gl.uniform1i(u.uCurves, 4);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     let srcTex = this.fboTex;
@@ -415,6 +493,15 @@ export class Renderer {
     gl.uniform1f(this.p2.u.uSharpen, adjust.sharpen / 100 * 1.6);
     gl.uniform1i(this.p2.u.uOutSRGB, (outSRGB ?? !this.p3Output) ? 1 : 0);
     gl.uniform1f(this.p2.u.uSplit, split);
+    gl.uniform1i(this.p2.u.uRegionDetail, regionOn ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.regionTex); gl.uniform1i(this.p2.u.uRegionTex, 1);
+    if (regionOn) {
+      gl.activeTexture(gl.TEXTURE0); gl.generateMipmap(gl.TEXTURE_2D);
+      gl.uniform4fv(this.p2.u.uDet1, region.det1); gl.uniform4fv(this.p2.u.uDet2, region.det2);
+      const H = Math.max(w, h);   // bán kính 0.4% và 1.2% cạnh dài
+      gl.uniform1f(this.p2.u.uDetLod1, Math.max(0, Math.log2(0.004 * H * 1.5)));
+      gl.uniform1f(this.p2.u.uDetLod2, Math.max(0, Math.log2(0.012 * H * 1.5)));
+    }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 

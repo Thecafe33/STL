@@ -3,6 +3,7 @@ import { Renderer, DEFAULT_ADJUST } from './gl.js';
 import { decode, shrink, detectColorSpace, injectIcc, fileName } from './image-io.js';
 import { RATIOS, oriSize, rotatedHalf, inside, fit, maxRect } from './geom.js';
 import { Dial } from './ui/dial.js';
+import * as AI from './ai/segment.js';
 import { dotText } from './ui/dots.js';
 
 const PREVIEW_MAX = 2560;
@@ -35,6 +36,7 @@ const state = {
   tab: 'tab-looks', showOriginal: false, busy: false,
   zoom: { z: 1, px: 0, py: 0 },   // phóng to khi xem (không ảnh hưởng ảnh lưu)
   split: -1,                      // thanh gạt so sánh: -1 tắt, 0..1 vị trí
+  ai: { installed: false, weights: null, forImage: null, running: null },
   bokeh: { mode: 'off', cx: 0, cy: 0, size: 22, feather: 35, amount: 50 }, bokehParam: 'amount',
 };
 let view, thumbR, p3Icc, dialI, dialA, dialS, dialB;
@@ -93,6 +95,20 @@ function initTheme() {
 
 // ---------- bộ màu ----------
 const lutCache = new Map();
+const curvesCache = new Map();
+async function curvesData(l) {
+  if (!curvesCache.has(l.id)) {
+    // JSON: du_lieu[vùng][256][L, độ đậm, da, db] -> RGBA8 đúng mã hoá shader (không qua canvas để tránh nhân alpha)
+    const j = await (await fetch('looks/' + l.vung.duong_cong)).json();
+    const out = new Uint8Array(256 * 4 * 4), q = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255);
+    j.du_lieu.forEach((row, k) => row.forEach(([L, g, da, db], i) => {
+      const o = (k * 256 + i) * 4;
+      out[o] = q(L); out[o + 1] = q(g / 2); out[o + 2] = q((da + 0.05) * 10); out[o + 3] = q((db + 0.05) * 10);
+    }));
+    curvesCache.set(l.id, out);
+  }
+  return curvesCache.get(l.id);
+}
 async function lutData(l) {
   if (!lutCache.has(l.id)) {
     const blob = await (await fetch('looks/' + l.file)).blob();
@@ -111,6 +127,10 @@ async function loadLooks() {
     const rgba = await lutData(l);
     view.addLut(l.id, rgba, LUT_N); thumbR.addLut(l.id, rgba, LUT_N);
     state.intensity[l.id] = l.cuong_do_mac_dinh ?? 100;
+    if (l.vung) {
+      view.addLut(l.id + '#vung', await lutData({ id: l.id + '#vung', file: l.vung.lut }), LUT_N);
+      view.addCurves(l.id, await curvesData(l));
+    }
   }
   p3Icc = new Uint8Array(await (await fetch('assets/p3.icc')).arrayBuffer());
 }
@@ -178,7 +198,7 @@ function selectLook(id) {
   $('#intensity').classList.toggle('disabled', !l);
   dialI.set(l ? state.intensity[id] : 0);
   showValue($('#intensity-value'), String(l ? state.intensity[id] : 0), '%');
-  layoutSplit(); draw();
+  layoutSplit(); draw(); ensureRegions();
 }
 
 /**
@@ -194,6 +214,56 @@ function effectiveAdjust(lookId = state.lookId, intensity = lookId ? state.inten
     out[k] = Math.max(a?.min ?? -100, Math.min(a?.max ?? 100, (out[k] || 0) + v * intensity));
   }
   return out;
+}
+
+// ---------- theo vùng (cần mô-đun AI) ----------
+function lookOf(id = state.lookId) { return state.looks.find((x) => x.id === id); }
+/** {lutId, region} cho bộ màu hiện tại: có mặt nạ thì dùng bản theo vùng, không thì bảng màu thường. */
+function lookRender(id = state.lookId) {
+  const l = lookOf(id);
+  if (l?.vung && state.ai.weights && state.ai.forImage === state.full) {
+    return { lutId: id + '#vung', region: { curvesId: id, det1: l.vung.khoi_nho, det2: l.vung.khoi_lon } };
+  }
+  return { lutId: id, region: null };
+}
+async function ensureRegions() {
+  const l = lookOf();
+  if (!l?.vung || !state.preview) return refreshAiNote();
+  if (!state.ai.installed) return refreshAiNote();
+  if (state.ai.forImage === state.full && state.ai.weights) return refreshAiNote();
+  if (state.ai.running) return;
+  const img = state.full;
+  state.ai.running = (async () => {
+    refreshAiNote('Đang tách chủ thể…');
+    try {
+      const seg = await AI.segment(state.preview, 1024);
+      if (img !== state.full) return;
+      state.ai.weights = seg ? AI.regionWeights(seg) : null;
+      state.ai.forImage = img;
+      view.setMask(state.ai.weights?.data || null, state.ai.weights?.w, state.ai.weights?.h);
+      if (!seg) toast('Không thấy người trong ảnh – dùng bản màu thường');
+    } catch (e) { console.error(e); toast('Tách chủ thể lỗi: ' + e.message, 3500); }
+    finally { state.ai.running = null; refreshAiNote(); draw(); }
+  })();
+}
+function refreshAiNote(msg) {
+  const l = lookOf(), el = $('#ai-note');
+  if (!l?.vung) { el.hidden = true; return; }
+  el.hidden = false;
+  if (msg) { el.textContent = msg; el.classList.remove('cta'); return; }
+  if (!state.ai.installed) { el.textContent = `✦ Tải mô-đun AI (${AI.sizeMB}MB) để có đủ ${l.ten}`; el.classList.add('cta'); return; }
+  el.classList.remove('cta');
+  el.textContent = state.ai.weights && state.ai.forImage === state.full ? `✦ ${l.ten} đầy đủ: đã tách chủ thể` : `✦ ${l.ten}: chưa có người trong ảnh`;
+}
+async function installAi() {
+  if (state.ai.installed || state.busy) return;
+  if (!confirm(`Tải mô-đun AI tách chủ thể (~${AI.sizeMB}MB)? Chỉ tải 1 lần, sau đó dùng offline.`)) return;
+  busy(true, 'Đang tải mô-đun AI… 0%');
+  try {
+    await AI.install((f) => { $('#busy-text').textContent = `Đang tải mô-đun AI… ${Math.round(f * 100)}%`; });
+    state.ai.installed = true; toast('Đã tải xong mô-đun AI');
+  } catch (e) { console.error(e); toast('Tải mô-đun AI thất bại: ' + e.message, 4000); }
+  finally { busy(false); ensureRegions(); }
 }
 
 // ---------- chỉnh cơ bản ----------
@@ -387,8 +457,9 @@ function draw() {
     if (!state.preview || !state.geo.crop) return;
     const orig = state.showOriginal;
     const on = !orig && state.lookId;
+    const lr = on ? lookRender() : { lutId: null, region: null };
     view.render({
-      lutId: on ? state.lookId : null, intensity: on ? state.intensity[state.lookId] / 100 : 0,
+      lutId: lr.lutId, region: lr.region, intensity: on ? state.intensity[state.lookId] / 100 : 0,
       adjust: orig ? DEFAULT_ADJUST : (state.split >= 0 ? effectiveAdjust() : effectiveAdjust(on ? state.lookId : null)), view: currentView(), bg: bgColor(),
       split: state.split >= 0 && state.tab !== 'tab-crop' && !orig ? state.split : -1,
       focus: orig || state.tab === 'tab-crop' ? null : focusParams(), flashArea: flashArea(),
@@ -422,6 +493,7 @@ async function openFile(file) {
     view.setImage(viewSrc, srcSRGB, { mipmap: true }); thumbR.setImage(state.thumb, srcSRGB);
     resetZoom();
     state.bokeh = { ...state.bokeh, mode: 'off', cx: 0, cy: 0 };
+    state.ai.weights = null; state.ai.forImage = null; view.setMask(null);
     document.body.classList.add('has-image');
     $('#btn-save').disabled = false;
     history.list = []; history.i = -1;
@@ -444,8 +516,15 @@ async function save() {
     const off = new OffscreenCanvas(w, h);
     const r = new Renderer(off, { preserve: true });
     if (state.lookId) r.addLut(state.lookId, await lutData(state.looks.find((l) => l.id === state.lookId)), LUT_N);
+    const lr = state.lookId ? lookRender() : { lutId: null, region: null };
+    if (lr.region) {
+      const l = lookOf();
+      r.addLut(lr.lutId, await lutData({ id: lr.lutId, file: l.vung.lut }), LUT_N);
+      r.addCurves(state.lookId, await curvesData(l));
+      r.setMask(state.ai.weights.data, state.ai.weights.w, state.ai.weights.h);
+    }
     r.setImage(state.full, state.srcSRGB);
-    r.render({ lutId: state.lookId, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(), view: v, outSRGB: false, focus: focusParams(), flashArea: flashArea() });
+    r.render({ lutId: lr.lutId, region: lr.region, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(), view: v, outSRGB: false, focus: focusParams(), flashArea: flashArea() });
     const blob = await off.convertToBlob({ type: 'image/jpeg', quality: JPEG_QUALITY });
     const bytes = injectIcc(await blob.arrayBuffer(), p3Icc); // giá trị là P3 -> gắn hồ sơ Display P3
     r.gl.getExtension('WEBGL_lose_context')?.loseContext();
@@ -680,6 +759,8 @@ async function main() {
   $('#look-note').addEventListener('click', (e) => e.currentTarget.classList.toggle('expanded'));
   new ResizeObserver(() => { fitCanvas(); draw(); }).observe($('#viewer'));
 
+  state.ai.installed = await AI.isInstalled();
+  $('#ai-note').addEventListener('click', installAi);
   await loadLooks();
   buildCards();
   state.lookId = state.looks[0]?.id ?? null;
