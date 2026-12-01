@@ -43,6 +43,13 @@
    "ghi_chu": "Nắng chiều trong trẻo: trời xanh lam sạch, vàng cam ấm rực, đen sâu, tương phản rõ; da sáng ấm, áo trắng vẫn trắng. Hợp: biển, đi dạo chiều, trời xanh mây trắng."
   },
   {
+   "id": "Nik1",
+   "ten": "Nik1",
+   "file": "Nik1.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Xuân trong trẻo: lá xanh non ngả vàng chanh, sáng thoáng, tường trắng sạch, vùng tối giữ sâu. Hợp: công viên, cây xanh, nhà trắng, nắng nhẹ."
+  },
+  {
    "id": "X1",
    "ten": "X1",
    "file": "X1.png",
