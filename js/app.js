@@ -220,35 +220,63 @@ function lookRender(id = state.lookId) {
   }
   return { lutId: id, region: null };
 }
+// Phần AI chạy ở luồng nền (js/ai/worker.js) để giao diện không bị đứng; lỗi worker thì chạy tại chỗ.
+let aiWorker = null, aiJob = 0;
+function aiRunWorker(bitmap, light, onSeg) {
+  if (!aiWorker) aiWorker = new Worker(new URL('./ai/worker.js', import.meta.url));
+  const id = ++aiJob;
+  return new Promise((resolve, reject) => {
+    const fail = (e) => { cleanup(); aiWorker?.terminate(); aiWorker = null; reject(e instanceof Error ? e : new Error(e?.message || 'worker')); };
+    const msg = (e) => {
+      const d = e.data; if (d.id !== id) return;
+      if (d.error) { cleanup(); reject(new Error(d.error)); }
+      else if (d.stage === 'seg') onSeg(d.weights);
+      else { cleanup(); resolve(d.stage === 'none' ? { none: true } : { light: d.light }); }
+    };
+    const cleanup = () => { aiWorker?.removeEventListener('message', msg); aiWorker?.removeEventListener('error', fail); };
+    aiWorker.addEventListener('message', msg); aiWorker.addEventListener('error', fail);
+    aiWorker.postMessage({ id, bitmap, light }, [bitmap]);
+  });
+}
+async function aiRunHere(light, onSeg) {
+  await new Promise((r) => setTimeout(r, 50));   // cho giao diện vẽ trạng thái trước
+  const seg = await AI.segment(state.preview, 1024);
+  if (!seg) return { none: true };
+  onSeg(AI.regionWeights(seg));
+  if (!light) return { light: null };
+  await new Promise((r) => setTimeout(r, 30));
+  return { light: lightMap(await Depth.depth(state.preview, seg.w, seg.h), seg) };
+}
 async function ensureRegions() {
   const l = lookOf();
   if (!l?.vung || !state.preview) return refreshAiNote();
   if (!state.ai.installed) return refreshAiNote();
   if (state.ai.forImage === state.full && state.ai.weights) return refreshAiNote();
   if (state.ai.running) return;
-  const img = state.full;
+  const img = state.full, wantLight = !!l.vung.den_flash;
   state.ai.running = (async () => {
     refreshAiNote('Đang tách chủ thể…', 1);
-    try {
-      const seg = await AI.segment(state.preview, 1024);
+    state.ai.light = null; view.setLight(null);
+    const onSeg = (w) => {
       if (img !== state.full) return;
-      state.ai.weights = seg ? AI.regionWeights(seg) : null;
-      state.ai.forImage = img;
-      view.setMask(state.ai.weights?.data || null, state.ai.weights?.w, state.ai.weights?.h);
-      state.ai.light = null; view.setLight(null);
-      if (seg && lookOf()?.vung?.den_flash) {
-        draw();   // hiện bản theo vùng trước, ánh sáng tính sau
-        refreshAiNote('Đo độ sâu, dựng ánh sáng flash…', 2);
-        try {
-          const d = await Depth.depth(state.preview, seg.w, seg.h);
-          if (img !== state.full) return;
-          state.ai.light = lightMap(d, seg);
-          view.setLight(state.ai.light.data, state.ai.light.w, state.ai.light.h);
-        } catch (e) { console.error(e); toast('Không dựng được ánh sáng: ' + e.message, 3500); }
-      }
-      if (!seg) toast('Không thấy người trong ảnh – dùng bản màu thường');
+      state.ai.weights = w; state.ai.forImage = img;
+      view.setMask(w.data, w.w, w.h); draw();   // hiện bản theo vùng trước, ánh sáng tính sau
+      if (wantLight) refreshAiNote('Đo độ sâu, dựng ánh sáng flash…', 2);
+    };
+    try {
+      let r;
+      try { r = await aiRunWorker(await createImageBitmap(state.preview), wantLight, onSeg); }
+      catch (e) { console.warn('AI worker lỗi, chạy tại chỗ:', e); if (img === state.full) r = await aiRunHere(wantLight, onSeg); }
+      if (img !== state.full || !r) return;
+      if (r.none) {
+        state.ai.weights = null; state.ai.forImage = img; view.setMask(null);
+        toast('Không thấy người trong ảnh – dùng bản màu thường');
+      } else if (r.light) { state.ai.light = r.light; view.setLight(r.light.data, r.light.w, r.light.h); }
     } catch (e) { console.error(e); toast('Tách chủ thể lỗi: ' + e.message, 3500); }
-    finally { state.ai.running = null; refreshAiNote(); draw(); }
+    finally {
+      state.ai.running = null; refreshAiNote(); draw();
+      if (img !== state.full) ensureRegions();   // đã đổi ảnh trong lúc chạy -> làm cho ảnh mới
+    }
   })();
 }
 function refreshAiNote(msg, step = 1) {

@@ -52,7 +52,9 @@ async function load() {
     baseOptions: { modelAssetPath: BASE + 'selfie_multiclass.tflite', delegate },
     runningMode: 'IMAGE', outputConfidenceMasks: true, outputCategoryMask: false,
   });
-  try { segmenter = await ImageSegmenter.createFromOptions(fileset, opts('GPU')); }
+  // trong luồng nền dùng CPU: GPU dùng chung với khung xem, chạy AI trên GPU làm giao diện giật
+  const inWorker = typeof document === 'undefined';
+  try { segmenter = await ImageSegmenter.createFromOptions(fileset, opts(inWorker ? 'CPU' : 'GPU')); }
   catch { segmenter = await ImageSegmenter.createFromOptions(fileset, opts('CPU')); }
   return segmenter;
 }
