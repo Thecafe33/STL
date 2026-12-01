@@ -8,10 +8,12 @@ const BASE = new URL('../../ai/', import.meta.url).href;
 export const AI_FILES = [
   'mediapipe/vision_bundle.mjs',
   'mediapipe/wasm/vision_wasm_internal.js', 'mediapipe/wasm/vision_wasm_internal.wasm',
-  'mediapipe/wasm/vision_wasm_nosimd_internal.js', 'mediapipe/wasm/vision_wasm_nosimd_internal.wasm',
   'selfie_multiclass.tflite',
+  // độ sâu (đèn flash ảo)
+  'ort/ort.wasm.min.mjs', 'ort/ort-wasm-simd-threaded.mjs', 'ort/ort-wasm-simd-threaded.wasm',
+  'depth_anything_v2_small_w8.onnx',
 ];
-const SIZE_MB = 26;
+const SIZE_MB = 62;
 
 let segmenter = null;
 
@@ -98,7 +100,7 @@ export async function segment(source, maxSide = 768) {
 }
 
 // ---- guided filter (He et al.) với bộ lọc hộp bằng tổng tích luỹ ----
-function boxFilter(src, w, h, r) {
+export function boxFilter(src, w, h, r) {
   const tmp = new Float32Array(w * h), dst = new Float32Array(w * h);
   for (let y = 0; y < h; y++) {           // ngang
     let s = 0; const o = y * w;

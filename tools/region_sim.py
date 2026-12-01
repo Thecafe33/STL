@@ -20,7 +20,7 @@ def edge_guard(p, frac=0.012):
     return 1 - np.clip(e / 0.12, 0, 1)
 
 
-def run(p3, mask, glut, curves, detail, intensity=1.0):
+def run(p3, mask, glut, curves, detail, intensity=1.0, smooth=None, tau=0.035, light=None):
     from region_curves import apply_curves
     mask = soften_inner(mask); W = weights(mask); G = edge_guard(mask[..., 0]) * edge_guard(mask[..., 3], 0.006)
     base = apply_lut(p3, glut)
@@ -31,5 +31,13 @@ def run(p3, mask, glut, curves, detail, intensity=1.0):
     d1 = L - blur(L, 0.004 * H); d2 = L - blur(L, 0.012 * H)
     a1 = sum(W[..., k] * detail[n][0] for k, n in enumerate(NAMES)) * intensity * (0.4 + 0.6 * G)
     a2 = sum(W[..., k] * detail[n][1] for k, n in enumerate(NAMES)) * intensity * G
+    if smooth:   # làm mịn có giữ cạnh: chỉ bớt chi tiết biên độ nhỏ (nếp áo, lỗ chân lông), giữ cạnh mạnh (kính, chữ)
+        sm = sum(W[..., k] * smooth.get(n, 0) for k, n in enumerate(NAMES)) * intensity * G
+        a1 = a1 - sm * np.exp(-(d1 / tau) ** 2)
+        a2 = a2 - sm * np.exp(-(d2 / (1.5 * tau)) ** 2) * 0.7
     Ln = np.clip(L + a1 * d1 + a2 * d2, 0, 1)
-    return np.clip(X * (Ln / np.maximum(L, 1e-4))[..., None], 0, 1)
+    X = np.clip(X * (Ln / np.maximum(L, 1e-4))[..., None], 0, 1)
+    if light is not None:   # đèn flash ảo (flash_light.light_map): sau làm mịn để bóng đổ không bị xoá; nhân trong ánh sáng tuyến tính
+        gain, spec = light
+        X = oetf(np.clip(eotf(X) * np.exp2(gain * intensity)[..., None] + spec * intensity, 0, 1))
+    return X

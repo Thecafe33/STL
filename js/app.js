@@ -4,6 +4,8 @@ import { decode, shrink, detectColorSpace, injectIcc, fileName } from './image-i
 import { RATIOS, oriSize, rotatedHalf, inside, fit, maxRect } from './geom.js';
 import { Dial } from './ui/dial.js';
 import * as AI from './ai/segment.js';
+import * as Depth from './ai/depth.js';
+import { lightMap } from './ai/light.js';
 import { dotText } from './ui/dots.js';
 
 const PREVIEW_MAX = 2560;
@@ -36,7 +38,7 @@ const state = {
   tab: 'tab-looks', showOriginal: false, busy: false,
   zoom: { z: 1, px: 0, py: 0 },   // phóng to khi xem (không ảnh hưởng ảnh lưu)
   split: -1,                      // thanh gạt so sánh: -1 tắt, 0..1 vị trí
-  ai: { installed: false, weights: null, forImage: null, running: null },
+  ai: { installed: false, weights: null, light: null, forImage: null, running: null },
   bokeh: { mode: 'off', cx: 0, cy: 0, size: 22, feather: 35, amount: 50 }, bokehParam: 'amount',
 };
 let view, thumbR, p3Icc, dialI, dialA, dialS, dialB;
@@ -222,7 +224,7 @@ function lookOf(id = state.lookId) { return state.looks.find((x) => x.id === id)
 function lookRender(id = state.lookId) {
   const l = lookOf(id);
   if (l?.vung && state.ai.weights && state.ai.forImage === state.full) {
-    return { lutId: id + '#vung', region: { curvesId: id, det1: l.vung.khoi_nho, det2: l.vung.khoi_lon } };
+    return { lutId: id + '#vung', region: { curvesId: id, det1: l.vung.khoi_nho, det2: l.vung.khoi_lon, smooth: l.vung.min, light: !!l.vung.den_flash } };
   }
   return { lutId: id, region: null };
 }
@@ -241,6 +243,17 @@ async function ensureRegions() {
       state.ai.weights = seg ? AI.regionWeights(seg) : null;
       state.ai.forImage = img;
       view.setMask(state.ai.weights?.data || null, state.ai.weights?.w, state.ai.weights?.h);
+      state.ai.light = null; view.setLight(null);
+      if (seg && lookOf()?.vung?.den_flash) {
+        draw();   // hiện bản theo vùng trước, ánh sáng tính sau
+        refreshAiNote('Đang dựng ánh sáng flash…');
+        try {
+          const d = await Depth.depth(state.preview, seg.w, seg.h);
+          if (img !== state.full) return;
+          state.ai.light = lightMap(d, seg);
+          view.setLight(state.ai.light.data, state.ai.light.w, state.ai.light.h);
+        } catch (e) { console.error(e); toast('Không dựng được ánh sáng: ' + e.message, 3500); }
+      }
       if (!seg) toast('Không thấy người trong ảnh – dùng bản màu thường');
     } catch (e) { console.error(e); toast('Tách chủ thể lỗi: ' + e.message, 3500); }
     finally { state.ai.running = null; refreshAiNote(); draw(); }
@@ -253,11 +266,11 @@ function refreshAiNote(msg) {
   if (msg) { el.textContent = msg; el.classList.remove('cta'); return; }
   if (!state.ai.installed) { el.textContent = `✦ Tải mô-đun AI (${AI.sizeMB}MB) để có đủ ${l.ten}`; el.classList.add('cta'); return; }
   el.classList.remove('cta');
-  el.textContent = state.ai.weights && state.ai.forImage === state.full ? `✦ ${l.ten} đầy đủ: đã tách chủ thể` : `✦ ${l.ten}: chưa có người trong ảnh`;
+  el.textContent = state.ai.weights && state.ai.forImage === state.full ? `✦ ${l.ten} đầy đủ: đã tách chủ thể${state.ai.light ? ' + đèn flash' : ''}` : `✦ ${l.ten}: chưa có người trong ảnh`;
 }
 async function installAi() {
   if (state.ai.installed || state.busy) return;
-  if (!confirm(`Tải mô-đun AI tách chủ thể (~${AI.sizeMB}MB)? Chỉ tải 1 lần, sau đó dùng offline.`)) return;
+  if (!confirm(`Tải mô-đun AI (tách chủ thể + đo độ sâu, ~${AI.sizeMB}MB)? Chỉ tải 1 lần, sau đó dùng offline.`)) return;
   busy(true, 'Đang tải mô-đun AI… 0%');
   try {
     await AI.install((f) => { $('#busy-text').textContent = `Đang tải mô-đun AI… ${Math.round(f * 100)}%`; });
@@ -493,7 +506,7 @@ async function openFile(file) {
     view.setImage(viewSrc, srcSRGB, { mipmap: true }); thumbR.setImage(state.thumb, srcSRGB);
     resetZoom();
     state.bokeh = { ...state.bokeh, mode: 'off', cx: 0, cy: 0 };
-    state.ai.weights = null; state.ai.forImage = null; view.setMask(null);
+    state.ai.weights = null; state.ai.forImage = null; state.ai.light = null; view.setMask(null); view.setLight(null);
     document.body.classList.add('has-image');
     $('#btn-save').disabled = false;
     history.list = []; history.i = -1;
@@ -522,6 +535,7 @@ async function save() {
       r.addLut(lr.lutId, await lutData({ id: lr.lutId, file: l.vung.lut }), LUT_N);
       r.addCurves(state.lookId, await curvesData(l));
       r.setMask(state.ai.weights.data, state.ai.weights.w, state.ai.weights.h);
+      if (state.ai.light) r.setLight(state.ai.light.data, state.ai.light.w, state.ai.light.h);
     }
     r.setImage(state.full, state.srcSRGB);
     r.render({ lutId: lr.lutId, region: lr.region, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(), view: v, outSRGB: false, focus: focusParams(), flashArea: flashArea() });

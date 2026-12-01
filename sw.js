@@ -1,8 +1,8 @@
 // Service worker: lưu sẵn toàn bộ app để chạy offline.
-const VERSION = 'stl-v0.8.2';
+const VERSION = 'stl-v0.9.0';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/app.js', 'js/gl.js', 'js/geom.js', 'js/image-io.js', 'js/ui/dial.js', 'js/ui/dots.js', 'js/ui/feedback.js', 'js/ai/segment.js',
+  'js/app.js', 'js/gl.js', 'js/geom.js', 'js/image-io.js', 'js/ui/dial.js', 'js/ui/dots.js', 'js/ui/feedback.js', 'js/ai/segment.js', 'js/ai/depth.js', 'js/ai/light.js',
   'looks/looks.json', 'looks/S1.png', 'looks/S2.png', 'looks/S3.png', 'looks/S4.png', 'looks/X1.png', 'looks/X2.png', 'looks/O1.png', 'looks/O1.1.png', 'looks/I1.png', 'looks/Gx7.png', 'looks/Gx7_mau.png', 'looks/Gx7_vung.json', 'assets/p3.icc',
   'assets/icons/icon-192.png', 'assets/icons/icon-512.png', 'assets/icons/maskable-512.png', 'assets/icons/apple-180.png',
 ];
@@ -22,7 +22,8 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   // mô-đun AI: chỉ lấy từ cache riêng (đã tải theo yêu cầu người dùng), không tự lưu vào cache app
-  if (url.pathname.includes('/ai/')) {
+  // (chỉ thư mục ai/ ở gốc app – không nhầm với js/ai/ là mã của app)
+  if (url.pathname.startsWith(new URL('ai/', self.registration.scope).pathname)) {
     e.respondWith(caches.open('stl-ai-v1').then((c) => c.match(e.request)).then((r) => r || fetch(e.request)));
     return;
   }
@@ -33,3 +34,4 @@ self.addEventListener('fetch', (e) => {
     }).catch(() => caches.match(e.request, { ignoreSearch: true }))
   );
 });
+
