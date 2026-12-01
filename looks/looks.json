@@ -92,6 +92,13 @@
    "ghi_chu": "Tương phản rõ, sáng tối tách bạch, đen sâu: navy và jean trầm, da sẫm rám nắng, màu lì, trắng ngả kem nhẹ. Hợp: đường phố nắng, outfit, quán cà phê."
   },
   {
+   "id": "OTTD_Matcha",
+   "ten": "Matcha",
+   "file": "OTTD_Matcha.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "OTTD Matcha: xanh lá đậm ngả lục, trắng/kem ngà ấm, nâu gỗ trầm ngả cam, da nhạt màu tự nhiên, vùng sáng dịu. Hợp: quán cà phê, đồ uống, outfit tông kem."
+  },
+  {
    "id": "Gx7",
    "ten": "Gx7",
    "file": "Gx7.png",
