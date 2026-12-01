@@ -30,3 +30,12 @@ Web app (PWA) chỉnh màu ảnh **chạy offline hoàn toàn** trên Android, t
 | `docs/BOKEH.md` | Xoá phông: đã làm (bước A), kế hoạch AI (bước C), nguồn tham khảo |
 | `docs/GX7.md` | Gx7 theo vùng: mô-đun AI tách người, đường cong theo vùng |
 | `ai/` | Mô-đun AI (MediaPipe, Apache-2.0) – chỉ tải khi người dùng bấm |
+
+## Video & xuất cho mạng xã hội
+- Mở được video MP4/MOV (Chrome Android có WebCodecs). Dùng được: bộ màu, Chỉnh (trừ Flash), Cắt/xoay/lật. Tắt cho video: tab Phông, Flash, Gx7 theo vùng (AI quá chậm cho từng khung – Gx7 chỉ dùng phần màu).
+- Xuất video (`js/video.js`): mp4box.js đọc file → VideoDecoder → WebGL chỉnh màu → VideoEncoder H.264 High → mp4-muxer; tiếng AAC chép nguyên.
+  - TikTok · Reels 9:16: 1080×1920 · Facebook bảng tin 4:5: 1080×1350 · Giữ khung: cạnh ngắn 1080.
+  - 12 Mbps (≤30 hình/giây) / 16 Mbps (60), giữ số hình/giây gốc (tối đa 60), khung khoá mỗi 1 giây, màu sRGB/BT.709 (SDR).
+- Xuất ảnh: Gốc (P3, JPEG 95%) · Facebook (cạnh dài 2048, sRGB, JPEG 92%) · Facebook 4:5 (1638×2048) · TikTok 9:16 (1080×1920).
+  Preset cần tỉ lệ khác khung hiện tại thì app đổi khung (cắt giữa) và mở tab Cắt để chỉnh trước khi lưu.
+- Thư viện (js/lib/): mp4box.js 0.5.3 (BSD-3-Clause), mp4-muxer 5.2.1 (MIT) – lưu sẵn offline.

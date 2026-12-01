@@ -7,6 +7,16 @@ import * as AI from './ai/segment.js';
 import * as Depth from './ai/depth.js';
 import { lightMap } from './ai/light.js';
 import { dotText } from './ui/dots.js';
+import * as Video from './video.js';
+
+/** Thông số xuất ảnh. Mạng xã hội: sRGB (nền tảng hay bỏ hồ sơ màu P3 -> màu nhạt), kích thước đúng chuẩn để nền tảng ít nén lại. */
+const IMAGE_PRESETS = [
+  { id: 'goc', ten: 'Gốc · chất lượng cao nhất', mo: 'Đủ kích thước · màu Display P3 · JPEG 95%' },
+  { id: 'fb', ten: 'Facebook', long: 2048, mo: 'Cạnh dài 2048px · sRGB · JPEG 92% · khi đăng bật "HD"' },
+  { id: 'fb45', ten: 'Facebook bảng tin 4:5', ratio: '4:5', w: 1638, h: 2048, mo: '1638×2048 (4:5) · sRGB · JPEG 92%' },
+  { id: 'tt', ten: 'TikTok 9:16', ratio: '9:16', w: 1080, h: 1920, mo: '1080×1920 · sRGB · JPEG 92%' },
+];
+const PRESET_TAG = { goc: '', fb: 'FB', fb45: 'FB45', tt: 'TikTok', keep: '1080p' };
 
 const PREVIEW_MAX = 2560;
 const THUMB_MAX = 360;
@@ -35,6 +45,7 @@ const state = {
   adjust: { ...DEFAULT_ADJUST }, adjustParam: 'exposure',
   geo: { k: 0, flip: false, theta: 0, crop: null, ratio: 'free', auto: true },
   file: null, srcSRGB: false, full: null, preview: null, thumb: null,
+  media: 'image', video: null,   // video: { el, url, duration }
   tab: 'tab-looks', showOriginal: false, busy: false,
   zoom: { z: 1, px: 0, py: 0 },   // phóng to khi xem (không ảnh hưởng ảnh lưu)
   split: -1,                      // thanh gạt so sánh: -1 tắt, 0..1 vị trí
@@ -53,7 +64,10 @@ function toast(msg, ms = 2400) {
   t.textContent = msg; t.classList.add('show');
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms);
 }
-function busy(on, text = 'Đang xử lý…') { state.busy = on; $('#busy').hidden = !on; $('#busy-text').textContent = text; }
+function busy(on, text = 'Đang xử lý…', onCancel = null) {
+  state.busy = on; $('#busy').hidden = !on; $('#busy-text').textContent = text;
+  const c = $('#busy-cancel'); c.hidden = !(on && onCancel); c.onclick = onCancel;
+}
 const sign = (v) => (v > 0 ? '+' + v : String(v));
 function showValue(el, text, unit) { el.innerHTML = dotText(text) + (unit ? `<span class="pct">${unit}</span>` : ''); }
 
@@ -201,6 +215,7 @@ function selectLook(id) {
  */
 function effectiveAdjust(lookId = state.lookId, intensity = lookId ? state.intensity[lookId] / 100 : 0, base = state.adjust) {
   const l = state.looks.find((x) => x.id === lookId);
+  if (state.media === 'video') base = { ...base, flash: 0 };
   if (!l?.chinh) return base;
   const out = { ...base };
   for (const [k, v] of Object.entries(l.chinh)) {
@@ -215,6 +230,7 @@ function lookOf(id = state.lookId) { return state.looks.find((x) => x.id === id)
 /** {lutId, region} cho bộ màu hiện tại: có mặt nạ thì dùng bản theo vùng, không thì bảng màu thường. */
 function lookRender(id = state.lookId) {
   const l = lookOf(id);
+  if (state.media === 'video') return { lutId: id, region: null };   // video: chỉ phần màu chung
   if (l?.vung && state.ai.weights && state.ai.forImage === state.full) {
     return { lutId: id + '#vung', region: { curvesId: id, det1: l.vung.khoi_nho, det2: l.vung.khoi_lon, smooth: l.vung.min, light: !!l.vung.den_flash } };
   }
@@ -249,6 +265,7 @@ async function aiRunHere(light, onSeg) {
 }
 async function ensureRegions() {
   const l = lookOf();
+  if (state.media === 'video') return refreshAiNote();
   if (!l?.vung || !state.preview) return refreshAiNote();
   if (!state.ai.installed) return refreshAiNote();
   if (state.ai.forImage === state.full && state.ai.weights) return refreshAiNote();
@@ -281,7 +298,7 @@ async function ensureRegions() {
 }
 function refreshAiNote(msg, step = 1) {
   const l = lookOf(), el = $('#ai-note');
-  if (!l?.vung) { el.hidden = true; return; }
+  if (!l?.vung || state.media === 'video') { el.hidden = true; return; }
   el.hidden = false;
   if (msg) {   // đang chạy: vòng xoay + bước + thanh tiến độ (ước lượng theo thời gian, mỗi bước ~5 giây)
     const steps = l.vung.den_flash ? 2 : 1;
@@ -369,7 +386,9 @@ function refreshCropUI() {
  */
 /** Vùng xem: cả màn hình phía trên bảng công cụ; header nổi đè lên phần trên (hdr). */
 function viewArea() {
-  const vw = $('#viewer'), sw = Math.max(1, vw.clientWidth), sh = Math.max(1, vw.clientHeight);
+  const vw = $('#viewer'), sw = Math.max(1, vw.clientWidth);
+  // video: chừa chỗ cho thanh phát ở dưới để không che hình
+  const sh = Math.max(1, vw.clientHeight - (state.media === 'video' && state.tab !== 'tab-crop' ? 60 : 0));
   const hdr = Math.max(0, Math.min(sh * 0.4, $('.topbar').getBoundingClientRect().bottom + 8 - vw.getBoundingClientRect().top));
   vw.style.setProperty('--hdr', hdr + 'px');
   return { sw, sh, hdr, avail: Math.max(1, sh - hdr) };
@@ -552,8 +571,76 @@ function refreshAll() {
 }
 
 // ---------- mở ảnh ----------
+function isVideoFile(f) { return /^video\//.test(f.type) || /\.(mp4|mov|m4v)$/i.test(f.name); }
+function closeVideo() {
+  const v = state.video; if (!v) return;
+  v.el.pause(); v.el.removeAttribute('src'); v.el.load(); v.el.remove(); URL.revokeObjectURL(v.url);
+  state.video = null; state.media = 'image';
+  document.body.classList.remove('is-video'); $('#video-bar').hidden = true;
+}
+function resetEditState() {
+  state.adjust = { ...DEFAULT_ADJUST };
+  state.lookId = null;
+  state.geo = { k: 0, flip: false, theta: 0, crop: null, ratio: 'free', auto: true };
+  resetCrop(); resetZoom();
+  state.bokeh = { ...state.bokeh, mode: 'off', cx: 0, cy: 0 };
+  state.ai.weights = null; state.ai.forImage = null; state.ai.light = null; view.setMask(null); view.setLight(null);
+}
+async function openVideo(file) {
+  if (!Video.webCodecsOK()) { toast('Trình duyệt này chưa hỗ trợ chỉnh video (cần Chrome mới)', 4000); return; }
+  busy(true, 'Đang mở video…');
+  try {
+    closeVideo();
+    const url = URL.createObjectURL(file);
+    const el = Object.assign(document.createElement('video'), { src: url, playsInline: true, preload: 'auto', loop: true });
+    el.className = 'video-src';
+    document.body.appendChild(el);
+    await new Promise((res, rej) => { el.onloadeddata = res; el.onerror = () => rej(new Error('Không phát được video này')); });
+    state.full?.close?.();
+    const preview = await createImageBitmap(el);
+    Object.assign(state, { file, media: 'video', srcSRGB: true, preview, thumb: await shrink(preview, THUMB_MAX),
+      full: { width: el.videoWidth, height: el.videoHeight }, video: { el, url, duration: el.duration } });
+    document.body.classList.add('is-video', 'has-image');
+    if (state.tab === 'tab-bokeh') $('.tab-btn[data-tab="tab-looks"]').click();
+    view.setImage(el, true, { mipmap: true }); thumbR.setImage(state.thumb, true);
+    resetEditState();
+    $('#btn-save').disabled = false; $('#video-bar').hidden = false;
+    history.list = []; history.i = -1;
+    refreshAll(); commit(true); updateVideoBar();
+    const frame = () => { if (state.video?.el !== el) return; view.setImage(el, true, { mipmap: true }); draw(); el.requestVideoFrameCallback(frame); };
+    el.requestVideoFrameCallback(frame);
+    el.addEventListener('seeked', () => { view.setImage(el, true, { mipmap: true }); draw(); });
+    el.addEventListener('timeupdate', updateVideoBar);
+    el.addEventListener('play', updateVideoBar); el.addEventListener('pause', () => { updateVideoBar(); refreshVideoThumb(); });
+    showHint('video', 'Video: Phông và Flash tắt · Gx7 chỉ dùng phần màu');
+  } catch (e) {
+    console.error(e); closeVideo(); toast('Không mở được video: ' + e.message, 4000);
+  } finally { busy(false); }
+}
+async function refreshVideoThumb() {
+  const v = state.video; if (!v) return;
+  state.preview = await createImageBitmap(v.el); state.thumb = await shrink(state.preview, THUMB_MAX);
+  thumbR.setImage(state.thumb, true); renderThumbs();
+}
+const fmtTime = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+function updateVideoBar() {
+  const v = state.video; if (!v) return;
+  $('#btn-play').textContent = v.el.paused ? '▶' : '❚❚';
+  $('#btn-play').setAttribute('aria-label', v.el.paused ? 'Phát' : 'Dừng');
+  if (!updateVideoBar.drag) $('#video-seek').value = String(Math.round(v.el.currentTime / Math.max(v.duration, 1e-3) * 1000));
+  $('#video-time').textContent = `${fmtTime(v.el.currentTime)} / ${fmtTime(v.duration)}`;
+}
+function initVideoBar() {
+  $('#btn-play').addEventListener('click', () => { const v = state.video; if (!v) return; v.el.paused ? v.el.play() : v.el.pause(); });
+  const sk = $('#video-seek');
+  sk.addEventListener('input', () => { const v = state.video; if (!v) return; updateVideoBar.drag = true; v.el.currentTime = sk.value / 1000 * v.duration; });
+  sk.addEventListener('change', () => { updateVideoBar.drag = false; });
+}
+
 async function openFile(file) {
   if (!file) return;
+  if (isVideoFile(file)) return openVideo(file);
+  closeVideo();
   busy(true, 'Đang mở ảnh…');
   try {
     const head = new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer());
@@ -562,15 +649,9 @@ async function openFile(file) {
     if (Math.max(full.width, full.height) > view.maxTex) toast(`Ảnh rất lớn – sẽ xuất ở tối đa ${view.maxTex}px`);
     state.full?.close?.();
     Object.assign(state, { file, full, preview, srcSRGB, thumb: await shrink(preview, THUMB_MAX) });
-    state.adjust = { ...DEFAULT_ADJUST };
-    state.lookId = null;
-    state.geo = { k: 0, flip: false, theta: 0, crop: null, ratio: 'free', auto: true };
-    resetCrop();
     const viewSrc = Math.max(full.width, full.height) > view.maxTex ? await shrink(full, view.maxTex) : full;
     view.setImage(viewSrc, srcSRGB, { mipmap: true }); thumbR.setImage(state.thumb, srcSRGB);
-    resetZoom();
-    state.bokeh = { ...state.bokeh, mode: 'off', cx: 0, cy: 0 };
-    state.ai.weights = null; state.ai.forImage = null; state.ai.light = null; view.setMask(null); view.setLight(null);
+    resetEditState();
     document.body.classList.add('has-image');
     $('#btn-save').disabled = false;
     history.list = []; history.i = -1;
@@ -583,14 +664,112 @@ async function openFile(file) {
 }
 
 // ---------- lưu ảnh ----------
-async function save() {
+// ---------- bảng chọn kiểu lưu ----------
+function openSaveSheet() {
+  if (!state.full || state.busy) return;
+  const video = state.media === 'video', list = $('#export-list');
+  $('#export-title').textContent = video ? 'Xuất video' : 'Lưu ảnh';
+  list.innerHTML = '';
+  const presets = video ? Video.VIDEO_PRESETS : IMAGE_PRESETS;
+  for (const p of presets) {
+    const b = document.createElement('button');
+    b.className = 'export-item' + (p.id === state.lastPreset ? ' last' : '');
+    const size = video ? videoOutSize(p) : imageOutSize(p);
+    let mo = p.mo || '';
+    if (video) {
+      const fps = 30, mb = (Video.bitrateFor(fps) + 192e3) / 8e6 * state.video.duration;
+      mo = `${size.w}×${size.h} · H.264 High · ${Video.bitrateFor(30) / 1e6}–${Video.bitrateFor(60) / 1e6} Mbps · giữ số hình/giây (tối đa 60) · tiếng AAC giữ nguyên · ~${Math.max(1, Math.round(mb))}MB`;
+    }
+    const warn = p.ratio && !ratioMatches(p.ratio) ? `<span class="export-warn">Sẽ đổi khung sang ${p.ratio}</span>` : '';
+    b.innerHTML = `<span class="export-name">${p.ten}</span><span class="export-sub">${mo}</span>${warn}`;
+    b.addEventListener('click', () => { closeSaveSheet(); exportWith(p); });
+    list.appendChild(b);
+  }
+  $('#export-sheet').hidden = false;
+}
+function closeSaveSheet() { $('#export-sheet').hidden = true; }
+function ratioMatches(id) {
+  const r = RATIOS.find((x) => x.id === id)?.r, c = state.geo.crop;
+  return !r || Math.abs(c.w / c.h - r) < 0.005;
+}
+/** Preset cần tỉ lệ khác khung hiện tại: đổi khung (cắt giữa), mở tab Cắt để người dùng chỉnh vùng rồi lưu lại. */
+function ensureRatio(p) {
+  if (!p.ratio || ratioMatches(p.ratio)) return true;
+  state.geo.ratio = p.ratio; resetCrop(); refreshCropUI(); fitCanvas(); draw(); commit(true);
+  $('.tab-btn[data-tab="tab-crop"]').click();
+  toast(`Đã đặt khung ${p.ratio} – kéo chọn vùng rồi bấm Lưu lần nữa`, 3500);
+  return false;
+}
+const even = (x) => Math.max(2, Math.round(x / 2) * 2);
+function imageOutSize(p) {
+  const v = currentView('export'), cw = v.size[0], ch = v.size[1];
+  let w = cw, h = ch;
+  if (p.w) {   // kích thước chuẩn của nền tảng (không phóng to quá ảnh gốc, trừ TikTok cần đúng 1080×1920)
+    const k = p.id === 'tt' ? p.w / cw : Math.min(1, p.w / cw);
+    w = cw * k; h = w * p.h / p.w;
+  } else if (p.long) { const k = Math.min(1, p.long / Math.max(cw, ch)); w = cw * k; h = ch * k; }
+  const s = Math.min(1, view.maxTex / Math.max(w, h));
+  return { w: Math.max(1, Math.round(w * s)), h: Math.max(1, Math.round(h * s)) };
+}
+function videoOutSize(p) {
+  if (p.w) return { w: p.w, h: p.h };
+  const c = currentView('export').size, k = p.short / Math.min(c[0], c[1]);
+  return { w: even(c[0] * k), h: even(c[1] * k) };
+}
+async function exportWith(p) {
+  state.lastPreset = p.id;
+  if (!ensureRatio(p)) return;
+  if (state.media === 'video') return saveVideo(p);
+  return save(p);
+}
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+async function exportRenderer(canvas) {
+  const r = new Renderer(canvas, { preserve: true });
+  if (state.lookId) r.addLut(state.lookId, await lutData(state.looks.find((l) => l.id === state.lookId)), LUT_N);
+  return r;
+}
+
+async function saveVideo(p) {
+  const v = state.video; if (!v || state.busy) return;
+  if (state.file.size > 800e6) { toast('Video quá lớn (>800MB) – hãy cắt ngắn bớt trước khi chỉnh', 4500); return; }
+  v.el.pause();
+  const sig = { cancel: false };
+  busy(true, 'Đang đọc video…', () => { sig.cancel = true; });
+  let lock = null;
+  try { lock = await navigator.wakeLock?.request('screen'); } catch { /* bỏ qua */ }
+  const t0 = performance.now();
+  try {
+    const d = await Video.demux(state.file);
+    if (d.audio && !d.aIsAac) toast('Âm thanh không phải AAC – video xuất ra sẽ không có tiếng', 4000);
+    const { w, h } = videoOutSize(p), ev = currentView('export');
+    const off = new OffscreenCanvas(w, h), r = await exportRenderer(off);
+    const look = { lutId: state.lookId, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(), view: ev, outSRGB: true };
+    const res = await Video.exportVideo(d, {
+      w, h, srcScale: Math.min(1, Math.max(w / ev.size[0], h / ev.size[1])), signal: sig,
+      render: (src) => { r.setImage(src, true); r.render(look); return off; },
+      onProgress: (f) => { $('#busy-text').textContent = `Đang xuất video… ${Math.round(f * 100)}%`; },
+    });
+    r.gl.getExtension('WEBGL_lose_context')?.loseContext();
+    if (!res) { toast('Đã huỷ xuất video'); return; }
+    download(res.blob, fileName(state.lookId).replace(/\.jpg$/, `_${PRESET_TAG[p.id]}.mp4`));
+    console.log('xuất video', { ...res, blob: res.blob.size, giay: ((performance.now() - t0) / 1000).toFixed(1) });
+    toast(`Đã lưu video vào Download (${(res.blob.size / 1e6).toFixed(1)}MB)`, 3000);
+  } catch (e) {
+    console.error(e); toast('Xuất video thất bại: ' + e.message, 4500);
+  } finally { lock?.release?.(); busy(false); }
+}
+
+async function save(p = IMAGE_PRESETS[0]) {
   if (!state.full || state.busy) return;
   busy(true, 'Đang lưu ảnh…');
   try {
     const v = currentView('export');
-    let w = Math.round(v.size[0]), h = Math.round(v.size[1]);
-    const max = view.maxTex, s = Math.min(1, max / Math.max(w, h));
-    w = Math.max(1, Math.round(w * s)); h = Math.max(1, Math.round(h * s));
+    const { w, h } = imageOutSize(p), social = p.id !== 'goc';
     const off = new OffscreenCanvas(w, h);
     const r = new Renderer(off, { preserve: true });
     if (state.lookId) r.addLut(state.lookId, await lutData(state.looks.find((l) => l.id === state.lookId)), LUT_N);
@@ -602,17 +781,16 @@ async function save() {
       r.setMask(state.ai.weights.data, state.ai.weights.w, state.ai.weights.h);
       if (state.ai.light) r.setLight(state.ai.light.data, state.ai.light.w, state.ai.light.h);
     }
-    r.setImage(state.full, state.srcSRGB);
-    r.render({ lutId: lr.lutId, region: lr.region, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(), view: v, outSRGB: false, focus: focusParams(), flashArea: flashArea() });
-    const blob = await off.convertToBlob({ type: 'image/jpeg', quality: JPEG_QUALITY });
-    const bytes = injectIcc(await blob.arrayBuffer(), p3Icc); // giá trị là P3 -> gắn hồ sơ Display P3
+    // thu nhỏ nhiều (ảnh 50MP -> 2048px): dùng mipmap để không bị răng cưa
+    r.setImage(state.full, state.srcSRGB, { mipmap: Math.max(v.size[0] / w, v.size[1] / h) > 1.4 });
+    r.render({ lutId: lr.lutId, region: lr.region, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(), view: v, outSRGB: social, focus: focusParams(), flashArea: flashArea() });
+    const blob = await off.convertToBlob({ type: 'image/jpeg', quality: social ? 0.92 : JPEG_QUALITY });
+    // gốc: giá trị P3 -> gắn hồ sơ Display P3 · mạng xã hội: sRGB, không cần hồ sơ
+    const bytes = social ? await blob.arrayBuffer() : injectIcc(await blob.arrayBuffer(), p3Icc);
     r.gl.getExtension('WEBGL_lose_context')?.loseContext();
-    const f = new File([bytes], fileName(state.lookId), { type: 'image/jpeg' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(f); a.download = f.name;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    toast('Đã lưu vào Download');
+    const name = fileName(state.lookId).replace(/\.jpg$/, PRESET_TAG[p.id] ? `_${PRESET_TAG[p.id]}.jpg` : '.jpg');
+    download(new Blob([bytes], { type: 'image/jpeg' }), name);
+    toast(social ? `Đã lưu ${w}×${h} vào Download` : 'Đã lưu vào Download');
   } catch (e) {
     console.error(e); toast('Lưu ảnh thất bại: ' + e.message, 4000);
   } finally { busy(false); }
@@ -750,7 +928,7 @@ function flashArea() {
 const BOKEH_P = { amount: ['Độ mờ', 0, 100], size: ['Vùng nét', 2, 100], feather: ['Chuyển', 5, 100] };
 function focusParams() {
   const b = state.bokeh;
-  if (!state.full || b.mode === 'off' || b.amount <= 0) return null;
+  if (!state.full || state.media === 'video' || b.mode === 'off' || b.amount <= 0) return null;
   const ori = geoOri(), m = Math.min(ori[0], ori[1]);
   return { mode: b.mode, cx: b.cx, cy: b.cy, r: b.size / 100 * m * (b.mode === 'band' ? 0.5 : 0.6), feather: b.feather / 100 * m * 0.6,
     amount: b.amount, depth: b.depth ?? 0.5, range: 0.05 + b.feather / 100 * 0.4 };
@@ -861,7 +1039,10 @@ async function main() {
   const input = $('#file');
   for (const b of $$('[data-open]')) b.addEventListener('click', () => input.click());
   input.addEventListener('change', () => { openFile(input.files[0]); input.value = ''; });
-  $('#btn-save').addEventListener('click', save);
+  $('#btn-save').addEventListener('click', openSaveSheet);
+  $('#export-cancel').addEventListener('click', closeSaveSheet);
+  $('#export-sheet').addEventListener('click', (e) => { if (e.target.id === 'export-sheet') closeSaveSheet(); });
+  initVideoBar();
   $('#btn-undo').addEventListener('click', () => history.i > 0 && restore(history.i - 1));
   $('#btn-redo').addEventListener('click', () => history.i < history.list.length - 1 && restore(history.i + 1));
   $('#look-note').addEventListener('click', (e) => e.currentTarget.classList.toggle('expanded'));
