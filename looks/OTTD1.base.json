@@ -1,6 +1,6 @@
 {
  "id": "OTTD1_base",
- "mo_ta": "Sáng thoáng, đen sâu; màu lì nhạt, da giữ đậm hơi đào; trắng ngả kem rất nhẹ, bóng tối trung tính lạnh; navy giữ sâu.",
+ "mo_ta": "Tương phản rõ, sáng tối tách bạch, đen sâu; navy & xanh jean trầm tối; da sẫm rám nắng; màu lì; trắng ngả kem rất nhẹ, bóng tối trung tính lạnh.",
  "tone_curve": {
   "x": [
    0,
@@ -15,13 +15,13 @@
   ],
   "y": [
    0,
-   0.078,
-   0.155,
-   0.433,
-   0.664,
-   0.82,
-   0.926,
-   0.979,
+   0.055,
+   0.11,
+   0.335,
+   0.565,
+   0.805,
+   0.935,
+   0.982,
    0.99
   ]
  },
@@ -29,20 +29,20 @@
   "do": {
    "center": 25,
    "dh": 0,
-   "chroma": 0.72,
-   "dl": 0.0
+   "chroma": 0.8,
+   "dl": -0.03
   },
   "cam_da": {
    "center": 60,
    "dh": -3,
-   "chroma": 1.0,
-   "dl": 0.0
+   "chroma": 1.1,
+   "dl": -0.06
   },
   "vang": {
    "center": 100,
    "dh": -8,
-   "chroma": 0.75,
-   "dl": 0.0
+   "chroma": 0.8,
+   "dl": -0.02
   },
   "xanh_la": {
    "center": 140,
@@ -52,15 +52,15 @@
   },
   "xanh_ngoc": {
    "center": 195,
-   "dh": 0,
+   "dh": 8,
    "chroma": 0.75,
-   "dl": 0.0
+   "dl": -0.04
   },
   "xanh_duong": {
    "center": 250,
-   "dh": 0,
-   "chroma": 0.9,
-   "dl": -0.02
+   "dh": 2,
+   "chroma": 1.0,
+   "dl": -0.11
   },
   "tim": {
    "center": 300,
@@ -84,9 +84,9 @@
    0.93
   ],
   "gain": [
-   0.92,
+   0.95,
+   0.9,
    0.86,
-   0.82,
    0.85,
    0.85
   ]
@@ -116,5 +116,7 @@
   "colorful_falloff": 1.0,
   "c0": 0.025,
   "c1": 0.06
- }
+ },
+ "hue_weight_c0": 0.012,
+ "hue_weight_c1": 0.045
 }
