@@ -83,6 +83,16 @@
    "file": "I1.png",
    "cuong_do_mac_dinh": 100,
    "ghi_chu": "Trắng ngả kem ấm, màu đậm vẫn rực và trong, xanh lá tươi, da tự nhiên. Hợp: trong nhà, chân dung, góc sách, quán cà phê."
+  },
+  {
+   "id": "Gx7",
+   "ten": "Gx7",
+   "file": "Gx7.png",
+   "cuong_do_mac_dinh": 100,
+   "chinh": {
+    "flash": 75
+   },
+   "ghi_chu": "Flash đường phố: chủ thể sáng bật, nền và mép tối trầm, trời xanh xám, áo trắng sạch. Hợp: chân dung đường phố, outfit, người ở giữa khung."
   }
  ]
 }

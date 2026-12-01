@@ -1,9 +1,9 @@
 // Service worker: lưu sẵn toàn bộ app để chạy offline.
-const VERSION = 'stl-v0.6.2';
+const VERSION = 'stl-v0.7.0';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/gl.js', 'js/geom.js', 'js/image-io.js', 'js/ui/dial.js', 'js/ui/dots.js', 'js/ui/feedback.js',
-  'looks/looks.json', 'looks/S1.png', 'looks/S2.png', 'looks/S3.png', 'looks/S4.png', 'looks/X1.png', 'looks/X2.png', 'looks/O1.png', 'looks/O1.1.png', 'looks/I1.png', 'assets/p3.icc',
+  'looks/looks.json', 'looks/S1.png', 'looks/S2.png', 'looks/S3.png', 'looks/S4.png', 'looks/X1.png', 'looks/X2.png', 'looks/O1.png', 'looks/O1.1.png', 'looks/I1.png', 'looks/Gx7.png', 'assets/p3.icc',
   'assets/icons/icon-192.png', 'assets/icons/icon-512.png', 'assets/icons/maskable-512.png', 'assets/icons/apple-180.png',
 ];
 

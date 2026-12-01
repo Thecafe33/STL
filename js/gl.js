@@ -34,6 +34,7 @@ uniform vec3 uBg;
 uniform float uSplit; // < 0: tắt; 0..1: bên trái là ảnh gốc
 // chỉnh cơ bản (đã quy đổi)
 uniform float uExposure, uContrast, uHighlights, uShadows, uSaturation, uTemp;
+uniform float uFlash; uniform vec2 uFlashC, uFlashR;  // flash: sáng giữa khung (chủ thể), tối dần ra mép
 // phông: 0 tắt, 1 vùng tròn, 2 dải ngang, 3 bản đồ độ sâu (AI). Toạ độ trong hệ F (giống uOrigin)
 uniform int uFocusMode;
 uniform vec2 uFocusC;
@@ -67,6 +68,12 @@ void main() {
 
   // --- chỉnh cơ bản ---
   vec3 lin = eotf(c) * exp2(uExposure);
+  if (uFlash != 0.0) {
+    float d = length((q - uFlashC) / uFlashR);
+    float inner = 1.0 - smoothstep(0.15, 0.8, d), outer = smoothstep(0.35, 1.15, d);
+    lin *= exp2(uFlash * (0.55 * inner - 0.75 * outer));
+    lin = lin / (1.0 + max(lin - 0.7, 0.0) * 0.9);   // nén vùng sáng mềm – áo trắng không cháy
+  }
   vec3 wb = vec3(1.0 + 0.10 * uTemp, 1.0, 1.0 - 0.10 * uTemp);
   lin *= wb / luma(wb);
   c = oetf(lin);
@@ -184,7 +191,7 @@ void main() {
   outColor = vec4(c, 1.0);
 }`;
 
-export const DEFAULT_ADJUST = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, temperature: 0, clarity: 0, sun: 0, sharpen: 0 };
+export const DEFAULT_ADJUST = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, temperature: 0, clarity: 0, sun: 0, flash: 0, sharpen: 0 };
 
 export class Renderer {
   constructor(canvas, { displayP3 = false, preserve = false } = {}) {
@@ -198,7 +205,7 @@ export class Renderer {
     }
     this.maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     this.p1 = this.#program(FRAG1, ['uImage', 'uLut', 'uLutSize', 'uIntensity', 'uHasLut', 'uSrcSRGB', 'uOrigin', 'uSize', 'uOriSize', 'uTheta', 'uK', 'uFlip', 'uBg',
-      'uExposure', 'uContrast', 'uHighlights', 'uShadows', 'uSaturation', 'uTemp', 'uSplit',
+      'uExposure', 'uContrast', 'uHighlights', 'uShadows', 'uSaturation', 'uTemp', 'uSplit', 'uFlash', 'uFlashC', 'uFlashR',
       'uFocusMode', 'uFocusC', 'uFocusR', 'uFocusF', 'uDepth', 'uFocusDepth', 'uDepthRange']);
     this.pb = this.#program(FRAGB, ['uSrc', 'uTexel', 'uRadius', 'uBoost']);
     this.depthTex = null;
@@ -326,7 +333,7 @@ export class Renderer {
   /**
    * focus (phông): { mode: 'off'|'radial'|'band'|'depth', cx, cy (hệ F), r, feather (hệ F), amount 0..100, depth 0..1, range }
    */
-  render({ lutId = null, intensity = 1, adjust = DEFAULT_ADJUST, view, outSRGB, bg = [0, 0, 0], split = -1, focus = null }) {
+  render({ lutId = null, intensity = 1, adjust = DEFAULT_ADJUST, view, outSRGB, bg = [0, 0, 0], split = -1, focus = null, flashArea = null }) {
     const gl = this.gl;
     if (!this.imageTex || !view) return;
     const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
@@ -359,6 +366,9 @@ export class Renderer {
     gl.uniform1f(u.uSaturation, adjust.saturation / 100);
     gl.uniform1f(u.uTemp, adjust.temperature / 100);
     gl.uniform1f(u.uSplit, split);
+    gl.uniform1f(u.uFlash, (adjust.flash || 0) / 100);
+    const fc = flashArea || { cx: 0, cy: 0, w: view.size[0], h: view.size[1] };
+    gl.uniform2f(u.uFlashC, fc.cx, fc.cy); gl.uniform2f(u.uFlashR, fc.w / 2, fc.h / 2);
     const fm = { off: 0, radial: 1, band: 2, depth: 3 }[focus?.mode || 'off'] ?? 0;
     const useDepth = fm === 3 && this.depthTex;
     const on = (fm === 1 || fm === 2 || useDepth) && focus.amount > 0;

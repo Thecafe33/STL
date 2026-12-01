@@ -19,6 +19,7 @@ const ADJUST = [
   { id: 'temperature', label: 'Nhiệt độ', min: -100, max: 100 },
   { id: 'clarity', label: 'Độ trong', min: -100, max: 100 },
   { id: 'sun', label: 'Nắng', min: -100, max: 100 },
+  { id: 'flash', label: 'Flash', min: -100, max: 100 },
   { id: 'sharpen', label: 'Làm nét', min: 0, max: 100 },
 ];
 
@@ -390,7 +391,7 @@ function draw() {
       lutId: on ? state.lookId : null, intensity: on ? state.intensity[state.lookId] / 100 : 0,
       adjust: orig ? DEFAULT_ADJUST : (state.split >= 0 ? effectiveAdjust() : effectiveAdjust(on ? state.lookId : null)), view: currentView(), bg: bgColor(),
       split: state.split >= 0 && state.tab !== 'tab-crop' && !orig ? state.split : -1,
-      focus: orig || state.tab === 'tab-crop' ? null : focusParams(),
+      focus: orig || state.tab === 'tab-crop' ? null : focusParams(), flashArea: flashArea(),
     });
   });
 }
@@ -444,7 +445,7 @@ async function save() {
     const r = new Renderer(off, { preserve: true });
     if (state.lookId) r.addLut(state.lookId, await lutData(state.looks.find((l) => l.id === state.lookId)), LUT_N);
     r.setImage(state.full, state.srcSRGB);
-    r.render({ lutId: state.lookId, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(), view: v, outSRGB: false, focus: focusParams() });
+    r.render({ lutId: state.lookId, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(), view: v, outSRGB: false, focus: focusParams(), flashArea: flashArea() });
     const blob = await off.convertToBlob({ type: 'image/jpeg', quality: JPEG_QUALITY });
     const bytes = injectIcc(await blob.arrayBuffer(), p3Icc); // giá trị là P3 -> gắn hồ sơ Display P3
     r.gl.getExtension('WEBGL_lose_context')?.loseContext();
@@ -549,6 +550,13 @@ function initGestures() {
   }, { passive: false });
   v.addEventListener('contextmenu', (e) => e.preventDefault());
   $('#btn-zoom').addEventListener('click', () => { resetZoom(); draw(); });
+}
+
+// Flash chiếu vào giữa khung cắt (hoặc chỗ nét đã chọn ở tab Phông)
+function flashArea() {
+  const c = state.geo.crop; if (!c) return null;
+  const b = state.bokeh, useFocus = b && b.mode !== 'off' && (b.cx || b.cy);
+  return { cx: useFocus ? b.cx : c.cx, cy: useFocus ? b.cy : c.cy, w: c.w, h: c.h };
 }
 
 // ---------- phông (xoá phông) ----------
