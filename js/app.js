@@ -8,6 +8,7 @@ import * as Depth from './ai/depth.js';
 import { lightMap } from './ai/light.js';
 import { dotText } from './ui/dots.js';
 import * as Video from './video.js';
+import { encodeSharp } from './export-image.js';
 
 /** Thông số xuất ảnh. Mạng xã hội: sRGB (nền tảng hay bỏ hồ sơ màu P3 -> màu nhạt), kích thước đúng chuẩn để nền tảng ít nén lại. */
 const IMAGE_PRESETS = [
@@ -967,7 +968,10 @@ async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
   try {
     const v = currentView('export');
     const { w, h } = imageOutSize(p), social = p.id !== 'goc';
-    const off = new OffscreenCanvas(w, h);
+    // render ở độ phân giải gốc của vùng cắt (tối đa 3× kích thước xuất), rồi mới thu nhỏ đúng px bằng bộ lọc sắc nét
+    const k = Math.max(1, Math.min(v.size[0] / w, 3, view.maxTex / Math.max(w, h)));
+    const rw = Math.round(w * k), rh = Math.round(h * k);
+    const off = new OffscreenCanvas(rw, rh);
     const r = new Renderer(off, { preserve: true });
     if (state.lookId) r.addLut(state.lookId, await lutData(state.looks.find((l) => l.id === state.lookId)), LUT_N);
     const lr = state.lookId ? lookRender() : { lutId: null, region: null };
@@ -981,11 +985,18 @@ async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
       if (state.ai.light) r.setLight(state.ai.light.data, state.ai.light.w, state.ai.light.h);
     }
     // thu nhỏ nhiều (ảnh 50MP -> 2048px): dùng mipmap để không bị răng cưa
-    r.setImage(state.full, state.srcSRGB, { mipmap: Math.max(v.size[0] / w, v.size[1] / h) > 1.4 });
+    r.setImage(state.full, state.srcSRGB, { mipmap: Math.max(v.size[0] / rw, v.size[1] / rh) > 1.4 });
     r.render({ lutId: lr.lutId, region: lr.region, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(), view: v, outSRGB: social, focus: focusParams(), flashArea: flashArea(), skin: skinParams() });
-    const blob = await off.convertToBlob({ type: 'image/jpeg', quality: social ? 0.92 : JPEG_QUALITY });
+    $('#busy-text').textContent = (idx ? `Ảnh ${idx}/${batch.items.length}: ` : '') + 'đang thu nhỏ & nén nét…';
+    let jpg;
+    try { jpg = await encodeSharp(off, w, h, { quality: social ? 92 : 95 }); }
+    catch (e) {   // dự phòng: bộ nén của trình duyệt
+      console.warn('Bộ nén nét lỗi, dùng bộ nén thường:', e);
+      const c2 = new OffscreenCanvas(w, h); c2.getContext('2d').drawImage(off, 0, 0, w, h);
+      jpg = await (await c2.convertToBlob({ type: 'image/jpeg', quality: social ? 0.92 : JPEG_QUALITY })).arrayBuffer();
+    }
     // gốc: giá trị P3 -> gắn hồ sơ Display P3 · mạng xã hội: sRGB, không cần hồ sơ
-    const bytes = social ? await blob.arrayBuffer() : injectIcc(await blob.arrayBuffer(), p3Icc);
+    const bytes = social ? jpg : injectIcc(jpg, p3Icc);
     r.gl.getExtension('WEBGL_lose_context')?.loseContext();
     const name = fileName(state.lookId).replace(/\.jpg$/, (PRESET_TAG[p.id] ? `_${PRESET_TAG[p.id]}` : '') + (idx ? `_${idx}` : '') + '.jpg');
     download(new Blob([bytes], { type: 'image/jpeg' }), name);

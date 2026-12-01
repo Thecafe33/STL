@@ -45,3 +45,8 @@ Web app (PWA) chỉnh màu ảnh **chạy offline hoàn toàn** trên Android, t
 - **Chung**: bộ màu, cường độ, Chỉnh, Tông da áp cho tất cả ảnh (khung cắt, chỗ nét là của từng ảnh).
   Bật Chung = chép chỉnh sửa của ảnh đang chọn cho mọi ảnh. **Riêng**: chỉ chỉnh ảnh đang chọn.
 - Mỗi ảnh có hoàn tác riêng. Bấm Lưu → lưu cả lượt với cùng kiểu xuất (tên file có `_1`…`_5`).
+
+## Xuất ảnh nét (js/export-image.js)
+Render ở độ phân giải gốc của vùng cắt (tối đa 3× kích thước xuất) → thu nhỏ đúng px bằng **pica** (MIT) với bộ lọc
+**Magic Kernel Sharp 2013** + làm nét nhẹ sau thu nhỏ → nén **MozJPEG** (@jsquash/jpeg, Apache-2.0) màu **4:4:4**
+(không ghép màu 2×2 – viền đỏ, chữ không nhoè), progressive, tối ưu trellis. Lỗi thì tự dùng bộ nén của trình duyệt.
