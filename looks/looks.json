@@ -50,6 +50,13 @@
    "ghi_chu": "Xuân trong trẻo: lá xanh non ngả vàng chanh, sáng thoáng, tường trắng sạch, vùng tối giữ sâu. Hợp: công viên, cây xanh, nhà trắng, nắng nhẹ."
   },
   {
+   "id": "GPX",
+   "ten": "GPX",
+   "file": "GPX.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Film phố Nhật: đỏ thành cam san hô rực, trắng xám ngả xanh lạnh, tường kem, bóng tối sâu trong. Hợp: xe cổ, phố cũ, kiến trúc, đồ vật màu đỏ cam."
+  },
+  {
    "id": "X1",
    "ten": "X1",
    "file": "X1.png",

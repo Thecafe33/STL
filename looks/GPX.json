@@ -1,0 +1,24 @@
+{
+ "id": "GPX",
+ "before": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/gpx/before.png",
+ "after": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/gpx/after.png",
+ "panels": [
+  [
+   0,
+   0,
+   1216,
+   611
+  ]
+ ],
+ "mask": [],
+ "samples": 400000,
+ "normalize": false,
+ "max_r": 9,
+ "lam_smooth": 1.5,
+ "lam_prior": 0.05,
+ "robust_drop": 0.15,
+ "tone_match": 0.85,
+ "outdir": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/gpx/out",
+ "ghi_chu": "Học từ 1 cặp ảnh cùng cảnh (BEFORE/AFTER, căn khớp bằng tương quan pha – After lệch 187px). Ảnh cặp KHÔNG lưu trong repo.",
+ "buoc_sau": "Dùng bản thô (sai lệch 6,2/255 với AFTER); bản làm mềm lệch 8,5–13/255 nên không dùng."
+}
