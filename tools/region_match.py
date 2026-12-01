@@ -80,7 +80,7 @@ def stats(lab, g, E):
     return out
 
 
-def pool(items, max_side, per_img):
+def pool(items, max_side, per_img, absolute=False):
     """Gộp điểm ảnh của nhiều ảnh; mỗi ảnh góp số điểm như nhau (ảnh nhiều tường không lấn át)."""
     rng = np.random.default_rng(3)
     P, LAB, G, E = [], [], [], []
@@ -90,14 +90,14 @@ def pool(items, max_side, per_img):
         g = classify(lab, m)
         idx = rng.choice(lab.shape[0] * lab.shape[1], min(per_img, lab.shape[0] * lab.shape[1]), replace=False)
         P.append(p3.reshape(-1, 3)[idx]); LAB.append(lab.reshape(-1, 3)[idx]); G.append(g.reshape(-1)[idx])
-        E.append(np.full(len(idx), max(np.quantile(lab[..., 0], 0.97), 0.3)))   # điểm trắng của ảnh
+        E.append(np.full(len(idx), 1.0 if absolute else max(np.quantile(lab[..., 0], 0.97), 0.3)))   # điểm trắng của ảnh (tuyệt đối: 1)
     return np.concatenate(P), np.concatenate(LAB), np.concatenate(G), np.concatenate(E)
 
 
 def wrap(d): return (d + 180) % 360 - 180
 
 
-def targets(lab, g, E, src, ref, strength, Et=None):
+def targets(lab, g, E, src, ref, strength, Et=None, strength_L=None):
     if Et is None: Et = E
     """Đích OKLab cho từng điểm ảnh Poco: khớp phân bố trong cùng nhóm."""
     out = lab.copy()
@@ -118,7 +118,8 @@ def targets(lab, g, E, src, ref, strength, Et=None):
         xs = np.maximum.accumulate(xs + np.arange(len(xs)) * 1e-6); ys = np.maximum.accumulate(ys)
         e, et = E[sel], Et[sel]   # điểm trắng trước / sau bộ màu: giữ đúng tỉ lệ "so với điểm trắng" của ảnh mẫu
         Ln = pchip(xs, ys, np.clip(x[:, 0] / e, 0, 1.12)) * et
-        L = x[:, 0] + t * (Ln - x[:, 0])
+        tL = (strength_L or {}).get(name, t)   # độ mạnh riêng cho độ sáng (vd. áo trắng: sửa ám màu đủ, sáng chỉ một phần)
+        L = x[:, 0] + tL * (Ln - x[:, 0])
         a, b = x[:, 1], x[:, 2]
         if name in NEUTRAL:   # trung tính: chỉ dịch ám màu (giữ độ đậm vốn rất thấp)
             a = a + t * (r['a'] - s['a']); b = b + t * (r['b'] - s['b'])
@@ -133,9 +134,9 @@ def targets(lab, g, E, src, ref, strength, Et=None):
 
 def build(cfg, bump=None):
     ms = cfg.get('max_side', 700)
-    _, rlab, rg, rE = pool(cfg['refs'], ms, cfg.get('per_img', 60000))
-    cfg['_ref_p97'] = float(np.mean(np.unique(rE)))
-    src_p3, slab, sg, sE = pool(cfg['poco'], ms, cfg.get('per_img', 60000) // 2)
+    _, rlab, rg, rE = pool(cfg['refs'], ms, cfg.get('per_img', 60000), cfg.get('tuyet_doi', False))
+    cfg['_ref_p97'] = float(np.mean([np.quantile(load_lab(it[0], it[1], ms, it[2] if len(it) > 2 else None)[1][..., 0], 0.97) for it in cfg['refs']]))
+    src_p3, slab, sg, sE = pool(cfg['poco'], ms, cfg.get('per_img', 60000) // 2, cfg.get('tuyet_doi', False))
     ref, src = stats(rlab, rg, rE), stats(slab, sg, sE)
     ref_true = {k: (dict(v) if isinstance(v, dict) else v) for k, v in ref.items()}
     for name, d in (bump or {}).items():   # bù phần LUT mượt chưa với tới (vòng lặp tinh chỉnh)
@@ -152,7 +153,7 @@ def build(cfg, bump=None):
         k = float(np.mean(np.unique(rE)) / np.mean(np.unique(sE)))
         sEt = sEt * (1 + dt * (k - 1))
         print(f'điểm trắng: mẫu {np.mean(np.unique(rE)):.3f} / Poco {np.mean(np.unique(sE)):.3f} -> nhân {1 + dt * (k - 1):.3f}')
-    tgt = targets(slab, sg, sE, src, ref, cfg.get('strength', {}), sEt)
+    tgt = targets(slab, sg, sE, src, ref, cfg.get('strength', {}), sEt, cfg.get('strength_sang'))
     if cfg.get('base_lut'):
         # Giữ "tính cách cảnh" của bộ màu đã duyệt (công thức), chỉ NEO da & áo trắng theo số đo đúng-vật-với-vật
         from soften_lut import read_strip
@@ -177,7 +178,7 @@ def build(cfg, bump=None):
         t = np.clip((L - k) / (1 - k), 0, 1)
         Ln = np.where(L > k, k + (1 - k) * (t + (top - 1) / (1 - k) * t * t), L)   # độ dốc 1 tại k (không gãy)
         r = np.where(L > 1e-4, Ln / np.maximum(L, 1e-4), 1)
-        lab[:, 0] = Ln; lab[:, 1:] *= np.clip(r, 0.8, 1)[:, None]
+        lab[:, 0] = Ln; lab[:, 1:] *= np.clip(r, cfg.get('nen_sang_mau', 0.8), 1)[:, None]   # giữ độ đậm (da) khi nén sáng
         lut = oetf(to_gamut(lab)).reshape(lut.shape)
     return lut, ref_true, src
 
@@ -185,7 +186,7 @@ def build(cfg, bump=None):
 def check(lut, cfg, ref, want_dev=False):
     """Áp LUT lên ảnh Poco, đo lại theo nhóm (nhóm xếp theo ảnh GỐC), so với ảnh mẫu."""
     ms = cfg.get('max_side', 700)
-    src_p3, slab, sg, sE = pool(cfg['poco'], ms, 40000)
+    src_p3, slab, sg, sE = pool(cfg['poco'], ms, 40000, cfg.get('tuyet_doi', False))
     out = lin_to_oklab(eotf(apply_lut(src_p3, lut)), M_P3)
     # điểm trắng sau bộ màu của từng ảnh: xấp xỉ bằng điểm trắng gốc đổi qua LUT
     eo = lin_to_oklab(eotf(apply_lut(oetf(oklab_to_lin(np.stack([sE, 0 * sE, 0 * sE], -1), M_P3)), lut)), M_P3)[:, 0]
@@ -249,7 +250,7 @@ def check_only(path, lut_png):
     """Chỉ kiểm tra một LUT có sẵn (vd. bộ màu cũ) theo nhóm, không nướng lại."""
     from soften_lut import read_strip
     cfg = json.load(open(path))
-    _, rlab, rg, rE = pool(cfg['refs'], cfg.get('max_side', 700), cfg.get('per_img', 60000))
+    _, rlab, rg, rE = pool(cfg['refs'], cfg.get('max_side', 700), cfg.get('per_img', 60000), cfg.get('tuyet_doi', False))
     rows, bad = check(read_strip(lut_png), cfg, stats(rlab, rg, rE))
     print(f"=== kiểm tra {os.path.basename(lut_png)} ===")
     for r in rows: print(r)

@@ -127,6 +127,13 @@
    "ghi_chu": "Phố cổ trời âm: cảnh lì, cây lá & xanh dương nhạt màu, đen sâu; da sáng mịn kiểu sứ, áo trắng ngả kem, nâu da bò giữ ấm. Hợp: phố kiến trúc, outfit nâu/jean, trời âm."
   },
   {
+   "id": "OTTD6",
+   "ten": "OTTD6",
+   "file": "OTTD6.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Phố chiều nắng muộn: sáng tối rõ, đen sâu, vùng sáng dịu không chói, trắng ngà kem, da ấm tự nhiên, cây lá xanh rêu trầm. Hợp: outfit đen trắng, phố gạch cũ, giờ vàng."
+  },
+  {
    "id": "Gx7",
    "ten": "Gx7",
    "file": "Gx7.png",
