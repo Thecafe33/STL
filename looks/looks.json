@@ -36,6 +36,13 @@
    "ghi_chu": "Film nắng biển: nước xanh biển trong, cây xanh tươi ngả vàng, vùng sáng bừng có quầng, ấm nhẹ. Hợp: biển, du lịch, nắng gắt, ngược sáng."
   },
   {
+   "id": "S5",
+   "ten": "S5",
+   "file": "S5.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Nắng chiều trong trẻo: trời xanh lam sạch, vàng cam ấm rực, đen sâu, tương phản rõ; da sáng ấm, áo trắng vẫn trắng. Hợp: biển, đi dạo chiều, trời xanh mây trắng."
+  },
+  {
    "id": "X1",
    "ten": "X1",
    "file": "X1.png",
