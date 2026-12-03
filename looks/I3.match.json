@@ -189,5 +189,5 @@
   "xam": 1.0
  },
  "weight": {},
- "ghi_chu": "Ảnh mẫu: 2 ảnh công viên mùa thu (cắt bỏ watermark) ở thư mục tạm – không đưa vào repo. Mẫu không có người -> giảm ép da (0.3)."
+ "ghi_chu": "Ảnh mẫu: 2 ảnh công viên mùa thu (cắt bỏ watermark) ở thư mục tạm – không đưa vào repo. Mẫu không có người -> giảm ép da (0.3). Bản 2: sau khi học, chạy tools/dreamy_lut.py (nâng tối kiểu phim, tương phản mềm, lá/nắng ngả vàng ấm và sáng nhẹ, trời bớt gắt) để có chất thơ như mẫu."
 }
