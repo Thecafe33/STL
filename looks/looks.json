@@ -176,6 +176,13 @@
    "ghi_chu": "Nắng đồng quê dịu: tông kem ấm, xám ngả be, bóng nâu ấm, màu hơi trầm, vàng chanh mềm. Hợp: picnic, đồ ăn, ảnh đời thường, sân vườn, nội thất mộc."
   },
   {
+   "id": "J4",
+   "ten": "J4",
+   "file": "J4.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Nắng chiều phim: trời trắng hồng, nắng vàng cam ấm, bóng nâng sáng, đỏ gạch và vàng bật lên, ảnh thoáng. Hợp: phố chiều, nắng xiên, ngõ nhỏ, ảnh đời thường."
+  },
+  {
    "id": "OTTD1",
    "ten": "OTTD1",
    "file": "OTTD1.png",
