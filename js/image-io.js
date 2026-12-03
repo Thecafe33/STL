@@ -101,3 +101,39 @@ export function fileName(lookId) {
   const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
   return `STL_${stamp}${lookId ? '_' + lookId : ''}.jpg`;
 }
+
+/**
+ * Đọc hãng/đời máy từ EXIF (IFD0: Make 0x010F, Model 0x0110) trong phần đầu file JPEG.
+ * Không có EXIF (ảnh gửi qua mạng xã hội thường bị xoá) -> { make: '', model: '' }.
+ */
+export function readCamera(bytes) {
+  const out = { make: '', model: '' };
+  try {
+    if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return out;
+    let p = 2;
+    while (p + 4 < bytes.length && bytes[p] === 0xff) {
+      const m = bytes[p + 1], len = (bytes[p + 2] << 8) | bytes[p + 3];
+      if (m === 0xe1 && bytes[p + 4] === 0x45 && bytes[p + 5] === 0x78 && bytes[p + 6] === 0x69 && bytes[p + 7] === 0x66) {
+        const t = p + 10, le = bytes[t] === 0x49;
+        const u16 = (o) => le ? bytes[t + o] | (bytes[t + o + 1] << 8) : (bytes[t + o] << 8) | bytes[t + o + 1];
+        const u32 = (o) => le ? (u16(o) | (u16(o + 2) << 16)) >>> 0 : ((u16(o) << 16) | u16(o + 2)) >>> 0;
+        const ifd = u32(4), n = u16(ifd);
+        for (let i = 0; i < n; i++) {
+          const e = ifd + 2 + i * 12, tag = u16(e), cnt = u32(e + 4);
+          if (tag !== 0x010f && tag !== 0x0110) continue;
+          const off = cnt <= 4 ? e + 8 : u32(e + 8);
+          const s = new TextDecoder('latin1').decode(bytes.subarray(t + off, t + off + cnt)).replace(/\0.*$/s, '').trim();
+          if (tag === 0x010f) out.make = s; else out.model = s;
+        }
+        return out;
+      }
+      if (m === 0xda) break;
+      p += 2 + len;
+    }
+  } catch { /* EXIF hỏng: bỏ qua */ }
+  return out;
+}
+/** Ảnh/video từ máy DJI (Osmo Pocket…): theo EXIF, hoặc tên file gốc "DJI_…" khi EXIF bị xoá. */
+export function isPocket(cam, name = '') {
+  return /DJI/i.test(cam?.make || '') || /pocket/i.test(cam?.model || '') || /^DJI_/i.test(name);
+}

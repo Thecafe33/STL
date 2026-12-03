@@ -8,21 +8,24 @@
    "ten": "S1",
    "file": "S1.png",
    "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Cuộn phim nắng vàng: tương phản mạnh, vùng sáng kem ấm, bóng xanh rêu, nước teal. Hợp: đi chơi ngoài trời, nắng, đồ ăn."
+   "ghi_chu": "Cuộn phim nắng vàng: tương phản mạnh, vùng sáng kem ấm, bóng xanh rêu, nước teal. Hợp: đi chơi ngoài trời, nắng, đồ ăn.",
+   "nhom": "S"
   },
   {
    "id": "S2",
    "ten": "S2",
    "file": "S2.png",
    "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Tông xanh dương lạnh: trời và nước ngả cyan teal đậm, đỏ cam trầm, tương phản cứng. Hợp: biển, sông hồ, trời xanh."
+   "ghi_chu": "Tông xanh dương lạnh: trời và nước ngả cyan teal đậm, đỏ cam trầm, tương phản cứng. Hợp: biển, sông hồ, trời xanh.",
+   "nhom": "S"
   },
   {
    "id": "S3",
    "ten": "S3",
    "file": "S3.png",
    "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Màu trầm mềm cho người: màu đều, da tự nhiên, tone lì nhẹ, ấm be. Hợp: chân dung, quán cà phê, trong nhà."
+   "ghi_chu": "Màu trầm mềm cho người: màu đều, da tự nhiên, tone lì nhẹ, ấm be. Hợp: chân dung, quán cà phê, trong nhà.",
+   "nhom": "S"
   },
   {
    "id": "S4",
@@ -33,77 +36,224 @@
     "clarity": 10,
     "sharpen": 15
    },
-   "ghi_chu": "Film nắng biển: nước xanh biển trong, cây xanh tươi ngả vàng, vùng sáng bừng có quầng, ấm nhẹ. Hợp: biển, du lịch, nắng gắt, ngược sáng."
+   "ghi_chu": "Film nắng biển: nước xanh biển trong, cây xanh tươi ngả vàng, vùng sáng bừng có quầng, ấm nhẹ. Hợp: biển, du lịch, nắng gắt, ngược sáng.",
+   "nhom": "S"
   },
   {
    "id": "S5",
    "ten": "S5",
    "file": "S5.png",
    "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Nắng chiều trong trẻo: trời xanh lam sạch, vàng cam ấm rực, đen sâu, tương phản rõ; da sáng ấm, áo trắng vẫn trắng. Hợp: biển, đi dạo chiều, trời xanh mây trắng."
+   "ghi_chu": "Nắng chiều trong trẻo: trời xanh lam sạch, vàng cam ấm rực, đen sâu, tương phản rõ; da sáng ấm, áo trắng vẫn trắng. Hợp: biển, đi dạo chiều, trời xanh mây trắng.",
+   "nhom": "S"
   },
   {
    "id": "S6",
    "ten": "S6",
    "file": "S6.png",
    "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Nắng Nhật trong veo: sáng ấm kem, da hồng trong sáng, gạch/nước xanh ngọc, vàng bơ mềm, bóng tối nhẹ. Hợp: chân dung ngoài nắng, váy vàng/kem, phố, công viên."
+   "ghi_chu": "Nắng Nhật trong veo: sáng ấm kem, da hồng trong sáng, gạch/nước xanh ngọc, vàng bơ mềm, bóng tối nhẹ. Hợp: chân dung ngoài nắng, váy vàng/kem, phố, công viên.",
+   "nhom": "S"
   },
   {
    "id": "S7",
    "ten": "S7",
    "file": "S7.png",
    "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Nắng hè film: trắng ngả kem ấm, trời xanh ngọc, lá xanh vàng có chiều sâu, tương phản rõ, bóng tối sâu. Hợp: phố, nhà cũ, cây xanh, nắng gắt."
+   "ghi_chu": "Nắng hè film: trắng ngả kem ấm, trời xanh ngọc, lá xanh vàng có chiều sâu, tương phản rõ, bóng tối sâu. Hợp: phố, nhà cũ, cây xanh, nắng gắt.",
+   "nhom": "S"
   },
   {
    "id": "S8",
    "ten": "S8",
    "file": "S8.png",
    "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Biển chiều trong: nước xanh ngọc, trời sáng mờ sương, cỏ xanh vàng, ảnh thoáng sáng mà vẫn giữ khối. Hợp: biển, đồi, trời rộng, du lịch."
+   "ghi_chu": "Biển chiều trong: nước xanh ngọc, trời sáng mờ sương, cỏ xanh vàng, ảnh thoáng sáng mà vẫn giữ khối. Hợp: biển, đồi, trời rộng, du lịch.",
+   "nhom": "S"
   },
   {
    "id": "P4-1",
    "ten": "P4-1",
    "file": "P4-1.png",
    "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Nắng hè rực trong: xanh lá & lúa tươi đậm, nước xanh ngọc, đỏ cà chua & vàng hoa rực, trời xanh mây trắng, tương phản mạnh. Hợp: du lịch, đồng quê, biển, hoa."
+   "ghi_chu": "Nắng hè rực trong: xanh lá & lúa tươi đậm, nước xanh ngọc, đỏ cà chua & vàng hoa rực, trời xanh mây trắng, tương phản mạnh. Hợp: du lịch, đồng quê, biển, hoa.",
+   "nhom": "P4"
   },
   {
    "id": "P4-2",
    "ten": "P4-2",
    "file": "P4-2.png",
    "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Ấm điện ảnh cho Pocket: tông ấm trầm, xanh lá dịu, sáng nén mềm không chói, tối sâu. Hợp: trong nhà, đồ ăn, phố, nắng chiều."
+   "ghi_chu": "Ấm điện ảnh cho Pocket: tông ấm trầm, xanh lá dịu, sáng nén mềm không chói, tối sâu. Hợp: trong nhà, đồ ăn, phố, nắng chiều.",
+   "nhom": "P4"
   },
   {
    "id": "P4-3",
    "ten": "P4-3",
    "file": "P4-3.png",
    "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Xanh trong cho Pocket: trắng sạch hơi lạnh, trời và nước xanh trong, tương phản rõ. Hợp: biển, cảng, du lịch, phong cảnh ngày nắng."
+   "ghi_chu": "Xanh trong cho Pocket: trắng sạch hơi lạnh, trời và nước xanh trong, tương phản rõ. Hợp: biển, cảng, du lịch, phong cảnh ngày nắng.",
+   "nhom": "P4"
+  },
+  {
+   "id": "I1",
+   "ten": "I1",
+   "file": "I1.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Trắng ngả kem ấm, màu đậm vẫn rực và trong, xanh lá tươi, da tự nhiên. Hợp: trong nhà, chân dung, góc sách, quán cà phê.",
+   "nhom": "I"
+  },
+  {
+   "id": "I2",
+   "ten": "I2",
+   "file": "I2.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Nắng biển trong trẻo: trời và nước xanh đậm sạch, cát và trắng kem nhẹ, cây lá xanh trầm, tương phản rõ. Hợp: biển, du lịch nắng, phong cảnh ngoài trời.",
+   "nhom": "I"
+  },
+  {
+   "id": "I3",
+   "ten": "I3",
+   "file": "I3.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Nắng thu thơ mộng: lá vàng xanh ấm như phát sáng, tối nâng mềm kiểu phim, trời trong dịu. Hợp: công viên, cây lá, dạo phố ngày nắng.",
+   "nhom": "I"
+  },
+  {
+   "id": "I4",
+   "ten": "I4",
+   "file": "I4.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Nắng phố trưa trong trẻo: nâng sáng vùng giữa và bóng, trắng sạch hơi lạnh, màu tươi vừa phải, đen vẫn sâu. Hợp: đường phố, kiến trúc, ảnh đời thường ngày nắng.",
+   "nhom": "I"
+  },
+  {
+   "id": "J1",
+   "ten": "J1",
+   "file": "J1.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Đỏ rực, trắng xanh mát: màu đỏ/cam bật mạnh, trắng và kính ngả xanh lạnh, ảnh sáng và trong. Hợp: phố, đồ vật màu đỏ, biển hiệu, ngày nắng.",
+   "nhom": "J"
+  },
+  {
+   "id": "J2",
+   "ten": "J2",
+   "file": "J2.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Chiều nắng phố biển: trời lavender nhạt, ánh tím hồng nhẹ, biển xanh ngọc, đỏ chuyển cam ấm, bóng nâng mềm. Hợp: phố ven biển, du lịch, ảnh đời thường ngày nắng.",
+   "nhom": "J"
+  },
+  {
+   "id": "J3",
+   "ten": "J3",
+   "file": "J3.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Nắng đồng quê dịu: tông kem ấm, xám ngả be, bóng nâu ấm, màu hơi trầm, vàng chanh mềm. Hợp: picnic, đồ ăn, ảnh đời thường, sân vườn, nội thất mộc.",
+   "nhom": "J"
+  },
+  {
+   "id": "J4",
+   "ten": "J4",
+   "file": "J4.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Nắng chiều phim: trời trắng hồng, nắng vàng cam ấm, bóng nâng sáng, đỏ gạch và vàng bật lên, ảnh thoáng. Hợp: phố chiều, nắng xiên, ngõ nhỏ, ảnh đời thường.",
+   "nhom": "J"
+  },
+  {
+   "id": "OTTD1",
+   "ten": "OTTD1",
+   "file": "OTTD1.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Tương phản rõ, sáng tối tách bạch, đen sâu: navy và jean trầm, da sẫm rám nắng, màu lì, trắng ngả kem nhẹ. Hợp: đường phố nắng, outfit, quán cà phê.",
+   "nhom": "OTTD"
+  },
+  {
+   "id": "OTTD_Matcha",
+   "ten": "Matcha",
+   "file": "OTTD_Matcha.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "OTTD Matcha: xanh lá đậm ngả lục, trắng/kem ngà ấm, nâu gỗ trầm ngả cam, da nhạt màu tự nhiên, vùng sáng dịu. Hợp: quán cà phê, đồ uống, outfit tông kem.",
+   "nhom": "OTTD"
+  },
+  {
+   "id": "OTTD2",
+   "ten": "OTTD2",
+   "file": "OTTD2.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Trầm tối moody: cảnh sáng thấp, trắng nén, màu rất lì, xanh lá trầm ngả lạnh; da vẫn sáng và hồng hào. Hợp: chiều tối, trời âm u, đồ đen, cây lá.",
+   "nhom": "OTTD"
+  },
+  {
+   "id": "OTTD3",
+   "ten": "OTTD3",
+   "file": "OTTD3.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Nắng gắt trong trẻo: tương phản mạnh, đen sâu, xám/trắng ngả ấm nhẹ, màu lì, xanh dương thành pastel sáng, da sáng ấm nắng. Hợp: quán cà phê, outfit sơ mi, phố nắng.",
+   "nhom": "OTTD"
+  },
+  {
+   "id": "OTTD4",
+   "ten": "OTTD4",
+   "file": "OTTD4.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Xám bê tông trời âm: cảnh lì gần đơn sắc, bóng tối ấm nâu nhẹ, đen sâu; áo trắng vẫn trắng sáng, da giữ sắc hồng tự nhiên. Hợp: phố xám, kiến trúc bê tông, outfit trắng đen, jean wash.",
+   "nhom": "OTTD"
+  },
+  {
+   "id": "OTTD5",
+   "ten": "OTTD5",
+   "file": "OTTD5.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Phố cổ trời âm: cảnh lì, cây lá & xanh dương nhạt màu, đen sâu; da sáng mịn kiểu sứ, áo trắng ngả kem, nâu da bò giữ ấm. Hợp: phố kiến trúc, outfit nâu/jean, trời âm.",
+   "nhom": "OTTD"
+  },
+  {
+   "id": "OTTD6",
+   "ten": "OTTD6",
+   "file": "OTTD6.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Phố chiều nắng muộn: sáng tối rõ, đen sâu, vùng sáng dịu không chói, trắng ngà kem, da ấm tự nhiên, cây lá xanh rêu trầm. Hợp: outfit đen trắng, phố gạch cũ, giờ vàng.",
+   "nhom": "OTTD"
+  },
+  {
+   "id": "OTTD_Black",
+   "ten": "Black",
+   "file": "OTTD_Black.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "OTTD Black: tương phản mạnh, đen sâu sạch, trắng trong không ám, màu lì gần đơn sắc, đỏ vẫn nổi; da sáng sạch. Hợp: outfit đen trắng, tường tối, bê tông, biển báo.",
+   "nhom": "OTTD"
+  },
+  {
+   "id": "OTTD7",
+   "ten": "OTTD7",
+   "file": "OTTD7.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Nắng thu: sáng tối rõ, bóng đổ sâu, trắng ngả kem ấm, nâu camel trầm, màu lì nhẹ, da tự nhiên. Hợp: outfit nâu/jean, cà phê, phố nắng gắt.",
+   "nhom": "OTTD"
   },
   {
    "id": "Nik1",
    "ten": "Nik1",
    "file": "Nik1.png",
    "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Xuân trong trẻo: lá xanh non ngả vàng chanh, sáng thoáng, tường trắng sạch, vùng tối giữ sâu. Hợp: công viên, cây xanh, nhà trắng, nắng nhẹ."
+   "ghi_chu": "Xuân trong trẻo: lá xanh non ngả vàng chanh, sáng thoáng, tường trắng sạch, vùng tối giữ sâu. Hợp: công viên, cây xanh, nhà trắng, nắng nhẹ.",
+   "nhom": "khac"
   },
   {
    "id": "GPX",
    "ten": "GPX",
    "file": "GPX.png",
    "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Film phố Nhật: đỏ thành cam san hô rực, trắng xám ngả xanh lạnh, tường kem, bóng tối sâu trong. Hợp: xe cổ, phố cũ, kiến trúc, đồ vật màu đỏ cam."
+   "ghi_chu": "Film phố Nhật: đỏ thành cam san hô rực, trắng xám ngả xanh lạnh, tường kem, bóng tối sâu trong. Hợp: xe cổ, phố cũ, kiến trúc, đồ vật màu đỏ cam.",
+   "nhom": "khac"
   },
   {
    "id": "X1",
    "ten": "X1",
    "file": "X1.png",
    "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Phong cảnh trong trẻo: trời xanh ngả cyan, cỏ cây xanh tươi ngả vàng nhẹ, mây trắng sạch, vùng tối sâu. Hợp: công viên, đồng cỏ, trời nắng."
+   "ghi_chu": "Phong cảnh trong trẻo: trời xanh ngả cyan, cỏ cây xanh tươi ngả vàng nhẹ, mây trắng sạch, vùng tối sâu. Hợp: công viên, đồng cỏ, trời nắng.",
+   "nhom": "khac"
   },
   {
    "id": "X2",
@@ -114,7 +264,8 @@
     "clarity": 20,
     "contrast": 10
    },
-   "ghi_chu": "Phong cảnh điện ảnh: trời xanh trầm, mây kem có khối, cỏ cây xanh sâu, gỗ và hoa ấm, độ trong cao. Hợp: đồng cỏ, hồ, mây trời, hoa."
+   "ghi_chu": "Phong cảnh điện ảnh: trời xanh trầm, mây kem có khối, cỏ cây xanh sâu, gỗ và hoa ấm, độ trong cao. Hợp: đồng cỏ, hồ, mây trời, hoa.",
+   "nhom": "khac"
   },
   {
    "id": "O1",
@@ -126,7 +277,8 @@
     "clarity": 10,
     "contrast": 10,
     "sharpen": 20
-   }
+   },
+   "nhom": "khac"
   },
   {
    "id": "O1.1",
@@ -138,126 +290,8 @@
     "clarity": 10,
     "contrast": 10,
     "sharpen": 20
-   }
-  },
-  {
-   "id": "I1",
-   "ten": "I1",
-   "file": "I1.png",
-   "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Trắng ngả kem ấm, màu đậm vẫn rực và trong, xanh lá tươi, da tự nhiên. Hợp: trong nhà, chân dung, góc sách, quán cà phê."
-  },
-  {
-   "id": "I2",
-   "ten": "I2",
-   "file": "I2.png",
-   "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Nắng biển trong trẻo: trời và nước xanh đậm sạch, cát và trắng kem nhẹ, cây lá xanh trầm, tương phản rõ. Hợp: biển, du lịch nắng, phong cảnh ngoài trời."
-  },
-  {
-   "id": "I3",
-   "ten": "I3",
-   "file": "I3.png",
-   "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Nắng thu thơ mộng: lá vàng xanh ấm như phát sáng, tối nâng mềm kiểu phim, trời trong dịu. Hợp: công viên, cây lá, dạo phố ngày nắng."
-  },
-  {
-   "id": "I4",
-   "ten": "I4",
-   "file": "I4.png",
-   "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Nắng phố trưa trong trẻo: nâng sáng vùng giữa và bóng, trắng sạch hơi lạnh, màu tươi vừa phải, đen vẫn sâu. Hợp: đường phố, kiến trúc, ảnh đời thường ngày nắng."
-  },
-  {
-   "id": "J1",
-   "ten": "J1",
-   "file": "J1.png",
-   "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Đỏ rực, trắng xanh mát: màu đỏ/cam bật mạnh, trắng và kính ngả xanh lạnh, ảnh sáng và trong. Hợp: phố, đồ vật màu đỏ, biển hiệu, ngày nắng."
-  },
-  {
-   "id": "J2",
-   "ten": "J2",
-   "file": "J2.png",
-   "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Chiều nắng phố biển: trời lavender nhạt, ánh tím hồng nhẹ, biển xanh ngọc, đỏ chuyển cam ấm, bóng nâng mềm. Hợp: phố ven biển, du lịch, ảnh đời thường ngày nắng."
-  },
-  {
-   "id": "J3",
-   "ten": "J3",
-   "file": "J3.png",
-   "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Nắng đồng quê dịu: tông kem ấm, xám ngả be, bóng nâu ấm, màu hơi trầm, vàng chanh mềm. Hợp: picnic, đồ ăn, ảnh đời thường, sân vườn, nội thất mộc."
-  },
-  {
-   "id": "J4",
-   "ten": "J4",
-   "file": "J4.png",
-   "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Nắng chiều phim: trời trắng hồng, nắng vàng cam ấm, bóng nâng sáng, đỏ gạch và vàng bật lên, ảnh thoáng. Hợp: phố chiều, nắng xiên, ngõ nhỏ, ảnh đời thường."
-  },
-  {
-   "id": "OTTD1",
-   "ten": "OTTD1",
-   "file": "OTTD1.png",
-   "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Tương phản rõ, sáng tối tách bạch, đen sâu: navy và jean trầm, da sẫm rám nắng, màu lì, trắng ngả kem nhẹ. Hợp: đường phố nắng, outfit, quán cà phê."
-  },
-  {
-   "id": "OTTD_Matcha",
-   "ten": "Matcha",
-   "file": "OTTD_Matcha.png",
-   "cuong_do_mac_dinh": 100,
-   "ghi_chu": "OTTD Matcha: xanh lá đậm ngả lục, trắng/kem ngà ấm, nâu gỗ trầm ngả cam, da nhạt màu tự nhiên, vùng sáng dịu. Hợp: quán cà phê, đồ uống, outfit tông kem."
-  },
-  {
-   "id": "OTTD2",
-   "ten": "OTTD2",
-   "file": "OTTD2.png",
-   "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Trầm tối moody: cảnh sáng thấp, trắng nén, màu rất lì, xanh lá trầm ngả lạnh; da vẫn sáng và hồng hào. Hợp: chiều tối, trời âm u, đồ đen, cây lá."
-  },
-  {
-   "id": "OTTD3",
-   "ten": "OTTD3",
-   "file": "OTTD3.png",
-   "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Nắng gắt trong trẻo: tương phản mạnh, đen sâu, xám/trắng ngả ấm nhẹ, màu lì, xanh dương thành pastel sáng, da sáng ấm nắng. Hợp: quán cà phê, outfit sơ mi, phố nắng."
-  },
-  {
-   "id": "OTTD4",
-   "ten": "OTTD4",
-   "file": "OTTD4.png",
-   "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Xám bê tông trời âm: cảnh lì gần đơn sắc, bóng tối ấm nâu nhẹ, đen sâu; áo trắng vẫn trắng sáng, da giữ sắc hồng tự nhiên. Hợp: phố xám, kiến trúc bê tông, outfit trắng đen, jean wash."
-  },
-  {
-   "id": "OTTD5",
-   "ten": "OTTD5",
-   "file": "OTTD5.png",
-   "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Phố cổ trời âm: cảnh lì, cây lá & xanh dương nhạt màu, đen sâu; da sáng mịn kiểu sứ, áo trắng ngả kem, nâu da bò giữ ấm. Hợp: phố kiến trúc, outfit nâu/jean, trời âm."
-  },
-  {
-   "id": "OTTD6",
-   "ten": "OTTD6",
-   "file": "OTTD6.png",
-   "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Phố chiều nắng muộn: sáng tối rõ, đen sâu, vùng sáng dịu không chói, trắng ngà kem, da ấm tự nhiên, cây lá xanh rêu trầm. Hợp: outfit đen trắng, phố gạch cũ, giờ vàng."
-  },
-  {
-   "id": "OTTD_Black",
-   "ten": "Black",
-   "file": "OTTD_Black.png",
-   "cuong_do_mac_dinh": 100,
-   "ghi_chu": "OTTD Black: tương phản mạnh, đen sâu sạch, trắng trong không ám, màu lì gần đơn sắc, đỏ vẫn nổi; da sáng sạch. Hợp: outfit đen trắng, tường tối, bê tông, biển báo."
-  },
-  {
-   "id": "OTTD7",
-   "ten": "OTTD7",
-   "file": "OTTD7.png",
-   "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Nắng thu: sáng tối rõ, bóng đổ sâu, trắng ngả kem ấm, nâu camel trầm, màu lì nhẹ, da tự nhiên. Hợp: outfit nâu/jean, cà phê, phố nắng gắt."
+   },
+   "nhom": "khac"
   },
   {
    "id": "Gx7",
@@ -287,7 +321,16 @@
      0
     ],
     "den_flash": true
-   }
+   },
+   "nhom": "khac"
   }
+ ],
+ "nhom_thu_tu": [
+  "S",
+  "P4",
+  "I",
+  "J",
+  "OTTD",
+  "khac"
  ]
 }

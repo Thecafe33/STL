@@ -1,6 +1,6 @@
 // STL – See The Light · điều khiển giao diện
 import { Renderer, DEFAULT_ADJUST } from './gl.js';
-import { decode, shrink, detectColorSpace, injectIcc, fileName } from './image-io.js';
+import { decode, shrink, detectColorSpace, injectIcc, fileName, readCamera, isPocket } from './image-io.js';
 import { RATIOS, oriSize, rotatedHalf, inside, fit, maxRect } from './geom.js';
 import { Dial } from './ui/dial.js';
 import * as AI from './ai/segment.js';
@@ -188,6 +188,22 @@ function buildCards() {
     wrap.appendChild(b);
   }
   wrap.addEventListener('scroll', tiltCards, { passive: true });
+}
+/**
+ * Thứ tự thẻ màu: Gốc, rồi theo looks.json (đã xếp theo nhóm). Ảnh/video từ Pocket -> nhóm P4 lên ngay sau Gốc,
+ * kèm nhãn "Pocket". Chỉ đổi chỗ thẻ (giữ ảnh thu nhỏ), không dựng lại.
+ */
+function orderCards(pocket) {
+  pocket = !!pocket;
+  const wrap = $('#looks');
+  if (wrap.dataset.pocket === String(pocket)) return;
+  wrap.dataset.pocket = String(pocket);
+  const cards = new Map([...wrap.children].map((c) => [c.dataset.id, c]));
+  const ids = state.looks.map((l) => l.id), p4 = ids.filter((id) => lookOf(id)?.nhom === 'P4');
+  const order = ['', ...(pocket ? [...p4, ...ids.filter((id) => !p4.includes(id))] : ids)];
+  for (const id of order) { const c = cards.get(id); if (c) { c.classList.toggle('pocket-first', pocket && p4.includes(id)); wrap.appendChild(c); } }
+  if (pocket) showHint('pocket', 'Ảnh từ Pocket – màu P4 được đưa lên đầu');
+  const act = wrap.querySelector('.look.active'); if (act) centerCard(act, false);
 }
 function centerCard(el, smooth) {
   const wrap = $('#looks');
@@ -645,6 +661,7 @@ async function openVideo(file) {
     await new Promise((res, rej) => { el.onloadeddata = res; el.onerror = () => rej(new Error('Không phát được video này')); });
     state.full?.close?.();
     const preview = await createImageBitmap(el);
+    orderCards(isPocket(readCamera(new Uint8Array(await file.slice(0, 65536).arrayBuffer())), file.name));
     Object.assign(state, { file, media: 'video', srcSRGB: true, preview, thumb: await shrink(preview, THUMB_MAX),
       full: { width: el.videoWidth, height: el.videoHeight }, video: { el, url, duration: el.duration } });
     document.body.classList.add('is-video', 'has-image');
@@ -712,7 +729,8 @@ async function decodeItem(file) {
   const { full, preview } = await decode(file, PREVIEW_MAX);
   if (Math.max(full.width, full.height) > view.maxTex) toast(`Ảnh rất lớn – sẽ xuất ở tối đa ${view.maxTex}px`);
   const viewSrc = Math.max(full.width, full.height) > view.maxTex ? await shrink(full, view.maxTex) : full;
-  return { file, full, preview, srcSRGB, viewSrc, thumb: await shrink(preview, THUMB_MAX), edit: null, pending: null,
+  const pocket = isPocket(readCamera(head), file.name);
+  return { file, full, preview, srcSRGB, viewSrc, pocket, thumb: await shrink(preview, THUMB_MAX), edit: null, pending: null,
     ai: { weights: null, light: null, done: false }, history: { list: [], i: -1 } };
 }
 /** Chuyển sang ảnh i: lưu trạng thái ảnh đang chọn, nạp ảnh i (ảnh, chỉnh sửa, mặt nạ AI, lịch sử). */
@@ -723,6 +741,7 @@ function activate(i, { silent = false } = {}) {
   batch.active = i;
   const it = batch.items[i];
   Object.assign(state, { file: it.file, full: it.full, preview: it.preview, srcSRGB: it.srcSRGB, thumb: it.thumb });
+  orderCards(it.pocket);
   view.setImage(it.viewSrc, it.srcSRGB, { mipmap: true }); thumbR.setImage(it.thumb, it.srcSRGB);
   if (it.edit) {
     Object.assign(state, clone(it.edit));

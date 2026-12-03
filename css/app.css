@@ -328,3 +328,9 @@ body:not(.has-image) #btn-split, .cropping #btn-split { display: none; }
 
 .export-up { font-size: 12px; font-weight: 600; color: var(--text); }
 #up-install[hidden] { display: none; }
+
+/* ảnh từ Pocket: nhóm P4 đứng đầu, gắn nhãn nhỏ */
+.look.pocket-first { position: relative; }
+.look.pocket-first::after { content: 'Pocket'; position: absolute; top: 4px; left: 50%; transform: translateX(-50%);
+  font-size: 9px; font-weight: 600; letter-spacing: .02em; padding: 1px 5px; border-radius: 6px;
+  background: rgba(0,0,0,.55); color: #fff; pointer-events: none; }
