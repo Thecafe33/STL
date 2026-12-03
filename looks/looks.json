@@ -71,6 +71,20 @@
    "ghi_chu": "Nắng hè rực trong: xanh lá & lúa tươi đậm, nước xanh ngọc, đỏ cà chua & vàng hoa rực, trời xanh mây trắng, tương phản mạnh. Hợp: du lịch, đồng quê, biển, hoa."
   },
   {
+   "id": "P4-2",
+   "ten": "P4-2",
+   "file": "P4-2.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Ấm điện ảnh cho Pocket: tông ấm trầm, xanh lá dịu, sáng nén mềm không chói, tối sâu. Hợp: trong nhà, đồ ăn, phố, nắng chiều."
+  },
+  {
+   "id": "P4-3",
+   "ten": "P4-3",
+   "file": "P4-3.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Xanh trong cho Pocket: trắng sạch hơi lạnh, trời và nước xanh trong, tương phản rõ. Hợp: biển, cảng, du lịch, phong cảnh ngày nắng."
+  },
+  {
    "id": "Nik1",
    "ten": "Nik1",
    "file": "Nik1.png",

@@ -1,0 +1,140 @@
+{
+ "id": "P4-2",
+ "refs": [
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/w1.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/masks/mask_w1.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/w2.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/masks/mask_w2.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/w3a.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/masks/mask_w3a.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/w3b.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/masks/mask_w3b.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/w4a.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/masks/mask_w4a.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/w4b.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/masks/mask_w4b.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/w5a.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/masks/mask_w5a.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/w5b.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/masks/mask_w5b.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/w6a.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/masks/mask_w6a.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/w6b.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/masks/mask_w6b.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/w7a.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/masks/mask_w7a.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/w7b.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/masks/mask_w7b.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/w8a.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/masks/mask_w8a.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/w8b.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/masks/mask_w8b.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/w9a.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/masks/mask_w9a.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/w9b.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/masks/mask_w9b.png"
+  ]
+ ],
+ "poco": [
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/k1.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/masks/mask_k1.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/k2.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/masks/mask_k2.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/k1.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/masks/mask_k1.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/k2.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/masks/mask_k2.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/k1.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/masks/mask_k1.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/k2.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/masks/mask_k2.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/k1.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/masks/mask_k1.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/k2.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/masks/mask_k2.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/gx7/a19.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/gx7/mask_a19.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/gx7/a20.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/gx7/mask_a20.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/gx7/a21.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/gx7/mask_a21.png"
+  ]
+ ],
+ "out_dir": "/home/user/STL/looks",
+ "strength": {
+  "xam": 0.9,
+  "toi": 0.9,
+  "la": 0.9,
+  "xanh": 0.9,
+  "am": 0.9,
+  "khac": 0.7,
+  "da": 0.5,
+  "trang": 0.9,
+  "ao_trang": 0.5
+ },
+ "weight": {
+  "da": 1.0,
+  "ao_trang": 1.0
+ },
+ "can_bang": 0.7,
+ "lam_smooth": 2.0,
+ "max_side": 1000,
+ "per_img": 150000,
+ "ghi_chu": "Ảnh mẫu: phần \"after\" của ảnh quảng cáo Pocket 3 (ấm điện ảnh: bếp, tàu điện, phố, đồ ăn, ngựa, taxi), cắt bỏ chữ/logo, ở thư mục tạm – không đưa vào repo. Nguồn học = ảnh Pocket của chủ dự án (×4) + 3 chân dung Poco, như P4-1. Nén vùng sáng (0.6→0.88) vì bản đầu bị chói; tăng làm mượt.",
+ "nen_sang": [
+  0.6,
+  0.88
+ ]
+}

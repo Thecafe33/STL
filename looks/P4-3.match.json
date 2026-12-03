@@ -1,0 +1,92 @@
+{
+ "id": "P4-3",
+ "refs": [
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/c1.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/masks/mask_c1.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/c2a.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/masks/mask_c2a.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/c2b.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/masks/mask_c2b.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/c3a.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/masks/mask_c3a.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/c3b.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/p4x/masks/mask_c3b.png"
+  ]
+ ],
+ "poco": [
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/k1.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/masks/mask_k1.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/k2.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/masks/mask_k2.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/k1.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/masks/mask_k1.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/k2.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/masks/mask_k2.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/k1.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/masks/mask_k1.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/k2.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/masks/mask_k2.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/k1.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/masks/mask_k1.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/k2.jpg",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/pocket/masks/mask_k2.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/gx7/a19.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/gx7/mask_a19.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/gx7/a20.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/gx7/mask_a20.png"
+  ],
+  [
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/gx7/a21.png",
+   "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/gx7/mask_a21.png"
+  ]
+ ],
+ "out_dir": "/home/user/STL/looks",
+ "strength": {
+  "xam": 0.9,
+  "toi": 0.9,
+  "la": 0.9,
+  "xanh": 0.9,
+  "am": 0.9,
+  "khac": 0.7,
+  "da": 0.5,
+  "trang": 0.9,
+  "ao_trang": 0.5
+ },
+ "weight": {
+  "da": 1.0,
+  "ao_trang": 1.0
+ },
+ "can_bang": 0.7,
+ "lam_smooth": 1.0,
+ "max_side": 1000,
+ "per_img": 150000,
+ "ghi_chu": "Ảnh mẫu: phần \"after\" của ảnh quảng cáo Pocket 3 (xanh trong: cảng biển, ngọn hải đăng, khách sạn biển), cắt bỏ chữ/logo, ở thư mục tạm – không đưa vào repo. Nguồn học = ảnh Pocket của chủ dự án (×4) + 3 chân dung Poco, như P4-1."
+}
