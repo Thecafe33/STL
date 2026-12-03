@@ -1,0 +1,36 @@
+{
+ "id": "J2",
+ "before": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/j2/b.png",
+ "after": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/j2/a.png",
+ "panels": [
+  [
+   0,
+   0,
+   1440,
+   960
+  ]
+ ],
+ "mask": [
+  [
+   1050,
+   830,
+   1440,
+   960
+  ]
+ ],
+ "samples": 400000,
+ "normalize": true,
+ "max_r": 9,
+ "lam_smooth": 3.0,
+ "lam_prior": 0.05,
+ "robust_drop": 0.15,
+ "tone_match": 0.85,
+ "outdir": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/j2/out",
+ "ghi_chu": "Học từ 1 cặp ảnh (trước trên / sau dưới), che watermark. Ảnh \"trước\" thiếu sáng -> chuẩn hoá về ảnh Poco (0.7) để ảnh Poco không cháy; tăng làm mượt vì trục xám gồ ghề. Ảnh cặp KHÔNG lưu trong repo.",
+ "poco_data": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/work/cfg.json",
+ "poco_groups": [
+  "poco_nang",
+  "poco_may_cua_ban"
+ ],
+ "norm_strength": 0.7
+}
