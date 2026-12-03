@@ -148,6 +148,13 @@
    "ghi_chu": "Nắng thu thơ mộng: lá vàng xanh ấm như phát sáng, tối nâng mềm kiểu phim, trời trong dịu. Hợp: công viên, cây lá, dạo phố ngày nắng."
   },
   {
+   "id": "I4",
+   "ten": "I4",
+   "file": "I4.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Nắng phố trưa trong trẻo: nâng sáng vùng giữa và bóng, trắng sạch hơi lạnh, màu tươi vừa phải, đen vẫn sâu. Hợp: đường phố, kiến trúc, ảnh đời thường ngày nắng."
+  },
+  {
    "id": "OTTD1",
    "ten": "OTTD1",
    "file": "OTTD1.png",

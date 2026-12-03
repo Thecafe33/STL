@@ -1,0 +1,35 @@
+{
+ "id": "I4",
+ "before": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/i4/b.png",
+ "after": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/i4/a.png",
+ "panels": [
+  [
+   0,
+   0,
+   1440,
+   960
+  ]
+ ],
+ "mask": [
+  [
+   1050,
+   840,
+   1440,
+   960
+  ]
+ ],
+ "samples": 400000,
+ "normalize": false,
+ "max_r": 9,
+ "lam_smooth": 1.5,
+ "lam_prior": 0.05,
+ "robust_drop": 0.15,
+ "tone_match": 0.85,
+ "outdir": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/i4/out",
+ "ghi_chu": "Học từ 1 cặp ảnh cùng cảnh (before trên / after dưới), che watermark. Ảnh cặp KHÔNG lưu trong repo.",
+ "poco_data": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/work/cfg.json",
+ "poco_groups": [
+  "poco_nang",
+  "poco_may_cua_ban"
+ ]
+}
