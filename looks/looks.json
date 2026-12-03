@@ -141,6 +141,13 @@
    "ghi_chu": "Nắng biển trong trẻo: trời và nước xanh đậm sạch, cát và trắng kem nhẹ, cây lá xanh trầm, tương phản rõ. Hợp: biển, du lịch nắng, phong cảnh ngoài trời."
   },
   {
+   "id": "I3",
+   "ten": "I3",
+   "file": "I3.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Nắng thu trong veo: trời xanh nhạt sáng, lá vàng xanh ấm, trắng sạch, tối mềm. Hợp: công viên, cây lá, dạo phố ngày nắng."
+  },
+  {
    "id": "OTTD1",
    "ten": "OTTD1",
    "file": "OTTD1.png",
