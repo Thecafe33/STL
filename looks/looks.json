@@ -155,6 +155,13 @@
    "ghi_chu": "Nắng phố trưa trong trẻo: nâng sáng vùng giữa và bóng, trắng sạch hơi lạnh, màu tươi vừa phải, đen vẫn sâu. Hợp: đường phố, kiến trúc, ảnh đời thường ngày nắng."
   },
   {
+   "id": "J1",
+   "ten": "J1",
+   "file": "J1.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Đỏ rực, trắng xanh mát: màu đỏ/cam bật mạnh, trắng và kính ngả xanh lạnh, ảnh sáng và trong. Hợp: phố, đồ vật màu đỏ, biển hiệu, ngày nắng."
+  },
+  {
    "id": "OTTD1",
    "ten": "OTTD1",
    "file": "OTTD1.png",
