@@ -399,14 +399,27 @@ function refreshAdjustUI() {
 }
 /** Nút so sánh một thông số (cạnh số hiển thị): giữ để xem ảnh khi thông số đang chọn về 0, các chỉnh khác giữ nguyên. */
 function initCmpOne() {
-  const b = $('#btn-cmp-one');
-  const on = (e) => { if (b.disabled) return; e.preventDefault(); b.setPointerCapture?.(e.pointerId); state.cmpOne = true; b.classList.add('on'); $('.compare-badge').textContent = 'Chưa có ' + $('#adjust-title').textContent; $('#viewer').classList.add('comparing'); draw(); };
-  const off = () => { if (!state.cmpOne) return; state.cmpOne = false; b.classList.remove('on'); $('#viewer').classList.remove('comparing'); setTimeout(() => { if (!state.cmpOne) $('.compare-badge').textContent = 'Ảnh gốc'; }, 250); draw(); };
-  b.addEventListener('pointerdown', on);
-  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, off);
-  b.addEventListener('contextmenu', (e) => e.preventDefault());
-  b.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) on(e); });
-  b.addEventListener('keyup', off); b.addEventListener('blur', off);
+  // kind: 'adjust' (thông số đang chọn ở tab Chỉnh) · 'skin' (tông da) · 'bokeh' (xoá phông)
+  const setup = (id, kind, label) => {
+    const b = $('#' + id);
+    const on = (e) => {
+      if (b.disabled) return; e.preventDefault(); b.setPointerCapture?.(e.pointerId);
+      state.cmpOne = kind; b.classList.add('on'); $('.compare-badge').textContent = label(); $('#viewer').classList.add('comparing'); draw();
+    };
+    const off = () => {
+      if (state.cmpOne !== kind) return;
+      state.cmpOne = null; b.classList.remove('on'); $('#viewer').classList.remove('comparing');
+      setTimeout(() => { if (!state.cmpOne) $('.compare-badge').textContent = 'Ảnh gốc'; }, 250); draw();
+    };
+    b.addEventListener('pointerdown', on);
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, off);
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+    b.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) on(e); });
+    b.addEventListener('keyup', off); b.addEventListener('blur', off);
+  };
+  setup('btn-cmp-one', 'adjust', () => 'Chưa có ' + $('#adjust-title').textContent);
+  setup('btn-cmp-skin', 'skin', () => 'Chưa chỉnh tông da');
+  setup('btn-cmp-bokeh', 'bokeh', () => 'Chưa xoá phông');
 }
 
 // ---------- cắt / xoay ----------
@@ -630,15 +643,19 @@ function renderNow() {
       lutId: lr.lutId, region: lr.region, intensity: on ? state.intensity[state.lookId] / 100 : 0,
       adjust: orig ? DEFAULT_ADJUST : adjustForView(on), view: currentView(), bg: bgColor(),
       split: state.split >= 0 && state.tab !== 'tab-crop' && !orig ? state.split : -1,
-      focus: orig || state.tab === 'tab-crop' ? null : focusParams(), flashArea: flashArea(),
-      skin: orig ? null : skinParams(),
+      focus: orig || state.tab === 'tab-crop' || state.cmpOne === 'bokeh' ? null : focusParams(), flashArea: flashArea(),
+      skin: orig || state.cmpOne === 'skin' ? null : skinParams(),
     });
+    // nút so sánh từng phần: chỉ bật khi phần đó đang có tác dụng
+    $('#btn-cmp-one').disabled = !state.adjust[state.adjustParam];
+    $('#btn-cmp-skin').disabled = !skinParams();
+    $('#btn-cmp-bokeh').disabled = !focusParams();
   }
 }
 
 /** Thông số chỉnh để hiển thị; khi đang giữ nút so sánh một thông số thì chỉ thông số đó về mặc định. */
 function adjustForView(on) {
-  const p = state.cmpOne ? state.adjustParam : null;
+  const p = state.cmpOne === 'adjust' ? state.adjustParam : null;
   const base = p ? { ...state.adjust, [p]: DEFAULT_ADJUST[p] ?? 0 } : state.adjust;
   return state.split >= 0 ? effectiveAdjust(undefined, undefined, base) : effectiveAdjust(on ? state.lookId : null, undefined, base);
 }

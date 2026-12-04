@@ -125,7 +125,10 @@
         <div class="row-head">
           <span id="skin-title" class="row-title">Tắt</span>
           <span id="skin-note" class="note one-line">Chọn một tông da rồi kéo cường độ</span>
-          <span id="skin-value" class="value"></span>
+          <button id="btn-cmp-skin" class="cmp-one" type="button" aria-label="Giữ để xem khi chưa chỉnh tông da" title="Giữ để xem khi chưa chỉnh tông da" disabled>
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 5v14" stroke="currentColor" stroke-width="1.6"/><path d="M12 5h6a2.5 2.5 0 0 1 2.5 2.5v9A2.5 2.5 0 0 1 18 19h-6z" fill="currentColor" opacity=".35"/></svg>
+        </button>
+        <span id="skin-value" class="value"></span>
         </div>
         <div id="skin-dial-wrap" class="dial-wrap"><div id="dial-skin" class="dial"></div></div>
       </div>
@@ -156,6 +159,9 @@
       <div class="row-head">
         <span id="bokeh-title" class="row-title">Độ mờ</span>
         <span id="bokeh-note" class="note one-line">Chạm hoặc kéo trên ảnh để chọn chỗ nét</span>
+        <button id="btn-cmp-bokeh" class="cmp-one" type="button" aria-label="Giữ để xem khi chưa xoá phông" title="Giữ để xem khi chưa xoá phông" disabled>
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 5v14" stroke="currentColor" stroke-width="1.6"/><path d="M12 5h6a2.5 2.5 0 0 1 2.5 2.5v9A2.5 2.5 0 0 1 18 19h-6z" fill="currentColor" opacity=".35"/></svg>
+        </button>
         <span id="bokeh-value" class="value"></span>
       </div>
       <div id="bokeh-dial-wrap" class="dial-wrap"><div id="dial-bokeh" class="dial"></div></div>
