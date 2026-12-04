@@ -234,6 +234,7 @@ function renderThumbs(delay = 0) {
       const s = Math.max(cv.width / ori[0], cv.height / ori[1]), w = ori[0] * s, h = ori[1] * s;
       ctx.drawImage(thumbR.canvas, (cv.width - w) / 2, (cv.height - h) / 2, w, h);
     }
+    refreshAura();
   }, delay);
 }
 
@@ -249,6 +250,49 @@ function selectLook(id) {
   dialI.set(l ? state.intensity[id] : 0);
   showValue($('#intensity-value'), String(l ? state.intensity[id] : 0), '%');
   layoutSplit(); draw(); ensureRegions();
+  refreshAura();
+}
+// ---------- quầng màu (aura) sau bảng điều khiển: lấy màu chủ đạo của mã đang chọn trên chính ảnh ----------
+/** 3 màu chủ đạo của ảnh thu nhỏ trên thẻ: gom theo 12 dải sắc, trọng số = độ đậm; đẩy đậm/sáng cho quầng rõ. */
+function auraColors(canvas) {
+  let d;
+  try { d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height).data; } catch { return null; }
+  const bins = Array.from({ length: 12 }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
+  let tw = 0;
+  for (let i = 0; i < d.length; i += 16) {
+    const r = d[i], g = d[i + 1], b = d[i + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b), c = mx - mn;
+    if (mx < 20) continue;
+    let h = 0;
+    if (c > 0) h = mx === r ? ((g - b) / c + 6) % 6 : mx === g ? (b - r) / c + 2 : (r - g) / c + 4;
+    const w = 0.15 + c / 255, k = bins[Math.floor(h * 2) % 12];
+    k.w += w; k.r += r * w; k.g += g * w; k.b += b * w; tw += w;
+  }
+  if (!tw) return null;
+  const top = bins.filter((k) => k.w > tw * 0.04).sort((a, b) => b.w - a.w).slice(0, 3);
+  while (top.length < 3) top.push(top[0] || { w: 1, r: 128, g: 128, b: 128 });
+  return top.map((k) => {
+    let r = k.r / k.w, g = k.g / k.w, b = k.b / k.w;
+    const m = (r + g + b) / 3, s = 1.7;                        // tăng độ đậm
+    r = m + (r - m) * s; g = m + (g - m) * s; b = m + (b - m) * s;
+    const L = Math.max(r, g, b), up = L < 170 ? 170 / Math.max(1, L) : 1;   // đủ sáng để phát quang
+    const f = (v) => Math.round(Math.max(0, Math.min(255, v * up)));
+    return `rgb(${f(r)} ${f(g)} ${f(b)})`;
+  });
+}
+let auraKey = '';
+function refreshAura() {
+  const el = $('#aura'); if (!el) return;
+  const card = $$('.look').find((c) => (c.dataset.id || null) === state.lookId);
+  const show = !!(state.full && state.tab === 'tab-looks' && state.media !== 'video' && card);
+  el.classList.toggle('on', show);
+  card?.style.setProperty('--glow', 'transparent');
+  if (!show) return;
+  const cols = auraColors(card.querySelector('canvas'));
+  if (!cols) return;
+  const key = cols.join();
+  if (key !== auraKey) { auraKey = key; cols.forEach((c, i) => el.style.setProperty('--a' + (i + 1), c)); }
+  for (const c of $$('.look')) c.style.removeProperty('--glow');
+  card.style.setProperty('--glow', cols[0]);
 }
 
 /**
@@ -1150,6 +1194,7 @@ function initTabs() {
       if (state.tab === 'tab-crop' && t.dataset.tab !== 'tab-crop' && state.full) resetZoom();
       const pb = $('.panel-body'), h0 = pb.getBoundingClientRect().height;
       state.tab = t.dataset.tab;
+      refreshAura();
       for (const b of $$('.tab-btn')) b.setAttribute('aria-selected', String(b === t));
       for (const p of $$('.tab-panel')) p.hidden = p.id !== state.tab;
       document.body.classList.toggle('cropping', state.tab === 'tab-crop');
