@@ -280,19 +280,32 @@ function auraColors(canvas) {
   });
 }
 let auraKey = '';
+/** 'rgb(r g b)' -> [sắc 0..360, độ đậm 0..1, độ sáng 0..1] */
+function rgbHsl(c) {
+  const [r, g, b] = c.match(/\d+/g).map((v) => v / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, l = (mx + mn) / 2;
+  if (!d) return [0, 0, l];
+  const h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [Math.round(h * 60), d / (1 - Math.abs(2 * l - 1)), l];
+}
 function refreshAura() {
-  const el = $('#aura'); if (!el) return;
+  const el = $('#intensity'); if (!el) return;
   const card = $$('.look').find((c) => (c.dataset.id || null) === state.lookId);
-  const show = !!(state.full && state.tab === 'tab-looks' && state.media !== 'video' && card);
-  el.classList.toggle('on', show);
-  card?.style.setProperty('--glow', 'transparent');
+  const show = !!(state.full && state.media !== 'video' && card && state.lookId);
+  el.classList.toggle('aura-card', show);
   if (!show) return;
   const cols = auraColors(card.querySelector('canvas'));
   if (!cols) return;
   const key = cols.join();
-  if (key !== auraKey) { auraKey = key; cols.forEach((c, i) => el.style.setProperty('--a' + (i + 1), c)); }
-  for (const c of $$('.look')) c.style.removeProperty('--glow');
-  card.style.setProperty('--glow', cols[0]);
+  if (key !== auraKey) {
+    auraKey = key;
+    // vòng màu: lấy sắc của màu chủ đạo, đẩy rực (như ánh đèn); viền ngoài: cùng sắc, nhạt pastel
+    const [h1, s1] = rgbHsl(cols[0]), [h2] = rgbHsl(cols[1]);
+    const sat = Math.max(0.62, Math.min(0.9, s1 * 1.5));
+    el.style.setProperty('--ring', `hsl(${h1} ${Math.round(sat * 100)}% 52%)`);
+    el.style.setProperty('--ring2', `hsl(${h2} ${Math.round(sat * 90)}% 50%)`);
+    el.style.setProperty('--edge', `hsl(${h1} ${Math.round(sat * 60)}% 82%)`);
+  }
+  requestAnimationFrame(() => dialI?.draw());
 }
 
 /**
