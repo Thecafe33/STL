@@ -334,3 +334,10 @@ body:not(.has-image) #btn-split, .cropping #btn-split { display: none; }
 .look.pocket-first::after { content: 'Pocket'; position: absolute; top: 4px; left: 50%; transform: translateX(-50%);
   font-size: 9px; font-weight: 600; letter-spacing: .02em; padding: 1px 5px; border-radius: 6px;
   background: rgba(0,0,0,.55); color: #fff; pointer-events: none; }
+
+/* so sánh một thông số: nút nhỏ cạnh số hiển thị ở tab Chỉnh */
+.cmp-one { flex: none; display: grid; place-items: center; width: 30px; height: 26px; margin-left: 6px; border-radius: 8px;
+  border: 1px solid var(--line, rgba(127,127,127,.3)); background: transparent; color: var(--text); touch-action: none;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: pointer; }
+.cmp-one:disabled { opacity: .3; cursor: default; }
+.cmp-one.on { background: var(--text); color: var(--bg, #000); }
