@@ -27,7 +27,7 @@ const SKIN_TONES = [
   { id: 'dao', ten: 'Đào', h: 42, hk: 0.55, c: 1.05, l: 0.12, sw: '#f0bda4', mo: 'Da sáng hồng đào mềm' },
   { id: 'nang', ten: 'Ấm nắng', h: 60, hk: 0.5, c: 1.12, l: 0.03, sw: '#d9a67c', mo: 'Da vàng ấm như nắng chiều' },
   { id: 'mat', ten: 'Bánh mật', h: 55, hk: 0.45, c: 1.15, l: -0.10, sw: '#b9825d', mo: 'Da rám nắng, sẫm khoẻ' },
-  { id: 'pb1', ten: 'PB1', h: 40, hk: 0.6, c: 0.88, l: 0.16, sw: '#ecbaad', mo: 'Da sáng hồng nhạt, trong và mịn, ánh ấm nhẹ kiểu chân dung studio' },
+  { id: 'pb1', ten: 'PB1', h: 52, hk: 0.4, c: 1.5, l: 0.55, sw: '#eeb894', mo: 'Da sáng bừng, vàng ấm hồng đào, như dưới đèn ấm' },
 ];
 function skinParams() {
   const s = state.skin, t = SKIN_TONES.find((x) => x.id === s.tone);
