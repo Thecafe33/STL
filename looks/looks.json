@@ -240,6 +240,14 @@
    "nhom": "OTTD"
   },
   {
+   "id": "Daz1",
+   "ten": "Daz1",
+   "file": "Daz1.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Nắng biển dịu: màu lì nhẹ, tương phản mềm, trắng sạch hơi mát, cát be nhạt, cỏ xanh trầm, da tự nhiên. Hợp: biển, hồ bơi, ngày nắng gắt.",
+   "nhom": "Daz"
+  },
+  {
    "id": "Nik1",
    "ten": "Nik1",
    "file": "Nik1.png",
@@ -339,6 +347,7 @@
   "I",
   "J",
   "OTTD",
+  "Daz",
   "khac"
  ]
 }
