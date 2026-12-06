@@ -232,6 +232,14 @@
    "nhom": "OTTD"
   },
   {
+   "id": "OTTD8",
+   "ten": "OTTD8",
+   "file": "OTTD8.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Rừng thông trời mây: xanh lá trầm tối, trời xám dịu, tương phản sâu, màu lì, da sáng tự nhiên. Hợp: đồi thông, trời âm u, outfit da/đen/jean.",
+   "nhom": "OTTD"
+  },
+  {
    "id": "Nik1",
    "ten": "Nik1",
    "file": "Nik1.png",
