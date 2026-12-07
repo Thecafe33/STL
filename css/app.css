@@ -380,3 +380,12 @@ body:not(.has-image) #btn-split, .cropping #btn-split { display: none; }
 .xy-tag { position: absolute; z-index: 1; top: 7px; left: 12px; font-size: 11px; font-weight: 600; color: rgba(255, 255, 255, 0.78); pointer-events: none; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
 .xy-tag-b { top: auto; bottom: 6px; left: auto; right: 12px; font-weight: 500; color: rgba(255, 255, 255, 0.55); }
 .xy-pad .xy-canvas { z-index: 0; }
+
+/* xoá phông ống kính: nút đổi kiểu (gọn 1 tầng) + thước độ sâu */
+.mode-pill { flex: none; border: 1px solid var(--glass-stroke); background: var(--glass-2); color: var(--text); border-radius: 999px;
+  padding: 4px 10px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.mode-pill::after { content: ' ▾'; opacity: .6; }
+.lens-ruler { height: 58px; position: relative; color: var(--text); }
+.ruler-canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: ew-resize; }
+#lens-eye[aria-pressed="true"] { background: var(--text); color: var(--bg, #000); }
+.chips[hidden] { display: none; }
