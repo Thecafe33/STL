@@ -215,9 +215,10 @@ void main(){
     let sceneTex = null, fbo = null;
     function layout() {
       const vw = innerWidth, vh = innerHeight;
-      W = Math.min(vw, vh * 402 / 874); H = W * 874 / 402;
+      // STL: phủ kín màn hình; tỉ lệ chi tiết theo cạnh chật hơn so với khung chuẩn 402 x 874
+      if (APP) { W = vw; H = vh; sx = sy = Math.min(W / 402, H / 874); }
+      else { W = Math.min(vw, vh * 402 / 874); H = W * 874 / 402; sx = W / 402; sy = H / 874; }
       root.style.width = W + 'px'; root.style.height = H + 'px';
-      sx = W / 402; sy = H / 874;
       R0 = 245 * sx; CY0 = H; R1 = 44 * sx; CY1 = 0.469 * H; RF = 32 * sx; CX = W / 2; TRAVEL = CY0 - CY1;
       dpr = Math.min(devicePixelRatio || 1, embedded ? 1.25 : 2);
       cw = Math.round(W * dpr); ch = Math.round(H * dpr);
@@ -659,6 +660,8 @@ void main(){
     const end = (e) => {
       if (e.pointerId !== ptr) return; ptr = null;
       if (gs.pill && !gs.wasActive) { press(); tell('enter'); }
+      // chạm (không kéo) vào nút "+" khi quả cầu đã lên: mở chọn ảnh luôn
+      else if (APP && !gs.wasActive && pS.x > 0.9 && Math.hypot(gs.sx - (CX + cxS.x), gs.sy - CY1) < R1 * 1.5) tell('pick');
       up(performance.now(), e.type === 'pointercancel'); demo.idleAt = performance.now() + 4500;
     };
     root.addEventListener('pointerup', end); root.addEventListener('pointercancel', end);

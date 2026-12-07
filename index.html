@@ -29,6 +29,7 @@
       if (!f || e.source !== f.contentWindow) return;
       var m = e.data && e.data.lg;
       if (m === 'ready') clearTimeout(to); else if (m === 'enter' || m === 'error') close();
+      else if (m === 'pick') { close(); document.getElementById('file').click(); }   // dấu + : chọn ảnh luôn
     });
     document.getElementById('intro-skip').addEventListener('click', close);
   })();
@@ -123,7 +124,7 @@
         <div id="dial-intensity" class="dial"></div>
       </div>
       <div id="xy-wrap" class="xy-wrap" hidden>
-        <div id="xy-pad" class="xy-pad" aria-label="Ngang: cường độ màu · Dọc: độ sáng"><span id="xy-exp" class="xy-tag"></span><span class="xy-tag xy-tag-b">nhạt ← màu → đậm</span></div>
+        <div id="xy-pad" class="xy-pad" aria-label="Ngang: cường độ màu · Dọc: độ sáng"><span id="xy-exp" class="xy-tag"></span></div>
         <div class="xy-temp">
           <span class="xy-lab">Nhiệt độ</span>
           <div id="xy-temp" class="glow-slider" aria-label="Nhiệt độ màu"></div>
