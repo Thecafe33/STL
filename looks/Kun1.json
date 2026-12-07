@@ -1,0 +1,160 @@
+{
+ "id": "Kun1",
+ "before": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/kun/b.png",
+ "after": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/kun/a.png",
+ "panels": [
+  [
+   2,
+   40,
+   718,
+   440
+  ],
+  [
+   722,
+   40,
+   1438,
+   440
+  ],
+  [
+   2,
+   520,
+   718,
+   920
+  ],
+  [
+   722,
+   520,
+   1438,
+   920
+  ],
+  [
+   2,
+   1000,
+   718,
+   1400
+  ],
+  [
+   722,
+   1000,
+   1438,
+   1400
+  ],
+  [
+   2,
+   1480,
+   718,
+   1880
+  ],
+  [
+   722,
+   1480,
+   1438,
+   1880
+  ],
+  [
+   2,
+   1960,
+   718,
+   2360
+  ],
+  [
+   722,
+   1960,
+   1438,
+   2360
+  ],
+  [
+   2,
+   2440,
+   718,
+   2840
+  ],
+  [
+   722,
+   2440,
+   1438,
+   2840
+  ],
+  [
+   2,
+   2920,
+   718,
+   3320
+  ],
+  [
+   722,
+   2920,
+   1438,
+   3320
+  ],
+  [
+   2,
+   3400,
+   718,
+   3800
+  ],
+  [
+   722,
+   3400,
+   1438,
+   3800
+  ]
+ ],
+ "mask": [
+  [
+   585,
+   885,
+   855,
+   1035
+  ],
+  [
+   1330,
+   1790,
+   1440,
+   1850
+  ],
+  [
+   1030,
+   1845,
+   1440,
+   1880
+  ],
+  [
+   585,
+   885,
+   855,
+   1035
+  ],
+  [
+   1330,
+   1790,
+   1440,
+   1850
+  ],
+  [
+   1030,
+   1845,
+   1440,
+   1880
+  ]
+ ],
+ "samples": 400000,
+ "normalize": false,
+ "max_r": 9,
+ "lam_smooth": 10.0,
+ "lam_prior": 0.05,
+ "robust_drop": 0.15,
+ "tone_match": 0.85,
+ "outdir": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/kun/outD",
+ "ghi_chu": "Học từ 16 cặp ảnh (gốc/đã chỉnh), che chữ và watermark. Nền mượt + làm mượt phần dư (trời không loang), giảm độ đậm 0.8 cho Poco; sau đó giữ da bằng scratchpad skin_keep (0.75). Ảnh cặp KHÔNG lưu trong repo.",
+ "poco_data": "/tmp/claude-0/-home-user-STL/ec6a2b60-2e33-51d9-b0d7-0e6374cc1c28/work/cfg.json",
+ "poco_groups": [
+  "poco_nang",
+  "poco_may_cua_ban"
+ ],
+ "norm_strength": 0.7,
+ "smooth_base": true,
+ "residual_blur": 1.6,
+ "damp_L": 1.0,
+ "damp_C": 0.8
+}

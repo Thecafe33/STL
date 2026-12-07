@@ -248,6 +248,19 @@
    "nhom": "Daz"
   },
   {
+   "id": "Kun1",
+   "ten": "Kun1",
+   "file": "Kun1.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Đồng quê nắng: trời xanh ngọc, mây trắng nổi khối, cỏ lúa vàng ấm, hoa hồng tươi; da giữ tự nhiên. Hợp: phong cảnh, hồ, cánh đồng, du lịch ngày nắng.",
+   "chinh": {
+    "clarity": 18,
+    "contrast": 8,
+    "sharpen": 15
+   },
+   "nhom": "Kun"
+  },
+  {
    "id": "Nik1",
    "ten": "Nik1",
    "file": "Nik1.png",
@@ -348,6 +361,7 @@
   "J",
   "OTTD",
   "Daz",
+  "Kun",
   "khac"
  ]
 }
