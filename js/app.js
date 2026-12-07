@@ -221,22 +221,39 @@ function tiltCards() {
   }
 }
 
-let thumbTimer = 0;
+let thumbTimer = 0, thumbJob = 0;
+/** Vẽ lại ảnh nhỏ của các card màu – chia theo khung hình (card đang chọn/đang thấy trước) để list hiện ngay, không khựng. */
 function renderThumbs(delay = 0) {
   clearTimeout(thumbTimer);
+  const job = ++thumbJob;
   thumbTimer = setTimeout(() => {
     if (!state.thumb) return;
     const t = state.thumb, ori = oriSize(t.width, t.height, state.geo.k);
-    thumbR.resize(ori[0], ori[1]);
     const v = { origin: [-ori[0] / 2, -ori[1] / 2], size: ori, ori, theta: 0, k: state.geo.k, flip: state.geo.flip };
-    for (const card of $$('.look')) {
-      const cv = card.querySelector('canvas'), id = card.dataset.id || null;
-      thumbR.render({ lutId: id, intensity: 1, adjust: { ...effectiveAdjust(id, 1), sharpen: 0 }, view: v, outSRGB: true });
-      const ctx = cv.getContext('2d');
-      const s = Math.max(cv.width / ori[0], cv.height / ori[1]), w = ori[0] * s, h = ori[1] * s;
-      ctx.drawImage(thumbR.canvas, (cv.width - w) / 2, (cv.height - h) / 2, w, h);
-    }
-    padSource();
+    const cards = $$('.look'), strip = cards[0]?.parentElement;
+    const sr = strip?.getBoundingClientRect();
+    const seen = (c) => { if (!sr || !sr.width) return 0; const r = c.getBoundingClientRect(); return r.width && r.right > sr.left - 40 && r.left < sr.right + 40 && r.bottom > sr.top - 40 && r.top < sr.bottom + 40 ? 1 : 0; };
+    const rank = (c) => c.classList.contains('active') ? 2 : seen(c);
+    const ranked = cards.map((c) => [rank(c), c]).sort((a, b) => b[0] - a[0]);
+    let sized = false, first = true;
+    const step = () => {
+      if (job !== thumbJob || !state.thumb) return;
+      if (!sized) { thumbR.resize(ori[0], ori[1]); sized = true; }
+      const t0 = performance.now();
+      while (ranked.length) {
+        if (first ? ranked[0][0] === 0 : performance.now() - t0 > 8) break;   // khung đầu: card đang chọn + đang thấy
+        const [, card] = ranked.shift(), cv = card.querySelector('canvas'), id = card.dataset.id || null;
+        if (!cv) continue;
+        thumbR.render({ lutId: id, intensity: 1, adjust: { ...effectiveAdjust(id, 1), sharpen: 0 }, view: v, outSRGB: true });
+        const ctx = cv.getContext('2d');
+        const s = Math.max(cv.width / ori[0], cv.height / ori[1]), w = ori[0] * s, h = ori[1] * s;
+        ctx.drawImage(thumbR.canvas, (cv.width - w) / 2, (cv.height - h) / 2, w, h);
+        if (card.classList.contains('active')) padSource();
+      }
+      first = false;
+      if (ranked.length) requestAnimationFrame(step); else padSource();
+    };
+    step();
   }, delay);
 }
 
@@ -668,7 +685,7 @@ function fitCanvas() {
   const cw = Math.max(1, Math.floor(b.fw)), ch = Math.max(1, Math.floor(b.fh));
   frame.style.width = cw + 'px'; frame.style.height = ch + 'px';
   frame.style.left = Math.round(b.left) + 'px'; frame.style.top = Math.round(b.top) + 'px';
-  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const dpr0 = Math.min(window.devicePixelRatio || 1, 3), dpr = state.lowres ? Math.max(1, dpr0 * 0.5) : dpr0;
   const cvs = view.canvas, pw = cvs.width, ph = cvs.height;
   view.resize(Math.max(1, Math.min(4096, Math.round(cw * dpr))), Math.max(1, Math.min(4096, Math.round(ch * dpr))));
   if (cvs.width !== pw || cvs.height !== ph) { cancelAnimationFrame(raf); renderNow(); }
@@ -681,14 +698,37 @@ function bgColor() {
   return dark ? [0.05, 0.05, 0.055] : [0.945, 0.945, 0.937];
 }
 
-let raf = 0;
+// Ảnh hiển thị: dùng bản xem trước (≤2560px) cho nhanh; khi zoom > 1.25 mới nạp ảnh gốc lên GPU (một lần/ảnh).
+let viewHi = null, hiBusy = false;
+async function upgradeView() {
+  const it = batch.items[batch.active];
+  if (!it || viewHi === it || hiBusy || state.media === 'video') return;
+  hiBusy = true;
+  try {
+    if (!it.viewSrc) it.viewSrc = Math.max(it.full.width, it.full.height) > view.maxTex ? await shrink(it.full, view.maxTex) : it.full;
+    if (batch.items[batch.active] === it && state.zoom.z > 1.25) { view.setImage(it.viewSrc, it.srcSRGB, { mipmap: true }); viewHi = it; draw(); }
+  } finally { hiBusy = false; }
+}
+
+let raf = 0, dragging = false;
+// Kéo núm xoay / ô XY / thanh trượt: vẽ ở nửa độ phân giải cho mượt, thả tay vẽ lại nét.
+const DRAG_SEL = '.dial-canvas, .dial, .xy-pad, .glow-slider';
+addEventListener('pointerdown', (e) => { if (e.target.closest?.(DRAG_SEL)) dragging = true; }, true);
+const endDrag = () => {
+  if (!dragging) return;
+  dragging = false;
+  if (state.lowres) { state.lowres = false; fitCanvas(); draw(); }
+};
+addEventListener('pointerup', endDrag, true); addEventListener('pointercancel', endDrag, true);
 function draw() {
+  if (dragging && !state.lowres && state.preview) { state.lowres = true; fitCanvas(); }
   cancelAnimationFrame(raf);
   raf = requestAnimationFrame(renderNow);
 }
 function renderNow() {
   {
     if (!state.preview || !state.geo.crop) return;
+    if (state.zoom.z > 1.25 && viewHi !== batch.items[batch.active] && !hiBusy && !state.lowres) setTimeout(upgradeView, 0);
     const orig = state.showOriginal;
     const on = !orig && state.lookId;
     const lr = on ? lookRender() : { lutId: null, region: null };
@@ -816,7 +856,7 @@ async function decodeItem(file) {
   const srcSRGB = detectColorSpace(head) !== 'p3';
   const { full, preview } = await decode(file, PREVIEW_MAX);
   if (Math.max(full.width, full.height) > view.maxTex) toast(`Ảnh rất lớn – sẽ xuất ở tối đa ${view.maxTex}px`);
-  const viewSrc = Math.max(full.width, full.height) > view.maxTex ? await shrink(full, view.maxTex) : full;
+  const viewSrc = null;   // bản đủ nét cho zoom – chỉ tạo/nạp khi phóng to (xem upgradeView)
   const pocket = isPocket(readCamera(head), file.name);
   return { file, full, preview, srcSRGB, viewSrc, pocket, thumb: await shrink(preview, THUMB_MAX), edit: null, pending: null,
     ai: { weights: null, light: null, done: false }, history: { list: [], i: -1 } };
@@ -830,7 +870,8 @@ function activate(i, { silent = false } = {}) {
   const it = batch.items[i];
   Object.assign(state, { file: it.file, full: it.full, preview: it.preview, srcSRGB: it.srcSRGB, thumb: it.thumb });
   orderCards(it.pocket);
-  view.setImage(it.viewSrc, it.srcSRGB, { mipmap: true }); thumbR.setImage(it.thumb, it.srcSRGB);
+  view.setImage(it.preview, it.srcSRGB, { mipmap: true }); thumbR.setImage(it.thumb, it.srcSRGB);
+  viewHi = it.preview === it.full ? it : null;
   if (it.edit) {
     Object.assign(state, clone(it.edit));
     resetZoom();
