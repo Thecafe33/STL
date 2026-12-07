@@ -1,13 +1,14 @@
 // Luồng nền cho Gx7: tách chủ thể + đo độ sâu + dựng ánh sáng – không làm đứng giao diện.
 // Worker "cổ điển" (không phải module) vì MediaPipe nạp wasm bằng importScripts; mã ES được nạp bằng import().
-// Vào:  { id, bitmap: ImageBitmap, light: bool }
+// Vào:  { id, bitmap: ImageBitmap, light: bool, lens?: bool }
 // Ra:   { id, stage: 'seg', weights }  ->  { id, stage: 'done', light } | { id, stage: 'none' } | { id, error }
+//       lens: { id, stage: 'lens', depth: {data, w, h, subj, center} } (xoá phông theo độ sâu – có hay không có người)
 let mods = null;
 async function load() {
   if (!mods) {
     const u = (f) => new URL(f, self.location.href).href;
-    const [AI, Depth, Light] = await Promise.all([import(u('./segment.js')), import(u('./depth.js')), import(u('./light.js'))]);
-    mods = { AI, Depth, Light };
+    const [AI, Depth, Light, DM] = await Promise.all([import(u('./segment.js')), import(u('./depth.js')), import(u('./light.js')), import(u('./depthmap.js'))]);
+    mods = { AI, Depth, Light, DM };
   }
   return mods;
 }
@@ -15,9 +16,18 @@ async function load() {
 let queue = Promise.resolve();
 self.onmessage = (e) => { queue = queue.then(() => run(e.data)); };
 
-async function run({ id, bitmap, light }) {
+async function run({ id, bitmap, light, lens }) {
   try {
-    const { AI, Depth, Light } = await load();
+    const { AI, Depth, Light, DM } = await load();
+    if (lens) {
+      const seg = await AI.segment(bitmap, 1024);
+      const s = Math.min(1, 1024 / Math.max(bitmap.width, bitmap.height));
+      const w = seg ? seg.w : Math.max(1, Math.round(bitmap.width * s)), h = seg ? seg.h : Math.max(1, Math.round(bitmap.height * s));
+      const d = await Depth.depth(bitmap, w, h);
+      const depth = DM.refineDepth(d.data, bitmap, w, h, seg);
+      self.postMessage({ id, stage: 'lens', depth }, [depth.data.buffer]);
+      return;
+    }
     const seg = await AI.segment(bitmap, 1024);
     if (!seg) { self.postMessage({ id, stage: 'none' }); return; }
     const weights = AI.regionWeights(seg);

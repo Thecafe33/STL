@@ -54,6 +54,9 @@ uniform vec2 uFocusC;
 uniform float uFocusR, uFocusF;
 uniform sampler2D uDepth;   // độ sâu 0 (xa) .. 1 (gần), cùng hướng với ảnh gốc
 uniform float uFocusDepth, uDepthRange;
+uniform float uDepthEdge;   // ống kính: độ rộng dải chuyển nét -> mờ
+uniform vec2 uDepthFB;      // ống kính: hệ số mờ phía trước (gần hơn chỗ nét), phía sau (xa hơn)
+uniform bool uZone;         // xem vùng nét: xanh lá = nét, hồng = trước, xanh dương = sau
 ${COMMON}
 vec3 srgbToP3(vec3 l) {
   return vec3(dot(vec3(0.822462, 0.177538, 0.0), l),
@@ -89,7 +92,14 @@ void main() {
   float coc = 0.0;
   if (uFocusMode == 1) coc = smoothstep(uFocusR, uFocusR + uFocusF, length(q - uFocusC));
   else if (uFocusMode == 2) coc = smoothstep(uFocusR, uFocusR + uFocusF, abs(q.y - uFocusC.y));
-  else if (uFocusMode == 3) coc = smoothstep(0.0, uDepthRange, abs(texture(uDepth, n).r - uFocusDepth));
+  float zoneD = 0.0, zoneG = 0.0;
+  if (uFocusMode == 3) {
+    // như ống kính thật: trong vùng nét (±uDepthRange quanh mặt phẳng nét) thì nét, ra ngoài mờ dần theo khoảng cách
+    float dd = texture(uDepth, n).r - uFocusDepth, ad = abs(dd);
+    zoneG = smoothstep(uDepthRange, uDepthRange + uDepthEdge, ad); zoneD = dd;
+    float grow = clamp((ad - uDepthRange) / 0.45, 0.0, 1.0);
+    coc = zoneG * (dd > 0.0 ? uDepthFB.x : uDepthFB.y) * mix(0.55, 1.0, grow);
+  }
   if (vUv.x < uSplit) { outColor = vec4(c, 0.0); return; }
 
   // --- chỉnh cơ bản ---
@@ -146,6 +156,14 @@ void main() {
       float L2 = lab.x + uSkinT.w * w * (1.0 - lab.x);
       c = oetf(clamp(fromLab(vec3(L2, C2 * cos(h2), C2 * sin(h2))), 0.0, 1.0));
     }
+  }
+  if (uZone && uFocusMode == 3) {
+    // sọc chéo cho vùng nét, phủ màu cho vùng trước/sau – chỉ để xem, không mờ
+    vec3 zc = zoneD > 0.0 ? vec3(0.92, 0.36, 0.62) : vec3(0.27, 0.45, 0.95);
+    float stripe = step(0.5, fract((gl_FragCoord.x + gl_FragCoord.y) / 14.0));
+    vec3 inF = mix(c, vec3(0.30, 0.90, 0.45), 0.42 + 0.22 * stripe);
+    c = mix(inF, mix(c, zc, 0.55), zoneG);
+    coc = 0.0;
   }
   outColor = vec4(c, coc);
 }`;
@@ -294,7 +312,7 @@ export class Renderer {
     this.maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     this.p1 = this.#program(FRAG1, ['uImage', 'uLut', 'uLutSize', 'uIntensity', 'uHasLut', 'uSrcSRGB', 'uOrigin', 'uSize', 'uOriSize', 'uTheta', 'uK', 'uFlip', 'uBg',
       'uExposure', 'uContrast', 'uHighlights', 'uShadows', 'uSaturation', 'uTemp', 'uSplit', 'uFlash', 'uFlashC', 'uFlashR',
-      'uFocusMode', 'uFocusC', 'uFocusR', 'uFocusF', 'uDepth', 'uFocusDepth', 'uDepthRange', 'uMask', 'uCurves', 'uRegion', 'uLight', 'uLightOn', 'uSkinK', 'uSkinT', 'uSkinAI']);
+      'uFocusMode', 'uFocusC', 'uFocusR', 'uFocusF', 'uDepth', 'uFocusDepth', 'uDepthRange', 'uDepthEdge', 'uDepthFB', 'uZone', 'uMask', 'uCurves', 'uRegion', 'uLight', 'uLightOn', 'uSkinK', 'uSkinT', 'uSkinAI']);
     this.pb = this.#program(FRAGB, ['uSrc', 'uTexel', 'uRadius', 'uBoost']);
     this.depthTex = null;
     this.p2 = this.#program(FRAG2, ['uTex', 'uTexel', 'uSharpen', 'uOutSRGB', 'uSplit', 'uClarity', 'uClarityLod', 'uSun', 'uSunLod',
@@ -504,12 +522,15 @@ export class Renderer {
     gl.uniform2f(u.uFlashC, fc.cx, fc.cy); gl.uniform2f(u.uFlashR, fc.w / 2, fc.h / 2);
     const fm = { off: 0, radial: 1, band: 2, depth: 3 }[focus?.mode || 'off'] ?? 0;
     const useDepth = fm === 3 && this.depthTex;
-    const on = (fm === 1 || fm === 2 || useDepth) && focus.amount > 0;
+    const zone = !!(useDepth && focus.zone);
+    const on = (fm === 1 || fm === 2 || useDepth) && (focus.amount > 0 || zone);
     gl.uniform1i(u.uFocusMode, on ? fm : 0);
+    gl.uniform1i(u.uZone, zone ? 1 : 0);
     if (on) {
       gl.uniform2f(u.uFocusC, focus.cx, focus.cy);
       gl.uniform1f(u.uFocusR, focus.r); gl.uniform1f(u.uFocusF, Math.max(1, focus.feather));
-      gl.uniform1f(u.uFocusDepth, focus.depth ?? 0.5); gl.uniform1f(u.uDepthRange, Math.max(0.01, focus.range ?? 0.25));
+      gl.uniform1f(u.uFocusDepth, focus.depth ?? 0.5); gl.uniform1f(u.uDepthRange, Math.max(0.0, focus.range ?? 0.25));
+      gl.uniform1f(u.uDepthEdge, Math.max(0.005, focus.edge ?? 0.08)); gl.uniform2f(u.uDepthFB, focus.front ?? 1, focus.back ?? 1);
     }
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, useDepth ? this.depthTex : null); gl.uniform1i(u.uDepth, 2);
     const regionOn = !!(region && lut && this.maskTex && this.curves.get(region.curvesId));
@@ -526,7 +547,7 @@ export class Renderer {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     let srcTex = this.fboTex;
-    if (on) {   // lượt phông
+    if (on && !zone && focus.amount > 0) {   // lượt phông
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.fboTex);
       gl.generateMipmap(gl.TEXTURE_2D);
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo2);
