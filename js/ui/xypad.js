@@ -1,0 +1,166 @@
+// Ô chỉnh 2 chiều (chế độ "Nâng cao" của tab Màu): ngang = cường độ bộ màu, dọc = độ sáng.
+// Lưới chấm lấy màu từ chính ảnh; chạm vào thì ô phóng to và các chấm quanh ngón tay sáng lên theo.
+import { tick, unlock } from './feedback.js';
+
+const COLS = 13;
+
+export class XYPad {
+  /** @param {HTMLElement} host @param {{onInput:(x:number,y:number)=>void,onEnd?:()=>void,onReset?:()=>void,def:[number,number]}} o */
+  constructor(host, o) {
+    Object.assign(this, o);
+    this.host = host; this.x = o.def[0]; this.y = o.def[1];
+    this.gx = this.x; this.gy = this.y; this.glow = 0; this.touch = false; this.raf = 0;
+    this.cols = null; this.bg = null; this.disabled = false; this.lastTick = '';
+    this.canvas = document.createElement('canvas'); this.canvas.className = 'xy-canvas';
+    this.canvas.tabIndex = 0; this.canvas.setAttribute('role', 'slider');
+    host.appendChild(this.canvas);
+    this.ctx = this.canvas.getContext('2d');
+    this.#bind();
+    new ResizeObserver(() => this.draw()).observe(host);
+  }
+
+  /** x, y trong 0..1 (y = 1 là trên cùng) */
+  set(x, y) { this.x = x; this.y = y; if (!this.touch) { this.gx = x; this.gy = y; } this.draw(); }
+  setDisabled(d) { this.disabled = d; this.host.classList.toggle('disabled', d); this.draw(); }
+
+  /** Lấy màu từ ảnh (canvas thu nhỏ đã áp bộ màu): nền mờ + màu từng chấm. */
+  setSource(src) {
+    if (!src || !src.width) return;
+    const rows = this.#rows();
+    const g = document.createElement('canvas'); g.width = COLS; g.height = rows;
+    const c = g.getContext('2d', { willReadFrequently: true });
+    c.drawImage(src, 0, 0, COLS, rows);
+    this.cols = c.getImageData(0, 0, COLS, rows).data;
+    const b = document.createElement('canvas'); b.width = 48; b.height = 32;
+    b.getContext('2d').drawImage(src, 0, 0, 48, 32);
+    this.bg = b; this.draw();
+  }
+
+  #rows() { const r = this.host.getBoundingClientRect(); return Math.max(5, Math.round(COLS * (r.height || 150) / (r.width || 300))); }
+
+  #bind() {
+    const cv = this.canvas;
+    const pos = (e) => { const r = cv.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, 1 - (e.clientY - r.top) / r.height))]; };
+    let lastTap = 0, id = null;
+    cv.addEventListener('pointerdown', (e) => {
+      if (this.disabled || id !== null) return;
+      unlock(); id = e.pointerId; cv.setPointerCapture(id); e.preventDefault();
+      const now = performance.now();
+      if (now - lastTap < 300) { lastTap = 0; this.onReset?.(); return; }
+      lastTap = now;
+      this.touch = true; this.host.classList.add('active');
+      const [x, y] = pos(e); this.#move(x, y); this.#loop();
+    });
+    cv.addEventListener('pointermove', (e) => { if (e.pointerId !== id || !this.touch) return; const [x, y] = pos(e); this.#move(x, y); });
+    const end = (e) => {
+      if (e.pointerId !== id) return; id = null;
+      if (!this.touch) return;
+      this.touch = false; this.host.classList.remove('active'); this.onEnd?.(); this.#loop();
+    };
+    cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end); cv.addEventListener('lostpointercapture', end);
+    cv.addEventListener('keydown', (e) => {
+      if (this.disabled) return;
+      const d = { ArrowLeft: [-0.02, 0], ArrowRight: [0.02, 0], ArrowUp: [0, 0.02], ArrowDown: [0, -0.02] }[e.key];
+      if (!d) return; e.preventDefault();
+      this.#move(Math.min(1, Math.max(0, this.x + d[0])), Math.min(1, Math.max(0, this.y + d[1]))); this.onEnd?.();
+    });
+  }
+
+  #move(x, y) {
+    this.x = x; this.y = y;
+    const k = Math.round(x * 10) + ':' + Math.round(y * 10);
+    if (k !== this.lastTick) { if (this.lastTick) tick(false); this.lastTick = k; }
+    this.onInput(x, y);
+  }
+
+  // chạy khung hình khi đang chạm (đốm sáng đuổi theo ngón tay) và lúc tắt dần
+  #loop() {
+    if (this.raf) return;
+    let last = performance.now();
+    const f = (now) => {
+      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      const a = 1 - Math.pow(0.0005, dt);
+      this.gx += (this.x - this.gx) * a; this.gy += (this.y - this.gy) * a;
+      this.glow += ((this.touch ? 1 : 0) - this.glow) * (1 - Math.pow(0.002, dt));
+      this.draw();
+      const busy = this.touch || this.glow > 0.01 || Math.abs(this.x - this.gx) + Math.abs(this.y - this.gy) > 0.001;
+      this.raf = busy ? requestAnimationFrame(f) : 0;
+      if (!busy) { this.glow = 0; this.gx = this.x; this.gy = this.y; this.draw(); }
+    };
+    this.raf = requestAnimationFrame(f);
+  }
+
+  draw() {
+    const cv = this.canvas, r = this.host.getBoundingClientRect();
+    if (!r.width) return;
+    const dpr = Math.min(3, devicePixelRatio || 1), W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    const g = this.ctx, rows = this.#rows();
+    g.clearRect(0, 0, W, H);
+    // nền: ảnh mờ + tối dần xuống dưới
+    if (this.bg) { g.save(); g.filter = `blur(${Math.round(18 * dpr)}px) saturate(1.3)`; g.drawImage(this.bg, -W * 0.1, -H * 0.1, W * 1.2, H * 1.2); g.restore(); }
+    else { g.fillStyle = '#3a3438'; g.fillRect(0, 0, W, H); }
+    const sh = g.createLinearGradient(0, 0, 0, H);
+    sh.addColorStop(0, 'rgba(10,8,12,0.28)'); sh.addColorStop(1, 'rgba(10,8,12,0.78)');
+    g.fillStyle = sh; g.fillRect(0, 0, W, H);
+    // đốm sáng mềm dưới ngón tay
+    const fx = this.gx * W, fy = (1 - this.gy) * H;
+    if (this.glow > 0.01) {
+      const rg = g.createRadialGradient(fx, fy, 0, fx, fy, W * 0.45);
+      rg.addColorStop(0, `rgba(255,236,226,${0.28 * this.glow})`); rg.addColorStop(1, 'rgba(255,236,226,0)');
+      g.fillStyle = rg; g.fillRect(0, 0, W, H);
+    }
+    // lưới chấm
+    const padX = W * 0.07, padY = H * 0.1, sx = (W - 2 * padX) / (COLS - 1), sy = (H - 2 * padY) / (rows - 1), base = 1.9 * dpr;
+    const sig = Math.max(sx, sy) * 2.1;
+    for (let j = 0; j < rows; j++) {
+      for (let i = 0; i < COLS; i++) {
+        const x = padX + i * sx, y = padY + j * sy;
+        let cr = 235, cg = 225, cb = 220;
+        if (this.cols && j < this.cols.length / (COLS * 4)) { const q = (j * COLS + i) * 4; cr = this.cols[q]; cg = this.cols[q + 1]; cb = this.cols[q + 2]; }
+        // màu ảnh pha trắng cho chấm sáng rõ trên nền tối
+        const m = 0.5, R = cr + (255 - cr) * m, G = cg + (255 - cg) * m, B = cb + (255 - cb) * m;
+        const d2 = ((x - fx) ** 2 + (y - fy) ** 2) / (sig * sig), near = Math.exp(-d2) * this.glow;
+        const fade = 0.78 - 0.5 * (j / (rows - 1));
+        g.fillStyle = `rgba(${R | 0},${G | 0},${B | 0},${Math.min(1, fade + near * 0.6)})`;
+        g.beginPath(); g.arc(x, y, base * (1 + near * 2.6), 0, Math.PI * 2); g.fill();
+      }
+    }
+    // điểm mặc định (vòng rỗng) và vị trí hiện tại
+    const dx = padX + this.def[0] * (W - 2 * padX), dy = padY + (1 - this.def[1]) * (H - 2 * padY);
+    g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 1.4 * dpr;
+    g.beginPath(); g.arc(dx, dy, 4.2 * dpr, 0, Math.PI * 2); g.stroke();
+    const kx = padX + this.gx * (W - 2 * padX), ky = padY + (1 - this.gy) * (H - 2 * padY);
+    const kr = (5 + 15 * this.glow) * dpr;
+    g.save(); g.shadowColor = `rgba(255,255,255,${0.35 + 0.5 * this.glow})`; g.shadowBlur = (6 + 22 * this.glow) * dpr;
+    g.fillStyle = 'rgba(255,255,255,0.96)'; g.beginPath(); g.arc(kx, ky, kr, 0, Math.PI * 2); g.fill(); g.restore();
+    if (this.disabled) { g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(0, 0, W, H); }
+  }
+}
+
+/** Thanh nhiệt màu: rãnh xanh lạnh → cam ấm, núm tròn trắng. Giá trị -100..100. */
+export class TempSlider {
+  constructor(host, o) {
+    Object.assign(this, o); this.host = host; this.value = 0;
+    host.setAttribute('role', 'slider'); host.tabIndex = 0;
+    host.setAttribute('aria-valuemin', '-100'); host.setAttribute('aria-valuemax', '100');
+    host.innerHTML = '<i class="gs-knob"></i>';
+    this.knob = host.firstChild;
+    let id = null, lastTap = 0;
+    const val = (e) => { const r = host.getBoundingClientRect(), k = r.height / 2; return Math.round(((Math.min(r.width - k, Math.max(k, e.clientX - r.left)) - k) / (r.width - 2 * k)) * 200 - 100); };
+    host.addEventListener('pointerdown', (e) => {
+      if (id !== null) return; unlock(); id = e.pointerId; host.setPointerCapture(id); e.preventDefault();
+      const now = performance.now(); if (now - lastTap < 300) { lastTap = 0; this.#emit(0); this.onEnd?.(); return; } lastTap = now;
+      host.classList.add('active'); this.#emit(val(e));
+    });
+    host.addEventListener('pointermove', (e) => { if (e.pointerId === id) this.#emit(val(e)); });
+    const end = (e) => { if (e.pointerId !== id) return; id = null; host.classList.remove('active'); this.onEnd?.(); };
+    host.addEventListener('pointerup', end); host.addEventListener('pointercancel', end);
+    host.addEventListener('keydown', (e) => {
+      const d = e.key === 'ArrowLeft' ? -5 : e.key === 'ArrowRight' ? 5 : 0; if (!d) return;
+      e.preventDefault(); this.#emit(Math.max(-100, Math.min(100, this.value + d))); this.onEnd?.();
+    });
+  }
+  #emit(v) { if (v === this.value) return; if (v % 10 === 0) tick(v === 0); this.set(v); this.onInput(v); }
+  set(v) { this.value = v; this.host.style.setProperty('--t', String((v + 100) / 200)); this.host.setAttribute('aria-valuenow', String(v)); }
+}

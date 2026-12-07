@@ -3,6 +3,7 @@ import { Renderer, DEFAULT_ADJUST } from './gl.js';
 import { decode, shrink, detectColorSpace, injectIcc, fileName, readCamera, isPocket } from './image-io.js';
 import { RATIOS, oriSize, rotatedHalf, inside, fit, maxRect } from './geom.js';
 import { Dial } from './ui/dial.js';
+import { XYPad, TempSlider } from './ui/xypad.js';
 import * as AI from './ai/segment.js';
 import * as Depth from './ai/depth.js';
 import { lightMap } from './ai/light.js';
@@ -72,7 +73,7 @@ const state = {
   skin: { tone: 'off', k: 60 }, proSec: 'da', up: 'off', upInstalled: false,
   bokeh: { mode: 'off', cx: 0, cy: 0, size: 22, feather: 35, amount: 50 }, bokehParam: 'amount',
 };
-let view, thumbR, p3Icc, dialI, dialA, dialS, dialB;
+let view, thumbR, p3Icc, dialI, dialA, dialS, dialB, pad, tempS;
 
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -235,9 +236,57 @@ function renderThumbs(delay = 0) {
       const s = Math.max(cv.width / ori[0], cv.height / ori[1]), w = ori[0] * s, h = ori[1] * s;
       ctx.drawImage(thumbR.canvas, (cv.width - w) / 2, (cv.height - h) / 2, w, h);
     }
+    padSource();
   }, delay);
 }
 
+
+// ---------- tab Màu – nâng cao: ô XY (ngang = cường độ, dọc = phơi sáng) + thanh nhiệt độ ----------
+function padSync() {
+  if (!pad) return;
+  pad.set(state.lookId ? state.intensity[state.lookId] / 100 : 0, (state.adjust.exposure + 100) / 200);
+  tempS.set(state.adjust.temperature);
+  $('#xy-exp').textContent = 'Sáng ' + sign(state.adjust.exposure);
+  $('#xy-temp-value').textContent = sign(state.adjust.temperature);
+}
+function padSource() {
+  if (!pad || !state.adv) return;
+  const card = $$('.look').find((c) => (c.dataset.id || null) === state.lookId);
+  pad.setSource(card?.querySelector('canvas'));
+}
+function applyAdv() {
+  $('#btn-adv').setAttribute('aria-pressed', String(state.adv));
+  $('#intensity').style.display = state.adv ? 'none' : '';
+  $('#xy-wrap').hidden = !state.adv;
+  if (state.adv) { padSync(); padSource(); requestAnimationFrame(() => pad.draw()); } else dialI.draw();
+}
+function initAdv() {
+  state.adv = store.get('stl-adv') === '1';
+  pad = new XYPad($('#xy-pad'), {
+    def: [1, 0.5],
+    onInput: (x, y) => {
+      if (state.lookId) { const v = Math.round(x * 100); state.intensity[state.lookId] = v; dialI.set(v); showValue($('#intensity-value'), String(v), '%'); }
+      state.adjust.exposure = Math.round(y * 200 - 100);
+      if (state.adjustParam === 'exposure') dialA.set(state.adjust.exposure);
+      refreshAdjustUI(); draw();
+    },
+    onEnd: () => { renderThumbs(120); commit(); },
+    onReset: () => {
+      if (state.lookId) state.intensity[state.lookId] = 100;
+      state.adjust.exposure = 0; refreshAll(); commit();
+    },
+  });
+  tempS = new TempSlider($('#xy-temp'), {
+    onInput: (v) => {
+      state.adjust.temperature = v;
+      if (state.adjustParam === 'temperature') dialA.set(v);
+      refreshAdjustUI(); draw();
+    },
+    onEnd: () => { renderThumbs(120); commit(); },
+  });
+  $('#btn-adv').addEventListener('click', () => { state.adv = !state.adv; store.set('stl-adv', state.adv ? '1' : '0'); applyAdv(); });
+  applyAdv();
+}
 
 function selectLook(id) {
   state.lookId = id;
@@ -249,7 +298,7 @@ function selectLook(id) {
   $('#intensity').classList.toggle('disabled', !l);
   dialI.set(l ? state.intensity[id] : 0);
   showValue($('#intensity-value'), String(l ? state.intensity[id] : 0), '%');
-  layoutSplit(); draw(); ensureRegions();
+  layoutSplit(); draw(); ensureRegions(); padSync(); padSource();
 }
 
 /**
@@ -397,6 +446,7 @@ function refreshAdjustUI() {
   }
   showValue($('#adjust-value'), sign(state.adjust[state.adjustParam]));
   $('#btn-cmp-one').disabled = !state.adjust[state.adjustParam];
+  padSync();
 }
 /** Nút so sánh một thông số (cạnh số hiển thị): giữ để xem ảnh khi thông số đang chọn về 0, các chỉnh khác giữ nguyên. */
 function initCmpOne() {
@@ -1396,6 +1446,7 @@ async function main() {
     onInput: (v) => { state.bokeh[state.bokehParam] = v; showValue($('#bokeh-value'), String(v)); layoutFocus(true); draw(); },
   });
   dialB.onEnd = () => commit();
+  initAdv();
   initTabs(); initGestures(); initSplit(); initCropDrag(); buildAdjust(); buildRatios(); initBokeh(); refreshBokehUI(); buildSkin(); refreshSkinUI();
   const input = $('#file');
   for (const b of $$('[data-open]')) b.addEventListener('click', () => { input.dataset.append = ''; input.click(); });
