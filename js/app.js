@@ -259,6 +259,8 @@ function applyAdv() {
   $('#intensity').style.display = state.adv ? 'none' : '';
   $('#xy-wrap').hidden = !state.adv;
   if (state.adv) { padSync(); padSource(); requestAnimationFrame(() => pad.draw()); } else dialI.draw();
+  // bảng cao/thấp theo chế độ: đo lại để ảnh co/giãn theo (không giữ chiều cao lớn nhất của chế độ kia)
+  refPanel = 0; requestAnimationFrame(() => { fitCanvas(); draw(); });
 }
 function initAdv() {
   state.adv = store.get('stl-adv') === '1';
