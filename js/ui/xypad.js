@@ -2,7 +2,7 @@
 // Lưới chấm lấy màu từ chính ảnh; chạm vào thì ô phóng to và các chấm quanh ngón tay sáng lên theo.
 import { tick, unlock } from './feedback.js';
 
-const COLS = 13;
+const COLS = 9, PAD = 0.1;
 
 export class XYPad {
   /** @param {HTMLElement} host @param {{onInput:(x:number,y:number)=>void,onEnd?:()=>void,onReset?:()=>void,def:[number,number]}} o */
@@ -20,7 +20,7 @@ export class XYPad {
   }
 
   /** x, y trong 0..1 (y = 1 là trên cùng) */
-  set(x, y) { this.x = x; this.y = y; if (!this.touch) { this.gx = x; this.gy = y; } this.draw(); }
+  set(x, y) { this.x = x; this.y = y; if (!this.touch) { this.gx = x; this.gy = y; this.draw(); } }
   setDisabled(d) { this.disabled = d; this.host.classList.toggle('disabled', d); this.draw(); }
 
   /** Lấy màu từ ảnh (canvas thu nhỏ đã áp bộ màu): nền mờ + màu từng chấm. */
@@ -36,11 +36,11 @@ export class XYPad {
     this.bg = b; this.draw();
   }
 
-  #rows() { const r = this.host.getBoundingClientRect(); return Math.max(5, Math.round(COLS * (r.height || 150) / (r.width || 300))); }
+  #rows() { const w = this.host.offsetWidth || 150, h = this.host.offsetHeight || 150; return Math.max(5, Math.round(COLS * h / w)); }
 
   #bind() {
     const cv = this.canvas;
-    const pos = (e) => { const r = cv.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, 1 - (e.clientY - r.top) / r.height))]; };
+    const pos = (e) => { const r = cv.getBoundingClientRect(), px = r.width * PAD, py = r.height * PAD; return [Math.min(1, Math.max(0, (e.clientX - r.left - px) / (r.width - 2 * px))), Math.min(1, Math.max(0, 1 - (e.clientY - r.top - py) / (r.height - 2 * py)))]; };
     let lastTap = 0, id = null;
     cv.addEventListener('pointerdown', (e) => {
       if (this.disabled || id !== null) return;
@@ -48,6 +48,8 @@ export class XYPad {
       const now = performance.now();
       if (now - lastTap < 300) { lastTap = 0; this.onReset?.(); return; }
       lastTap = now;
+      const r0 = cv.getBoundingClientRect();
+      this.host.style.transformOrigin = `${((e.clientX - r0.left) / r0.width * 100).toFixed(1)}% ${((e.clientY - r0.top) / r0.height * 100).toFixed(1)}%`;
       this.touch = true; this.host.classList.add('active');
       const [x, y] = pos(e); this.#move(x, y); this.#loop();
     });
@@ -79,7 +81,7 @@ export class XYPad {
     let last = performance.now();
     const f = (now) => {
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
-      const a = 1 - Math.pow(0.0005, dt);
+      const a = 1 - Math.exp(-dt / 0.035);
       this.gx += (this.x - this.gx) * a; this.gy += (this.y - this.gy) * a;
       this.glow += ((this.touch ? 1 : 0) - this.glow) * (1 - Math.pow(0.002, dt));
       this.draw();
@@ -91,18 +93,23 @@ export class XYPad {
   }
 
   draw() {
-    const cv = this.canvas, r = this.host.getBoundingClientRect();
+    const cv = this.canvas, r = { width: this.host.offsetWidth, height: this.host.offsetHeight };
     if (!r.width) return;
-    const dpr = Math.min(3, devicePixelRatio || 1), W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
+    const dpr = Math.min(3, devicePixelRatio || 1) * 1.33, W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
     const g = this.ctx, rows = this.#rows();
     g.clearRect(0, 0, W, H);
     // nền: ảnh mờ + tối dần xuống dưới
-    if (this.bg) { g.save(); g.filter = `blur(${Math.round(18 * dpr)}px) saturate(1.3)`; g.drawImage(this.bg, -W * 0.1, -H * 0.1, W * 1.2, H * 1.2); g.restore(); }
-    else { g.fillStyle = '#3a3438'; g.fillRect(0, 0, W, H); }
-    const sh = g.createLinearGradient(0, 0, 0, H);
-    sh.addColorStop(0, 'rgba(10,8,12,0.28)'); sh.addColorStop(1, 'rgba(10,8,12,0.78)');
-    g.fillStyle = sh; g.fillRect(0, 0, W, H);
+    if (!this.bgc || this.bgc.width !== W || this.bgc.height !== H || this.bgKey !== this.bg) {
+      const c = this.bgc || (this.bgc = document.createElement('canvas')); c.width = W; c.height = H; this.bgKey = this.bg;
+      const b = c.getContext('2d');
+      if (this.bg) { b.filter = `blur(${Math.round(18 * dpr)}px) saturate(1.3)`; b.drawImage(this.bg, -W * 0.1, -H * 0.1, W * 1.2, H * 1.2); b.filter = 'none'; }
+      else { b.fillStyle = '#3a3438'; b.fillRect(0, 0, W, H); }
+      const sh = b.createLinearGradient(0, 0, 0, H);
+      sh.addColorStop(0, 'rgba(10,8,12,0.28)'); sh.addColorStop(1, 'rgba(10,8,12,0.78)');
+      b.fillStyle = sh; b.fillRect(0, 0, W, H);
+    }
+    g.drawImage(this.bgc, 0, 0);
     // đốm sáng mềm dưới ngón tay
     const fx = this.gx * W, fy = (1 - this.gy) * H;
     if (this.glow > 0.01) {
@@ -111,7 +118,7 @@ export class XYPad {
       g.fillStyle = rg; g.fillRect(0, 0, W, H);
     }
     // lưới chấm
-    const padX = W * 0.07, padY = H * 0.1, sx = (W - 2 * padX) / (COLS - 1), sy = (H - 2 * padY) / (rows - 1), base = 1.9 * dpr;
+    const padX = W * PAD, padY = H * PAD, sx = (W - 2 * padX) / (COLS - 1), sy = (H - 2 * padY) / (rows - 1), base = 1.9 * dpr;
     const sig = Math.max(sx, sy) * 2.1;
     for (let j = 0; j < rows; j++) {
       for (let i = 0; i < COLS; i++) {
@@ -130,7 +137,7 @@ export class XYPad {
     const dx = padX + this.def[0] * (W - 2 * padX), dy = padY + (1 - this.def[1]) * (H - 2 * padY);
     g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 1.4 * dpr;
     g.beginPath(); g.arc(dx, dy, 4.2 * dpr, 0, Math.PI * 2); g.stroke();
-    const kx = padX + this.gx * (W - 2 * padX), ky = padY + (1 - this.gy) * (H - 2 * padY);
+    const kx = padX + this.x * (W - 2 * padX), ky = padY + (1 - this.y) * (H - 2 * padY);
     const kr = (5 + 15 * this.glow) * dpr;
     g.save(); g.shadowColor = `rgba(255,255,255,${0.35 + 0.5 * this.glow})`; g.shadowBlur = (6 + 22 * this.glow) * dpr;
     g.fillStyle = 'rgba(255,255,255,0.96)'; g.beginPath(); g.arc(kx, ky, kr, 0, Math.PI * 2); g.fill(); g.restore();

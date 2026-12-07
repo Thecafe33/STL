@@ -360,15 +360,15 @@ body:not(.has-image) #btn-split, .cropping #btn-split { display: none; }
 .adv-btn[aria-pressed="true"] { background: var(--ink); color: var(--ink-text); border-color: transparent; }
 .xy-wrap { display: flex; flex-direction: column; gap: 8px; padding: 2px 4px 0; }
 .xy-wrap[hidden] { display: none; }
-.xy-pad { position: relative; height: clamp(92px, 13.5vh, 128px); border-radius: 22px; overflow: hidden; touch-action: none;
+.xy-pad { position: relative; align-self: center; width: clamp(120px, 15.5vh, 150px); aspect-ratio: 1; border-radius: 22px; overflow: hidden; touch-action: none;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 6px 18px -10px rgba(0, 0, 0, 0.5);
-  transform-origin: 50% 100%; transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease; z-index: 1; }
-.xy-pad.active { transform: scale(1.07) translateY(-10px); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28), 0 18px 40px -12px rgba(0, 0, 0, 0.65); }
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease; z-index: 3; will-change: transform; }
+.xy-pad.active { transform: scale(1.32); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28), 0 18px 40px -12px rgba(0, 0, 0, 0.65); }
 .xy-pad.disabled { pointer-events: none; }
 .xy-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; outline: none; }
 .xy-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); padding: 0 6px; }
 .xy-num { font-size: 12px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; min-width: 34px; text-align: right; }
-.xy-temp { display: flex; align-items: center; gap: 10px; padding: 0 4px; }
+.xy-temp { display: flex; align-items: center; gap: 10px; padding: 0 4px; align-self: center; width: min(100%, 320px); }
 .xy-lab { font-size: 12px; font-weight: 600; color: var(--muted); flex: none; }
 .glow-slider { --t: 0.5; position: relative; flex: 1; height: 30px; border-radius: 999px; touch-action: none; cursor: pointer; outline: none;
   background: linear-gradient(90deg, #5d7fa8, #a7b4c4 45%, #d9b59a 55%, #e08a52);
