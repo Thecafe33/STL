@@ -72,7 +72,7 @@ const state = {
   split: -1,                      // thanh gạt so sánh: -1 tắt, 0..1 vị trí
   ai: { installed: false, weights: null, light: null, forImage: null, running: null },
   skin: { tone: 'off', k: 60 }, proSec: 'da', up: 'off', upInstalled: false,
-  bokeh: { mode: 'off', cx: 0, cy: 0, size: 22, feather: 35, amount: 50, depth: 0.5, nl: 0.04, nr: 0.2, fl: 0.05, fr: 0.3, front: 55, back: 75 }, bokehParam: 'amount', bokehPick: false,
+  bokeh: { mode: 'off', cx: 0, cy: 0, size: 22, feather: 35, amount: 40, depth: 0.5, nl: 0.04, nr: 0.2, fl: 0.05, fr: 0.3, front: 55, back: 75 }, bokehParam: 'amount', bokehPick: false,
   lens: { zone: false, peek: false, running: null },   // xoá phông ống kính: xem vùng nét (bật cố định / tạm khi kéo)
 };
 let view, thumbR, p3Icc, dialI, dialA, dialS, dialB, pad, tempS, ruler;
@@ -1386,7 +1386,7 @@ function refreshSkinUI() {
 // ---------- phông (xoá phông) ----------
 const BOKEH_P = { amount: ['Độ mờ', 0, 100], size: ['Vùng nét', 2, 100], feather: ['Chuyển', 5, 100] };
 // ống kính (AI độ sâu): "Vùng" = thước độ sâu (giãn / thu vùng nét và dải mờ từng phía), còn lại là núm xoay
-const LENS_P = { zone: ['Vùng nét'], amount: ['Độ mờ', 0, 100], front: ['Mờ trước', 0, 100], back: ['Mờ sau', 0, 100] };
+const LENS_P = { amount: ['Độ mờ', 0, 100], front: ['Mờ trước', 0, 100], back: ['Mờ sau', 0, 100], zone: ['Vùng nét', 0, 100] };
 const LENS_DEF = { amount: 40, front: 55, back: 75 };
 const MODE_LABEL = { radial: '◎ Tròn', band: '☰ Dải', depth: '✦ Ống kính' };
 const lensP = () => state.bokeh.mode === 'depth' ? LENS_P : BOKEH_P;
@@ -1460,7 +1460,7 @@ function layoutFocus(show) {
 function rulerState() { const b = state.bokeh; return { c: b.depth ?? 0.5, nl: b.nl ?? 0.04, nr: b.nr ?? 0.2, fl: b.fl ?? 0.05, fr: b.fr ?? 0.3 }; }
 function refreshBokehUI() {
   const b = state.bokeh, P = lensP(), depth = b.mode === 'depth';
-  if (!P[state.bokehParam]) state.bokehParam = depth ? 'zone' : 'amount';
+  if (!P[state.bokehParam]) state.bokehParam = 'amount';
   // 1 tầng: chưa chọn kiểu (hoặc bấm nút kiểu) thì hiện hàng kiểu, còn lại hiện hàng thông số
   const pick = b.mode === 'off' || state.bokehPick;
   $('#bokeh-modes').hidden = !pick; $('#bokeh-params').hidden = pick;
@@ -1470,13 +1470,16 @@ function refreshBokehUI() {
   const wrap = $('#bokeh-params');
   if (wrap.dataset.set !== b.mode) {
     wrap.dataset.set = b.mode;
+    // hàng núm tròn: luôn thấy số của từng thông số, chạm núm nào thì thanh bên dưới chỉnh núm đó
     wrap.replaceChildren(...Object.entries(P).map(([k, [label]]) => {
-      const c = document.createElement('button'); c.className = 'chip'; c.dataset.p = k; c.textContent = label;
+      const c = document.createElement('button'); c.className = 'knob'; c.dataset.p = k; c.type = 'button';
+      c.innerHTML = '<span class="knob-ring"><svg viewBox="0 0 40 40" aria-hidden="true"><circle class="kt" cx="20" cy="20" r="16"/><circle class="ka" cx="20" cy="20" r="16" pathLength="100"/></svg><b class="kv"></b></span><span class="kl"></span>';
+      c.querySelector('.kl').textContent = label;
       c.addEventListener('click', () => { state.bokehParam = k; refreshBokehUI(); });
       return c;
     }));
   }
-  for (const c of $$('#bokeh-params .chip')) c.classList.toggle('active', c.dataset.p === state.bokehParam);
+  refreshKnobs();
   const eye = $('#lens-eye'); eye.hidden = !depth; eye.setAttribute('aria-pressed', String(!!state.lens.zone));
   const it = batch.items[batch.active], waiting = depth && !it?.lens, isZone = depth && state.bokehParam === 'zone';
   $('#bokeh-title').textContent = P[state.bokehParam][0];
@@ -1493,10 +1496,23 @@ function refreshBokehUI() {
   const off = b.mode === 'off';
   $('#bokeh-dial-wrap').classList.toggle('disabled', off || waiting);
   $('#lens-ruler-wrap').classList.toggle('disabled', waiting);
-  for (const c of $$('#bokeh-params .chip')) c.disabled = waiting;
+  for (const c of $$('#bokeh-params .knob')) c.disabled = waiting;
   $('#bokeh-note').textContent = pick ? (off ? 'Chọn kiểu xoá phông' : 'Đổi kiểu xoá phông')
     : depth ? (state.lens.running ? 'Đang đo độ sâu…' : !state.ai.installed ? 'Cần mô-đun AI' : waiting ? 'Chưa có độ sâu' : isZone ? 'Kéo mép' : 'Chạm ảnh để lấy nét')
     : 'Chạm hoặc kéo trên ảnh';
+}
+function knobValue(k) {
+  const b = state.bokeh;
+  return k === 'zone' ? Math.round(Math.min(1, (b.nl ?? 0.04) + (b.fl ?? 0.05)) * 100) : b[k];
+}
+function refreshKnobs() {
+  const P = lensP();
+  for (const c of $$('#bokeh-params .knob')) {
+    const k = c.dataset.p, v = knobValue(k), max = P[k]?.[2] ?? 100;
+    c.classList.toggle('active', k === state.bokehParam);
+    c.querySelector('.kv').textContent = v;
+    c.querySelector('.ka').style.strokeDasharray = `${Math.max(0, Math.min(100, v / max * 100))} 100`;
+  }
 }
 function lensFocusDef() { const L = batch.items[batch.active]?.lens; return L ? (L.subj ?? L.center ?? 0.5) : 0.5; }
 function initBokeh() {
@@ -1504,14 +1520,14 @@ function initBokeh() {
     if (c.dataset.mode === 'depth' && !depthReady()) { await installAi(); if (!depthReady()) return; }
     const changed = state.bokeh.mode !== c.dataset.mode;
     state.bokeh.mode = c.dataset.mode; state.bokehPick = false;
-    if (changed) state.bokehParam = c.dataset.mode === 'depth' ? 'zone' : 'amount';
+    if (changed) state.bokehParam = 'amount';
     refreshBokehUI(); layoutFocus(true); draw(); commit(true);
     if (c.dataset.mode === 'depth') { ensureLens(); showHint('lens', 'Chạm vào ảnh để lấy nét · kéo mép thước để giãn / thu vùng nét'); }
   });
   $('#bokeh-mode-btn').addEventListener('click', () => { state.bokehPick = true; refreshBokehUI(); });
   $('#lens-eye').addEventListener('click', () => { state.lens.zone = !state.lens.zone; refreshBokehUI(); draw(); });
   ruler = new LensRuler($('#lens-ruler'), {
-    onInput: (r) => { Object.assign(state.bokeh, { depth: r.c, nl: r.nl, nr: r.nr, fl: r.fl, fr: r.fr }); lensPeek(true); draw(); },
+    onInput: (r) => { Object.assign(state.bokeh, { depth: r.c, nl: r.nl, nr: r.nr, fl: r.fl, fr: r.fr }); refreshKnobs(); lensPeek(true); draw(); },
     onEnd: () => { lensPeek(false); commit(); },
   });
 }
@@ -1619,7 +1635,7 @@ async function main() {
       const k = state.bokehParam;
       state.bokeh[k] = v;
       if (state.bokeh.mode === 'depth' && k !== 'amount') lensPeek(true);
-      showValue($('#bokeh-value'), String(v)); layoutFocus(true); draw();
+      showValue($('#bokeh-value'), String(v)); refreshKnobs(); layoutFocus(true); draw();
     },
   });
   dialB.onEnd = () => { if (state.lens.peek) lensPeek(false); commit(); };

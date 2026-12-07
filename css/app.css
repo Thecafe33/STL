@@ -389,3 +389,17 @@ body:not(.has-image) #btn-split, .cropping #btn-split { display: none; }
 .ruler-canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: ew-resize; }
 #lens-eye[aria-pressed="true"] { background: var(--text); color: var(--bg, #000); }
 .chips[hidden] { display: none; }
+
+/* hàng núm tròn (xoá phông): giá trị luôn hiện, núm đang chọn sáng lên */
+#bokeh-params { justify-content: space-around; gap: 2px; }
+.knob { flex: none; background: none; border: 0; padding: 2px 4px; display: flex; flex-direction: column; align-items: center; gap: 3px;
+  color: var(--muted); font-size: 11.5px; font-weight: 600; }
+.knob-ring { position: relative; width: 42px; height: 42px; display: grid; place-items: center; }
+.knob-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.knob .kt { fill: none; stroke: var(--glass-stroke); stroke-width: 3; }
+.knob .ka { fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; opacity: .55; }
+.knob .kv { font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.knob.active { color: var(--text); }
+.knob.active .ka { opacity: 1; }
+.knob.active .knob-ring { background: var(--glass-2); border-radius: 50%; box-shadow: 0 0 0 1.5px var(--text); }
+.knob:disabled { opacity: .35; }
