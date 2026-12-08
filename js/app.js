@@ -234,6 +234,7 @@ async function refThumbURL(file) {
 /** Ô ảnh mẫu ở góc trên trái khung ảnh khi đang dùng màu ghép – để so màu ngay. */
 function syncMatchRef() {
   const box = $('#match-ref'), l = state.looks.find((x) => x.id === state.lookId);
+  if (!box) return;
   const show = !!(l?.ref && state.preview && state.tab !== 'tab-crop' && !state.showOriginal);
   box.hidden = !show;
   if (!show) return;
@@ -501,7 +502,7 @@ function selectLook(id) {
   $('#look-title').textContent = l ? l.ten : 'Gốc';
   $('#look-note').textContent = l ? l.ghi_chu : 'Ảnh gốc, chưa áp bộ màu';
   $('#look-note').classList.remove('expanded');
-  $('#btn-keep').hidden = !l?.temp;
+  const kb = $('#btn-keep'); if (kb) kb.hidden = !l?.temp;
   syncMatchRef();
   $('#intensity').classList.toggle('disabled', !l);
   dialI.set(l ? state.intensity[id] : 0);
@@ -1819,6 +1820,11 @@ function initSplit() {
 }
 
 async function main() {
+  // trang (index.html) cũ hơn mã app – thường do máy chủ cập nhật lệch nhau: tải lại 1 lần để lấy trang mới
+  if (!$('#match-ref') || !$('#btn-keep')) {
+    let again = false; try { again = sessionStorage.getItem('stl-stale') === '1'; sessionStorage.setItem('stl-stale', '1'); } catch {}
+    if (!again) { location.reload(); return; }
+  } else { try { sessionStorage.removeItem('stl-stale'); } catch {} }
   initTheme();
   try {
     view = new Renderer($('#view'), { displayP3: true });
@@ -1863,18 +1869,21 @@ async function main() {
   initVideoBar(); initCmpOne();
   $('#btn-undo').addEventListener('click', () => history.i > 0 && restore(history.i - 1));
   $('#btn-redo').addEventListener('click', () => history.i < history.list.length - 1 && restore(history.i + 1));
-  $('#btn-keep').addEventListener('click', saveTempMatch);
+  $('#btn-keep')?.addEventListener('click', saveTempMatch);
   const mr = $('#match-ref');
-  for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'dblclick']) mr.addEventListener(ev, (e) => e.stopPropagation());
-  mr.addEventListener('click', (e) => { e.stopPropagation(); mr.classList.toggle('big'); });
+  if (mr) {
+    for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'dblclick']) mr.addEventListener(ev, (e) => e.stopPropagation());
+    mr.addEventListener('click', (e) => { e.stopPropagation(); mr.classList.toggle('big'); });
+  }
   $('#look-note').addEventListener('click', (e) => e.currentTarget.classList.toggle('expanded'));
   new ResizeObserver(() => { fitCanvas(); draw(); }).observe($('#viewer'));
   addEventListener('resize', () => { refPanel = 0; });   // xoay máy / đổi cỡ cửa sổ: đo lại
 
-  state.ai.installed = await AI.isInstalled();
-  $('#ai-note').addEventListener('click', installAi);
-  await loadLooks();
+  // danh sách màu dựng trước mọi thứ khác có thể lỗi / chờ lâu (kiểm tra mô-đun AI…)
+  try { await loadLooks(); } catch (e) { console.error('nạp bộ màu lỗi', e); }
   buildCards();
+  try { state.ai.installed = await AI.isInstalled(); } catch { state.ai.installed = false; }
+  $('#ai-note').addEventListener('click', installAi);
   state.lookId = null;
   selectLook(state.lookId); selectAdjust('exposure'); refreshCropUI();
   requestAnimationFrame(() => { const c = $('.look.active'); if (c) centerCard(c, false); });
