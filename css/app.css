@@ -296,6 +296,17 @@ code { font-size: 0.92em; }
 .export-sub { font-size: 12px; color: var(--muted); }
 .export-warn { font-size: 12px; color: var(--marker); font-weight: 600; }
 .btn.small { min-height: 34px; padding: 6px 14px; }
+/* sửa màu ghép */
+.edit-btn { background: var(--glass-2); color: var(--text); border-color: var(--glass-stroke); }
+.match-edit { display: flex; gap: 12px; align-items: center; }
+.match-edit img { width: 64px; height: 64px; object-fit: cover; border-radius: 12px; flex: none; background: var(--glass-2); }
+.match-edit img:not([src]), .match-edit img[src=""] { display: none; }
+.match-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); }
+.match-name input { font: inherit; font-size: 16px; color: var(--text); background: var(--glass-2); border: 1px solid var(--glass-stroke); border-radius: 14px; padding: 10px 12px; outline: none; }
+.match-name input:focus { border-color: var(--text); }
+.sheet-row { display: flex; gap: 8px; }
+.sheet-row .btn { flex: 1; }
+.btn.danger { color: #ff6b6b; }
 
 /* tab ✦ : tông da + xoá phông */
 .tab-star { display: grid; place-items: center; padding: 8px 18px; }

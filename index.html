@@ -123,6 +123,10 @@
           <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
           <span>Lưu</span>
         </button>
+        <button id="btn-edit-match" class="adv-btn keep-btn edit-btn" type="button" hidden title="Đổi tên / xoá màu ghép này">
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>
+          <span>Sửa</span>
+        </button>
         <button id="btn-adv" class="adv-btn" type="button" aria-pressed="false" title="Ô chỉnh nâng cao: ngang = cường độ màu, dọc = độ sáng">
           <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><g fill="currentColor"><circle cx="6" cy="6" r="1.6"/><circle cx="12" cy="6" r="1.6"/><circle cx="18" cy="6" r="1.6"/><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="3"/><circle cx="6" cy="18" r="1.6"/><circle cx="12" cy="18" r="1.6"/><circle cx="18" cy="18" r="1.6"/></g></svg>
           <span>Nâng cao</span>
@@ -239,6 +243,20 @@
       <div id="export-title" class="sheet-title">Lưu ảnh</div>
       <div id="export-list" class="export-list"></div>
       <button id="export-cancel" class="btn">Huỷ</button>
+    </div>
+  </div>
+  <div id="match-sheet" class="sheet-wrap" hidden>
+    <div class="sheet glass card" role="dialog" aria-labelledby="match-sheet-title">
+      <div id="match-sheet-title" class="sheet-title">Sửa màu ghép</div>
+      <div class="match-edit">
+        <img id="match-sheet-ref" alt="Ảnh mẫu">
+        <label class="match-name">Tên màu<input id="match-name" type="text" maxlength="24" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <div class="sheet-row">
+        <button id="match-delete" class="btn danger" type="button">Xoá màu</button>
+        <button id="match-rename" class="btn primary" type="button">Lưu tên</button>
+      </div>
+      <button id="match-cancel" class="btn" type="button">Huỷ</button>
     </div>
   </div>
   <div id="toast" class="toast glass pill" role="status" aria-live="polite"></div>
