@@ -76,13 +76,15 @@ export async function depthFit(source, w, h, rect = { x: 0, y: 0, w: 1, h: 1 }) 
   const lo = vals[Math.floor(vals.length * 0.005)], hi = vals[Math.floor(vals.length * 0.995)];
   const sc = 1 / Math.max(hi - lo, 1e-6);
   const r = new Float32Array(w * h);
+  // sát mép khung AI hay đo sai (thấy đường viền là "rất gần") -> lấy giá trị lùi vào trong ~1.2%
+  const ix = rect.w < 1 ? Math.round(iw * 0.012) : 0, iy = rect.h < 1 ? Math.round(ih * 0.012) : 0;
   for (let y = 0; y < h; y++) {
     // toạ độ trong ảnh gốc -> trong khung -> trong lưới 518 (ngoài khung: kẹp về mép khung)
     const v0 = Math.min(1, Math.max(0, ((y + 0.5) / h - rect.y) / rect.h));
-    const fy = Math.min(oy + ih - 1, Math.max(oy, oy + v0 * ih - 0.5)), y0 = Math.floor(fy), y1 = Math.min(N - 1, y0 + 1), ty = fy - y0;
+    const fy = Math.min(oy + ih - 1 - iy, Math.max(oy + iy, oy + v0 * ih - 0.5)), y0 = Math.floor(fy), y1 = Math.min(N - 1, y0 + 1), ty = fy - y0;
     for (let xx = 0; xx < w; xx++) {
       const u0 = Math.min(1, Math.max(0, ((xx + 0.5) / w - rect.x) / rect.w));
-      const fx = Math.min(ox + iw - 1, Math.max(ox, ox + u0 * iw - 0.5)), x0 = Math.floor(fx), x1 = Math.min(N - 1, x0 + 1), tx = fx - x0;
+      const fx = Math.min(ox + iw - 1 - ix, Math.max(ox + ix, ox + u0 * iw - 0.5)), x0 = Math.floor(fx), x1 = Math.min(N - 1, x0 + 1), tx = fx - x0;
       const v = (d[y0 * N + x0] * (1 - tx) + d[y0 * N + x1] * tx) * (1 - ty) + (d[y1 * N + x0] * (1 - tx) + d[y1 * N + x1] * tx) * ty;
       r[y * w + xx] = Math.min(1, Math.max(0, (v - lo) * sc));
     }

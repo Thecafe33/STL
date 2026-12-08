@@ -52,8 +52,102 @@ export function detectFrame(source) {
   if (Math.min(...t) < 1) return { x: 0, y: 0, w: 1, h: 1 };
   const m = [row(0)[0], row(h - 1)[0], col(0)[0], col(w - 1)[0]];
   if (Math.max(...m) - Math.min(...m) > 0.08) return { x: 0, y: 0, w: 1, h: 1 };
-  const [tt, tb, tl, tr] = t.map((v) => v + 1);   // thêm 1 điểm cho chắc
+  const [tt, tb, tl, tr] = t.map((v) => v + 2);   // thêm 2 điểm cho chắc (đường kẻ mảnh sát viền)
   return { x: tl / w, y: tt / h, w: Math.max(0.5, (w - tl - tr) / w), h: Math.max(0.5, (h - tt - tb) / h) };
+}
+
+/**
+ * Vật "nhô" lên khỏi nền (người, balo, xe đạp, cột…): ở cùng một hàng ảnh, vật đứng/ngồi luôn gần hơn nền phía sau nó.
+ * AI độ sâu hay phóng đại lồi lõm trong một vật (balo nhô hẳn ra trước lưng) -> gom cả vật về một độ sâu,
+ * neo vào chỗ vật chạm nền. Không cần nhận ra là người: chạy cả khi mô-đun tách người bỏ sót (người quay lưng, ở xa).
+ * Trả về { S: trọng số 0..1, T: độ sâu đích, main: độ sâu của vật lớn nhất gần giữa } ở cỡ w×h, hoặc null.
+ */
+function popObjects(q, w, h, I) {
+  const k = 192 / Math.max(w, h), lw = Math.max(16, Math.round(w * k)), lh = Math.max(16, Math.round(h * k)), ln = lw * lh;
+  const s = new Float32Array(ln);
+  for (let y = 0; y < lh; y++) for (let x = 0; x < lw; x++) s[y * lw + x] = q[Math.min(h - 1, Math.floor((y + 0.5) * h / lh)) * w + Math.min(w - 1, Math.floor((x + 0.5) * w / lw))];
+  // nền theo hàng: phân vị 30 (phía xa) trong cửa sổ ngang rộng 60% ảnh, trên 5 hàng
+  const sv = new Float32Array(ln);
+  for (let y = 0; y < lh; y++) for (let x = 0; x < lw; x++) {
+    let m = 0, c = 0; for (let yy = Math.max(0, y - 2); yy <= Math.min(lh - 1, y + 2); yy++) { m += s[yy * lw + x]; c++; }
+    sv[y * lw + x] = m / c;
+  }
+  const B = 64, hw = Math.round(lw * 0.3), base = new Float32Array(ln), hist = new Int32Array(B);
+  const bin = (v) => Math.min(B - 1, Math.max(0, Math.floor(v * B)));
+  for (let y = 0; y < lh; y++) {
+    hist.fill(0); let cnt = 0, a = 0, b = -1;
+    for (let x = 0; x < lw; x++) {
+      const na = Math.max(0, x - hw), nb = Math.min(lw - 1, x + hw);
+      while (b < nb) { b++; hist[bin(sv[y * lw + b])]++; cnt++; }
+      while (a < na) { hist[bin(sv[y * lw + a])]--; cnt--; a++; }
+      let t = cnt * 0.3, i = 0; while (i < B - 1 && (t -= hist[i]) > 0) i++;
+      base[y * lw + x] = (i + 0.5) / B;
+    }
+  }
+  const pop = new Float32Array(ln); let m = new Uint8Array(ln);
+  for (let i = 0; i < ln; i++) { pop[i] = s[i] - base[i]; m[i] = pop[i] > 0.06 ? 1 : 0; }
+  const morph = (src, keep) => {   // keep=0: co (erode), keep=1: giãn (dilate) – lân cận chữ thập
+    const o = new Uint8Array(ln);
+    for (let y = 0; y < lh; y++) for (let x = 0; x < lw; x++) {
+      const i = y * lw + x, nb = [src[i], x > 0 ? src[i - 1] : src[i], x < lw - 1 ? src[i + 1] : src[i], y > 0 ? src[i - lw] : src[i], y < lh - 1 ? src[i + lw] : src[i]];
+      o[i] = keep ? (nb.some((v) => v) ? 1 : 0) : (nb.every((v) => v) ? 1 : 0);
+    }
+    return o;
+  };
+  m = morph(morph(m, 0), 1);
+  // gán nhãn từng vật
+  const lab = new Int32Array(ln), comps = [], stack = [];
+  for (let i0 = 0; i0 < ln; i0++) {
+    if (!m[i0] || lab[i0]) continue;
+    const c = { id: comps.length + 1, px: [], x0: lw, x1: 0, y0: lh, y1: 0 };
+    lab[i0] = c.id; stack.push(i0);
+    while (stack.length) {
+      const i = stack.pop(), x = i % lw, y = (i - x) / lw; c.px.push(i);
+      if (x < c.x0) c.x0 = x; if (x > c.x1) c.x1 = x; if (y < c.y0) c.y0 = y; if (y > c.y1) c.y1 = y;
+      for (const j of [x > 0 ? i - 1 : -1, x < lw - 1 ? i + 1 : -1, y > 0 ? i - lw : -1, y < lh - 1 ? i + lw : -1]) if (j >= 0 && m[j] && !lab[j]) { lab[j] = c.id; stack.push(j); }
+    }
+    comps.push(c);
+  }
+  const keep = [];
+  for (const c of comps) {
+    const bw = c.x1 - c.x0 + 1, bh = c.y1 - c.y0 + 1;
+    if (c.px.length < ln * 0.002 || bw > lw * 0.9 || bh > lh * 0.9) continue;   // vụn, hoặc dải viền khung / tường cả ảnh
+    const med = percentile(c.px.map((i) => s[i]), 0.5);
+    if (med < 0.15) continue;   // rất xa (trời, mây, núi): không phải vật cần gom
+    let t;
+    if (c.y1 < lh - 2) {   // chạm nền trong ảnh: độ sâu nền ngay chỗ chạm (2 hàng đáy của vật)
+      const v = [], vo = []; for (const i of c.px) if (Math.floor(i / lw) >= c.y1 - 1) { v.push(base[i]); vo.push(s[i]); }
+      t = percentile(v, 0.5);
+      if (percentile(vo, 0.5) - t > 0.07) continue;   // đáy vật không chạm nền (mây, vật lơ lửng do AI đo nhầm) -> bỏ
+    } else { const v = c.px.map((i) => s[i]); t = percentile(v, 0.6); }
+    c.t = Math.min(med + 0.25, Math.max(med - 0.25, t)); keep.push(c);   // không kéo vật đi quá xa độ sâu AI đo
+  }
+  if (!keep.length) return null;
+  // trọng số mềm ở cỡ nhỏ (giãn 2 điểm để ôm hết viền), rồi phóng lên và bám viền ảnh
+  const Wl = new Float32Array(ln), Tl = new Float32Array(ln), own = new Int32Array(ln);
+  for (const c of keep) for (const i of c.px) own[i] = c.id;
+  for (let it = 0; it < 2; it++) {
+    const o = Int32Array.from(own);
+    for (let i = 0; i < ln; i++) if (!own[i]) { const x = i % lw, y = (i - x) / lw;
+      for (const j of [x > 0 ? i - 1 : -1, x < lw - 1 ? i + 1 : -1, y > 0 ? i - lw : -1, y < lh - 1 ? i + lw : -1]) if (j >= 0 && own[j]) { o[i] = own[j]; break; } }
+    own.set(o);
+  }
+  const tOf = new Map(keep.map((c) => [c.id, c.t]));
+  for (let i = 0; i < ln; i++) if (own[i]) { Wl[i] = Math.min(1, Math.max(0, (pop[i] - 0.02) / 0.04)); Tl[i] = tOf.get(own[i]); }
+  const n = w * h, Wu = new Float32Array(n), T = new Float32Array(n);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const fx = Math.min(lw - 1, Math.max(0, (x + 0.5) * lw / w - 0.5)), fy = Math.min(lh - 1, Math.max(0, (y + 0.5) * lh / h - 0.5));
+    const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(lw - 1, x0 + 1), y1 = Math.min(lh - 1, y0 + 1), ax = fx - x0, ay = fy - y0;
+    const i = y * w + x;
+    Wu[i] = (Wl[y0 * lw + x0] * (1 - ax) + Wl[y0 * lw + x1] * ax) * (1 - ay) + (Wl[y1 * lw + x0] * (1 - ax) + Wl[y1 * lw + x1] * ax) * ay;
+    T[i] = Tl[Math.round(fy) * lw + Math.round(fx)] || Tl[y0 * lw + x0] || Tl[y1 * lw + x1] || Tl[y0 * lw + x1] || Tl[y1 * lw + x0];
+  }
+  const S = guided(I, Wu, w, h, Math.max(2, Math.round(Math.max(w, h) * 0.004)), 1e-3);
+  for (let i = 0; i < n; i++) S[i] = Math.min(1, Math.max(0, S[i]));
+  // vật chính: lớn nhất, tâm nằm trong 80% giữa ảnh theo chiều ngang
+  let main = null, best = 0;
+  for (const c of keep) { const cx = (c.x0 + c.x1) / 2 / lw; if (cx > 0.1 && cx < 0.9 && c.px.length > best && c.px.length > ln * 0.015) { best = c.px.length; main = c.t; } }
+  return { S, T, main };
 }
 
 function percentile(arr, q) {
@@ -79,15 +173,22 @@ export function refineDepth(d, source, w, h, seg) {
   let q = guided(I, d, w, h, Math.max(3, Math.round(R * 0.012)), 4e-3);
   q = guided(I, q, w, h, Math.max(2, Math.round(R * 0.004)), 1e-3);
   let subj = null;
+  // gom từng vật nhô lên về một độ sâu (giữ 20% lồi lõm để vẫn có chút khối)
+  const obj = popObjects(q, w, h, I);
+  if (obj) {
+    for (let i = 0; i < n; i++) { const a = obj.S[i]; if (a > 0) { const t = obj.T[i]; q[i] = q[i] * (1 - a) + (t + (q[i] - t) * 0.2) * a; } }
+    subj = obj.main;
+  }
   if (seg) {
     const inside = [];
     for (let i = 0; i < n; i += 3) if (seg.data[4 * i] > 180) inside.push(q[i]);
-    subj = inside.length > 200 ? percentile(inside, 0.6) : null;
+    const sp = inside.length > 200 ? percentile(inside, 0.6) : null;
+    if (sp != null) subj = sp;
     // AI hay kéo người "nổi" lên gần hơn chỗ họ đứng / ngồi. Người chạm đất (đáy người không chạm mép dưới ảnh)
     // -> neo người vào độ sâu của nền ngay quanh chỗ chạm: người và bậc thang / mặt đường chỗ đó nét cùng nhau.
-    const c = subj != null ? contactDepth(q, seg, w, h) : null;
+    const c = sp != null ? contactDepth(q, seg, w, h) : null;
     if (c != null) subj = c;
-    if (subj != null) {
+    if (sp != null) {
       for (let i = 0; i < n; i++) {
         const p = seg.data[4 * i] / 255, t = Math.min(1, Math.max(0, (p - 0.25) / 0.5));
         const s = t * t * (3 - 2 * t);
