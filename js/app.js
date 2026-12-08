@@ -222,11 +222,36 @@ function saveTempMatch() {
   if (state.lookId === l.id) selectLook(l.id);
   toast(`Đã lưu ${l.ten} vào danh sách màu – giữ lâu thẻ để xoá`, 3000);
 }
+async function refThumbURL(file) {
+  try {
+    const b = await createImageBitmap(file), s = Math.min(1, 360 / Math.max(b.width, b.height));
+    const w = Math.max(1, Math.round(b.width * s)), h = Math.max(1, Math.round(b.height * s));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const ctx = c.getContext('2d'); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(b, 0, 0, w, h); b.close();
+    return c.toDataURL('image/jpeg', 0.82);
+  } catch { return null; }
+}
+/** Ô ảnh mẫu ở góc trên trái khung ảnh khi đang dùng màu ghép – để so màu ngay. */
+function syncMatchRef() {
+  const box = $('#match-ref'), l = state.looks.find((x) => x.id === state.lookId);
+  const show = !!(l?.ref && state.preview && state.tab !== 'tab-crop' && !state.showOriginal);
+  box.hidden = !show;
+  if (!show) return;
+  const img = $('img', box);
+  if (img.getAttribute('src') !== l.ref) img.src = l.ref;
+  const vw = $('#viewer'), fr = $('#frame');
+  const hdr = parseFloat(getComputedStyle(vw).getPropertyValue('--hdr')) || 0;
+  // ô nằm trong khung ảnh: góc trên trái phần khung đang thấy (khi phóng to khung tràn lên dưới header / ra ngoài)
+  const v = vw.getBoundingClientRect(), f = fr.getBoundingClientRect();
+  box.style.left = Math.max(0, v.left - f.left) + 10 + 'px';
+  box.style.top = Math.max(0, v.top + hdr - f.top) + 10 + 'px';
+}
 function matchList() { try { return JSON.parse(store.get(MATCH_KEY) || '[]'); } catch { return []; } }
 function addMatchLook(m, rgba) {
   const extra = m.chinh && Object.keys(m.chinh).length ? ' Kèm ' + Object.entries(m.chinh).map(([k, v]) => `${ADJUST.find((a) => a.id === k)?.label.toLowerCase()} +${v}`).join(', ') + '.' : '';
   const l = { id: m.id, ten: m.ten, ghi_chu: matchNote(m.temp, extra), nhom: 'Ghép', user: true, temp: !!m.temp, extra, cuong_do_mac_dinh: 100 };
   if (m.chinh) l.chinh = m.chinh;
+  if (m.ref) l.ref = m.ref;
   lutCache.set(l.id, rgba);
   view.addLut(l.id, rgba, LUT_N); thumbR.addLut(l.id, rgba, LUT_N);
   state.intensity[l.id] = 100;
@@ -285,6 +310,7 @@ async function createMatch(file) {
     const head = new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer());
     const { preview } = await decode(file, 1024);
     const ref = await shrink(preview, 480);
+    const refThumb = await refThumbURL(file);   // ảnh mẫu thu nhỏ: hiện góc khung ảnh để so màu (chỉ lưu trong máy)
     const srcPx = lutInputPixels(state.thumb, state.srcSRGB, effectiveAdjust(null, 0));
     const refSRGB = detectColorSpace(head) !== 'p3';
     const refPx = lutInputPixels(ref, refSRGB, DEFAULT_ADJUST);
@@ -307,7 +333,7 @@ async function createMatch(file) {
     const png = await new Promise(async (res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(await cv.convertToBlob({ type: 'image/png' })); });
     // chỉ là màu tạm: bấm Lưu mới ghi vào danh sách
     dropTempMatch();
-    const m = { id: 'match-' + Date.now().toString(36), ten: 'Ghép tạm', png, chinh, temp: true };
+    const m = { id: 'match-' + Date.now().toString(36), ten: 'Ghép tạm', png, chinh, temp: true, ref: refThumb };
     const l = addMatchLook(m, rgba);
     tempMatch = m;
     const card = lookCard(l), gocCard = $('#looks .look[data-id=""]');
@@ -476,6 +502,7 @@ function selectLook(id) {
   $('#look-note').textContent = l ? l.ghi_chu : 'Ảnh gốc, chưa áp bộ màu';
   $('#look-note').classList.remove('expanded');
   $('#btn-keep').hidden = !l?.temp;
+  syncMatchRef();
   $('#intensity').classList.toggle('disabled', !l);
   dialI.set(l ? state.intensity[id] : 0);
   showValue($('#intensity-value'), String(l ? state.intensity[id] : 0), '%');
@@ -901,6 +928,7 @@ const endDrag = () => {
 };
 addEventListener('pointerup', endDrag, true); addEventListener('pointercancel', endDrag, true);
 function draw() {
+  syncMatchRef();
   if (dragging && !state.lowres && state.preview) { state.lowres = true; fitCanvas(); }
   cancelAnimationFrame(raf);
   raf = requestAnimationFrame(renderNow);
@@ -1763,6 +1791,7 @@ async function ensureLens() {
 
 // ---------- thanh gạt so sánh ----------
 function layoutSplit() {
+  syncMatchRef();
   const ui = $('#split-ui');
   ui.hidden = state.split < 0 || state.tab === 'tab-crop' || !state.preview;
   if (ui.hidden) return;
@@ -1835,6 +1864,9 @@ async function main() {
   $('#btn-undo').addEventListener('click', () => history.i > 0 && restore(history.i - 1));
   $('#btn-redo').addEventListener('click', () => history.i < history.list.length - 1 && restore(history.i + 1));
   $('#btn-keep').addEventListener('click', saveTempMatch);
+  const mr = $('#match-ref');
+  for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'dblclick']) mr.addEventListener(ev, (e) => e.stopPropagation());
+  mr.addEventListener('click', (e) => { e.stopPropagation(); mr.classList.toggle('big'); });
   $('#look-note').addEventListener('click', (e) => e.currentTarget.classList.toggle('expanded'));
   new ResizeObserver(() => { fitCanvas(); draw(); }).observe($('#viewer'));
   addEventListener('resize', () => { refPanel = 0; });   // xoay máy / đổi cỡ cửa sổ: đo lại

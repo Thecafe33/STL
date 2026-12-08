@@ -382,6 +382,15 @@ body:not(.has-image) #btn-split, .cropping #btn-split { display: none; }
 .adv-btn[aria-pressed="true"] { background: var(--ink); color: var(--ink-text); border-color: transparent; }
 .keep-btn { background: var(--ink); color: var(--ink-text); border-color: transparent; }
 .keep-btn[hidden] { display: none; }
+/* ảnh mẫu của màu ghép – góc trên trái khung ảnh */
+.match-ref { position: absolute; z-index: 2; padding: 3px; border: 1px solid var(--glass-stroke); border-radius: 12px; background: var(--glass-2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3); box-shadow: 0 4px 14px rgb(0 0 0 / .28); cursor: zoom-in; }
+.match-ref[hidden] { display: none; }
+.match-ref img { display: block; width: auto; height: auto; max-width: 84px; max-height: 84px; border-radius: 9px; transition: max-width .22s ease, max-height .22s ease; }
+.match-ref.big { cursor: zoom-out; }
+.match-ref.big img { max-width: min(46vw, 220px); max-height: min(46vw, 220px); }
+.match-ref span { position: absolute; left: 7px; bottom: 6px; font-size: 10px; font-weight: 600; line-height: 1; padding: 2px 5px; border-radius: 6px;
+  color: #fff; background: rgb(0 0 0 / .45); }
 .xy-wrap { display: flex; flex-direction: column; gap: 8px; padding: 2px 4px 0; }
 .xy-wrap[hidden] { display: none; }
 .xy-pad { position: relative; align-self: center; width: clamp(120px, 15.5vh, 150px); aspect-ratio: 1; border-radius: 22px; overflow: hidden; touch-action: none;
