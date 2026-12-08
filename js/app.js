@@ -177,20 +177,32 @@ async function lutData(l) {
   return lutCache.get(l.id);
 }
 
+/**
+ * Danh sách màu hiện NGAY khi có looks.json (+ màu ghép trong máy); dữ liệu LUT tải song song phía sau,
+ * xong thẻ nào vẽ lại thẻ đó – mạng chậm không làm trống cả danh sách.
+ */
+let lutsReady = Promise.resolve(), p3Ready = Promise.resolve(), sampleThumb = null;
 async function loadLooks() {
   const meta = await (await fetch('looks/looks.json', { cache: 'no-cache' })).json();
   state.looks = meta.bo_mau; LUT_N = meta.kich_thuoc_lut;
-  for (const l of state.looks) {
-    const rgba = await lutData(l);
-    view.addLut(l.id, rgba, LUT_N); thumbR.addLut(l.id, rgba, LUT_N);
-    state.intensity[l.id] = l.cuong_do_mac_dinh ?? 100;
-    if (l.vung) {
-      view.addLut(l.id + '#vung', await lutData({ id: l.id + '#vung', file: l.vung.lut }), LUT_N);
-      view.addCurves(l.id, await curvesData(l));
-    }
-  }
-  p3Icc = new Uint8Array(await (await fetch('assets/p3.icc')).arrayBuffer());
-  await loadMatches();
+  for (const l of state.looks) state.intensity[l.id] = l.cuong_do_mac_dinh ?? 100;
+  const builtin = [...state.looks];
+  try { await loadMatches(); } catch (e) { console.warn('nạp màu ghép lỗi', e); }
+  fetch('intro/sky/sky-poster.jpg').then((r) => r.blob()).then((b) => createImageBitmap(b, { resizeWidth: 180, resizeHeight: 320, resizeQuality: 'high' }))
+    .then((bmp) => { sampleThumb = bmp; if (!state.thumb) renderThumbs(); }).catch(() => {});
+  p3Ready = fetch('assets/p3.icc').then((r) => r.arrayBuffer()).then((b) => { p3Icc = new Uint8Array(b); }).catch((e) => console.warn('p3.icc', e));
+  lutsReady = Promise.all(builtin.map(async (l) => {
+    try {
+      const rgba = await lutData(l);
+      view.addLut(l.id, rgba, LUT_N); thumbR.addLut(l.id, rgba, LUT_N);
+      if (l.vung) {
+        view.addLut(l.id + '#vung', await lutData({ id: l.id + '#vung', file: l.vung.lut }), LUT_N);
+        view.addCurves(l.id, await curvesData(l));
+      }
+      if (l.id === state.lookId) { draw(); ensureRegions(); }
+      renderThumbs(150);
+    } catch (e) { console.warn('bỏ qua bộ màu lỗi', l.id, e); }
+  }));
 }
 
 // ---------- ghép màu theo ảnh mẫu (tạo LUT ngay trên máy, lưu trong máy) ----------
@@ -477,10 +489,12 @@ function orderCards(pocket) {
 }
 function centerCard(el, smooth) {
   const wrap = $('#looks');
+  if (sidePanel()) { el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: smooth ? 'smooth' : 'auto' }); return; }
   wrap.scrollTo({ left: el.offsetLeft + el.offsetWidth / 2 - wrap.clientWidth / 2, behavior: smooth ? 'smooth' : 'auto' });
   requestAnimationFrame(tiltCards);
 }
 function tiltCards() {
+  if (sidePanel()) return;
   const wrap = $('#looks'), mid = wrap.scrollLeft + wrap.clientWidth / 2;
   for (const el of wrap.children) {
     const d = (el.offsetLeft + el.offsetWidth / 2 - mid) / Math.max(1, wrap.clientWidth);
@@ -504,10 +518,13 @@ function renderThumbs(delay = 0) {
   clearTimeout(thumbTimer);
   const job = ++thumbJob;
   thumbTimer = setTimeout(() => {
-    if (!state.thumb) return;
+    // chưa mở ảnh: vẽ thẻ bằng ảnh mẫu có sẵn của app để vẫn thấy mỗi màu trông ra sao
+    const demo = !state.thumb;
+    if (demo && !sampleThumb) return;
     reviveThumbR();
-    const t = state.thumb, ori = oriSize(t.width, t.height, state.geo.k);
-    const v = { origin: [-ori[0] / 2, -ori[1] / 2], size: ori, ori, theta: 0, k: state.geo.k, flip: state.geo.flip };
+    if (demo) thumbR.setImage(sampleThumb, true);
+    const t = state.thumb || sampleThumb, k = demo ? 0 : state.geo.k, ori = oriSize(t.width, t.height, k);
+    const v = { origin: [-ori[0] / 2, -ori[1] / 2], size: ori, ori, theta: 0, k, flip: demo ? false : state.geo.flip };
     const cards = $$('.look'), strip = cards[0]?.parentElement;
     const sr = strip?.getBoundingClientRect();
     const seen = (c) => { if (!sr || !sr.width) return 0; const r = c.getBoundingClientRect(); return r.width && r.right > sr.left - 40 && r.left < sr.right + 40 && r.bottom > sr.top - 40 && r.top < sr.bottom + 40 ? 1 : 0; };
@@ -515,14 +532,14 @@ function renderThumbs(delay = 0) {
     const ranked = cards.map((c) => [rank(c), c]).sort((a, b) => b[0] - a[0]);
     let sized = false, first = true;
     const step = () => {
-      if (job !== thumbJob || !state.thumb) return;
+      if (job !== thumbJob || (!demo && !state.thumb) || (demo && state.thumb)) return;
       if (!sized) { thumbR.resize(ori[0], ori[1]); sized = true; }
       const t0 = performance.now();
       while (ranked.length) {
         if (first ? ranked[0][0] === 0 : performance.now() - t0 > 8) break;   // khung đầu: card đang chọn + đang thấy
         const [, card] = ranked.shift(), cv = card.querySelector('canvas'), id = card.dataset.id || null;
         if (!cv) continue;
-        thumbR.render({ lutId: id, intensity: 1, adjust: { ...effectiveAdjust(id, 1), sharpen: 0 }, view: v, outSRGB: true });
+        thumbR.render({ lutId: id, intensity: 1, adjust: demo ? { ...DEFAULT_ADJUST } : { ...effectiveAdjust(id, 1), sharpen: 0 }, view: v, outSRGB: true });
         const ctx = cv.getContext('2d');
         const s = Math.max(cv.width / ori[0], cv.height / ori[1]), w = ori[0] * s, h = ori[1] * s;
         ctx.drawImage(thumbR.canvas, (cv.width - w) / 2, (cv.height - h) / 2, w, h);
@@ -1423,7 +1440,7 @@ function download(blob, name) {
 }
 async function exportRenderer(canvas) {
   const r = new Renderer(canvas, { preserve: true });
-  await ensureMatch(state.looks.find((l) => l.id === state.lookId));
+  await lutsReady; await ensureMatch(state.looks.find((l) => l.id === state.lookId));
   if (state.lookId) r.addLut(state.lookId, await lutData(state.looks.find((l) => l.id === state.lookId)), LUT_N);
   return r;
 }
@@ -1471,7 +1488,7 @@ async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
     if (upF) { rw = Math.round(v.size[0]); rh = Math.round(v.size[1]); }   // phóng to AI: render đúng cỡ gốc của vùng ảnh
     const off = new OffscreenCanvas(rw, rh);
     const r = new Renderer(off, { preserve: true });
-    await ensureMatch(state.looks.find((l) => l.id === state.lookId));
+    await lutsReady; await ensureMatch(state.looks.find((l) => l.id === state.lookId));
     if (state.lookId) r.addLut(state.lookId, await lutData(state.looks.find((l) => l.id === state.lookId)), LUT_N);
     const lr = state.lookId ? lookRender() : { lutId: null, region: null };
     const sp = skinParams();
@@ -1511,6 +1528,7 @@ async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
       jpg = await (await c2.convertToBlob({ type: 'image/jpeg', quality: social ? 0.92 : JPEG_QUALITY })).arrayBuffer();
     }
     // gốc: giá trị P3 -> gắn hồ sơ Display P3 · mạng xã hội: sRGB, không cần hồ sơ
+    if (!social) await p3Ready;
     const bytes = social ? jpg : injectIcc(jpg, p3Icc);
     r.gl.getExtension('WEBGL_lose_context')?.loseContext();
     const name = fileName(state.lookId).replace(/\.jpg$/, (PRESET_TAG[p.id] ? `_${PRESET_TAG[p.id]}` : '') + (idx ? `_${idx}` : '') + '.jpg');
@@ -1918,6 +1936,8 @@ function initSplit() {
   knob.addEventListener('pointerup', end); knob.addEventListener('pointercancel', end);
 }
 
+addEventListener('error', (e) => { try { toast('Lỗi app: ' + (e.message || e.error), 5000); } catch {} });
+addEventListener('unhandledrejection', (e) => { try { toast('Lỗi app: ' + (e.reason?.message || e.reason), 5000); } catch {} });
 async function main() {
   // trang (index.html) cũ hơn mã app – thường do máy chủ cập nhật lệch nhau: tải lại 1 lần để lấy trang mới
   if (!$('#match-ref') || !$('#btn-keep')) {

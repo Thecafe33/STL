@@ -1,5 +1,5 @@
 // Service worker: lưu sẵn toàn bộ app để chạy offline.
-const VERSION = 'stl-v0.26.0';
+const VERSION = 'stl-v0.26.1';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/colormatch.js', 'js/gl.js', 'js/geom.js', 'js/image-io.js', 'js/ui/dial.js', 'js/ui/dots.js', 'js/ui/xypad.js', 'js/ui/lensruler.js', 'js/ui/feedback.js', 'js/ai/segment.js', 'js/ai/depth.js', 'js/ai/light.js', 'js/ai/depthmap.js', 'js/ai/worker.js', 'js/ai/upscale.js', 'js/video.js', 'js/export-image.js', 'js/lib/pica.min.js', 'js/lib/jsquash-jpeg/encode.js', 'js/lib/jsquash-jpeg/meta.js', 'js/lib/jsquash-jpeg/utils.js', 'js/lib/jsquash-jpeg/codec/enc/mozjpeg_enc.js', 'js/lib/jsquash-jpeg/codec/enc/mozjpeg_enc.wasm', 'js/lib/mp4-muxer.mjs', 'js/lib/mp4box.all.min.js',
@@ -29,11 +29,18 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   // luôn hỏi lại máy chủ (no-cache: dùng ETag, nhẹ) – tránh bộ nhớ đệm HTTP 10 phút của GitHub Pages giữ bản cũ
-  e.respondWith(
-    fetch(url.href, { cache: 'no-cache', credentials: 'same-origin' }).then((res) => {
-      if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(e.request, copy)); }
-      return res;
-    }).catch(() => caches.match(e.request, { ignoreSearch: true }))
-  );
+  // mạng chậm (quá 2,5 giây) mà máy đã có bản lưu: dùng bản lưu ngay, bản mới vẫn tải tiếp và cập nhật cache cho lần sau
+  const net = fetch(url.href, { cache: 'no-cache', credentials: 'same-origin' }).then((res) => {
+    if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(e.request, copy)); }
+    return res;
+  });
+  e.respondWith(new Promise((resolve) => {
+    let done = false;
+    const fromCache = () => caches.match(e.request, { ignoreSearch: true });
+    const t = setTimeout(() => fromCache().then((r) => { if (r && !done) { done = true; resolve(r); } }), 2500);
+    net.then((r) => { if (!done) { done = true; clearTimeout(t); resolve(r); } })
+      .catch(() => fromCache().then((r) => { if (!done) { done = true; clearTimeout(t); resolve(r || Response.error()); } }));
+  }));
+  e.waitUntil(net.catch(() => {}));
 });
 

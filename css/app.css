@@ -171,6 +171,15 @@ code { font-size: 0.92em; }
   .panel { overflow: hidden; }
   .panel-body { flex: 1; min-height: 0; overflow-y: auto; align-content: start; }
   .panel > .tabs { margin-top: auto; flex: none; }
+  /* tab Màu: danh sách màu dạng lưới, chiếm phần cao còn lại của bảng (cuộn dọc), điều khiển ở dưới */
+  .panel-body:has(#tab-looks:not([hidden])) { overflow: hidden; display: flex; flex-direction: column; }
+  #tab-looks:not([hidden]) { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+  #tab-looks .looks { flex: 1 1 auto; min-height: 150px; display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+    align-content: start; gap: 12px 8px; overflow-x: hidden; overflow-y: auto; scroll-snap-type: none; padding: 4px 4px 8px;
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent); }
+  #tab-looks .look { transform: none !important; min-width: 0; }
+  #tab-looks .look-thumb { width: 100%; height: auto; aspect-ratio: 3 / 4; }
+  #tab-looks > :not(.looks) { flex: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
