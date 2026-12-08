@@ -166,6 +166,35 @@ function nearGate(v, obj, bg) {
   return t * t * (3 - 2 * t);
 }
 
+/** Chỉ giữ các mảng người lớn (≥ 25% mảng lớn nhất): bỏ mảng lạc như tấm vải trắng, tuyết bị nhận nhầm là người. */
+function mainPerson(seg, w, h) {
+  const k = Math.max(1, Math.round(Math.max(w, h) / 256)), lw = Math.ceil(w / k), lh = Math.ceil(h / k), ln = lw * lh;
+  const m = new Uint8Array(ln);
+  for (let y = 0; y < lh; y++) for (let x = 0; x < lw; x++) m[y * lw + x] = seg.data[4 * (Math.min(h - 1, y * k) * w + Math.min(w - 1, x * k))] > 100 ? 1 : 0;
+  const lab = new Int32Array(ln), size = [0], stack = [];
+  for (let i0 = 0; i0 < ln; i0++) {
+    if (!m[i0] || lab[i0]) continue;
+    const id = size.length; let n = 0; lab[i0] = id; stack.push(i0);
+    while (stack.length) {
+      const i = stack.pop(), x = i % lw; n++;
+      for (const j of [x > 0 ? i - 1 : -1, x < lw - 1 ? i + 1 : -1, i - lw, i + lw]) if (j >= 0 && j < ln && m[j] && !lab[j]) { lab[j] = id; stack.push(j); }
+    }
+    size.push(n);
+  }
+  if (size.length <= 2) return seg;
+  const big = Math.max(...size), keep = size.map((n) => n >= big * 0.25);
+  // điểm mờ ở viền (≤100) thuộc mảng gần nhất: lấy theo ô thấp, giãn 1 ô để không cắt viền
+  const ok = new Uint8Array(ln);
+  for (let i = 0; i < ln; i++) if (lab[i] && keep[lab[i]]) ok[i] = 1;
+  const ok2 = Uint8Array.from(ok);
+  for (let y = 0; y < lh; y++) for (let x = 0; x < lw; x++) if (!ok[y * lw + x]) {
+    for (let dy = -2; dy <= 2 && !ok2[y * lw + x]; dy++) for (let dx = -2; dx <= 2; dx++) { const yy = y + dy, xx = x + dx; if (yy >= 0 && yy < lh && xx >= 0 && xx < lw && ok[yy * lw + xx]) { ok2[y * lw + x] = 1; break; } }
+  }
+  const out = new Uint8ClampedArray(seg.data);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!ok2[Math.floor(y / k) * lw + Math.floor(x / k)]) out[4 * (y * w + x)] = 0;
+  return { data: out, w, h };
+}
+
 function percentile(arr, q) {
   if (!arr.length) return null;
   const s = Float32Array.from(arr).sort();
@@ -195,6 +224,7 @@ export function refineDepth(d, source, w, h, seg) {
     for (let i = 0; i < n; i++) { const a = obj.S[i]; if (a > 0) { const t = obj.T[i]; q[i] = q[i] * (1 - a) + (t + (q[i] - t) * 0.2) * a; } }
     subj = obj.main;
   }
+  if (seg) seg = mainPerson(seg, w, h);
   if (seg) {
     const inside = [];
     for (let i = 0; i < n; i += 3) if (seg.data[4 * i] > 180) inside.push(q[i]);

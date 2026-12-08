@@ -55,14 +55,11 @@ export async function depthFit(source, w, h, rect = { x: 0, y: 0, w: 1, h: 1 }) 
   const s = await load();
   const SW = source.width, SH = source.height;
   const rx = rect.x * SW, ry = rect.y * SH, rw = Math.max(1, rect.w * SW), rh = Math.max(1, rect.h * SH);
-  const k = N / Math.max(rw, rh), iw = Math.max(1, Math.round(rw * k)), ih = Math.max(1, Math.round(rh * k));
-  const ox = (N - iw) >> 1, oy = (N - ih) >> 1;
+  // kéo giãn vùng ảnh thật cho đầy lưới 518×518: mô hình nhận khung vuông cố định, giữ tỉ lệ thì phải đệm và mất ~30% độ phân giải
+  const iw = N, ih = N, ox = 0, oy = 0;
   const cv = new OffscreenCanvas(N, N), ctx = cv.getContext('2d', { willReadFrequently: true });
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(source, rx, ry, rw, rh, ox, oy, iw, ih);
-  // đệm: kéo dãn hàng/cột mép ra phần trống (ổn định hơn đệm màu đen)
-  if (oy > 0) { ctx.drawImage(cv, ox, oy, iw, 1, ox, 0, iw, oy); ctx.drawImage(cv, ox, oy + ih - 1, iw, 1, ox, oy + ih, iw, N - oy - ih); }
-  if (ox > 0) { ctx.drawImage(cv, ox, 0, 1, N, 0, 0, ox, N); ctx.drawImage(cv, ox + iw - 1, 0, 1, N, ox + iw, 0, N - ox - iw, N); }
   const px = ctx.getImageData(0, 0, N, N).data;
   const mean = [0.485, 0.456, 0.406], std = [0.229, 0.224, 0.225];
   const x = new Float32Array(3 * N * N);
