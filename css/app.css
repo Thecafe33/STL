@@ -410,6 +410,11 @@ body:not(.has-image) #btn-split, .cropping #btn-split { display: none; }
 
 /* hàng núm tròn (xoá phông): giá trị luôn hiện, núm đang chọn sáng lên */
 #bokeh-params { justify-content: space-around; gap: 2px; }
+.knobs { gap: 2px; scroll-padding-inline: 12px; }
+.knobs .knob { min-width: 62px; white-space: nowrap; }
+.knob .kv { letter-spacing: -0.02em; }
+.knob.changed:not(.active) { color: color-mix(in srgb, var(--text) 82%, transparent); }
+.knob.changed:not(.active) .ka { opacity: .8; }
 .knob { flex: none; background: none; border: 0; padding: 2px 4px; display: flex; flex-direction: column; align-items: center; gap: 3px;
   color: var(--muted); font-size: 11.5px; font-weight: 600; }
 .knob-ring { position: relative; width: 42px; height: 42px; display: grid; place-items: center; }

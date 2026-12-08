@@ -454,11 +454,23 @@ async function installAi() {
 }
 
 // ---------- chỉnh cơ bản ----------
+const KNOB_SVG = '<span class="knob-ring"><svg viewBox="0 0 40 40" aria-hidden="true"><circle class="kt" cx="20" cy="20" r="16"/><circle class="ka" cx="20" cy="20" r="16" pathLength="100"/></svg><b class="kv"></b></span><span class="kl"></span>';
+/** Vẽ cung của núm: thông số 0..max chạy một chiều; thông số -100..100 chạy từ đỉnh sang phải (+) hoặc sang trái (−). */
+function setKnob(c, v, min, max) {
+  const a = c.querySelector('.ka');
+  if (min < 0) {
+    const L = Math.min(50, Math.abs(v) / Math.max(-min, max) * 50);
+    a.style.strokeDasharray = `${L} 100`; a.style.strokeDashoffset = v < 0 ? String(L) : '0';
+  } else {
+    a.style.strokeDasharray = `${Math.max(0, Math.min(100, v / max * 100))} 100`; a.style.strokeDashoffset = '0';
+  }
+}
 function buildAdjust() {
   const wrap = $('#adjust-chips');
   for (const a of ADJUST) {
     const b = document.createElement('button');
-    b.className = 'chip'; b.dataset.id = a.id; b.textContent = a.label;
+    b.className = 'knob'; b.type = 'button'; b.dataset.id = a.id; b.innerHTML = KNOB_SVG;
+    b.querySelector('.kl').textContent = a.label;
     b.addEventListener('click', () => selectAdjust(a.id));
     wrap.appendChild(b);
   }
@@ -471,9 +483,13 @@ function selectAdjust(id) {
   refreshAdjustUI();
 }
 function refreshAdjustUI() {
-  for (const c of $$('#adjust-chips .chip')) {
-    c.classList.toggle('active', c.dataset.id === state.adjustParam);
-    c.classList.toggle('changed', state.adjust[c.dataset.id] !== 0);
+  for (const c of $$('#adjust-chips .knob')) {
+    const id = c.dataset.id, v = state.adjust[id], a = ADJUST.find((x) => x.id === id), on = id === state.adjustParam;
+    if (on && !c.classList.contains('active')) c.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+    c.classList.toggle('active', on);
+    c.classList.toggle('changed', v !== 0);
+    c.querySelector('.kv').textContent = a.min < 0 ? sign(v) : String(v);
+    setKnob(c, v, a.min, a.max);
   }
   showValue($('#adjust-value'), sign(state.adjust[state.adjustParam]));
   $('#btn-cmp-one').disabled = !state.adjust[state.adjustParam];
@@ -1484,7 +1500,7 @@ function refreshBokehUI() {
     // hàng núm tròn: luôn thấy số của từng thông số, chạm núm nào thì thanh bên dưới chỉnh núm đó
     wrap.replaceChildren(...Object.entries(P).map(([k, [label]]) => {
       const c = document.createElement('button'); c.className = 'knob'; c.dataset.p = k; c.type = 'button';
-      c.innerHTML = '<span class="knob-ring"><svg viewBox="0 0 40 40" aria-hidden="true"><circle class="kt" cx="20" cy="20" r="16"/><circle class="ka" cx="20" cy="20" r="16" pathLength="100"/></svg><b class="kv"></b></span><span class="kl"></span>';
+      c.innerHTML = KNOB_SVG;
       c.querySelector('.kl').textContent = label;
       c.addEventListener('click', () => { state.bokehParam = k; refreshBokehUI(); });
       return c;
@@ -1522,7 +1538,7 @@ function refreshKnobs() {
     const k = c.dataset.p, v = knobValue(k), max = P[k]?.[2] ?? 100;
     c.classList.toggle('active', k === state.bokehParam);
     c.querySelector('.kv').textContent = v;
-    c.querySelector('.ka').style.strokeDasharray = `${Math.max(0, Math.min(100, v / max * 100))} 100`;
+    setKnob(c, v, 0, max);
   }
 }
 function lensFocusDef() { const L = batch.items[batch.active]?.lens; return L ? (L.subj ?? L.center ?? 0.5) : 0.5; }
@@ -1646,11 +1662,10 @@ async function main() {
     onInput: (v) => {
       const k = state.bokehParam;
       state.bokeh[k] = v;
-      if (state.bokeh.mode === 'depth' && k !== 'amount') lensPeek(true);
       showValue($('#bokeh-value'), String(v)); refreshKnobs(); layoutFocus(true); draw();
     },
   });
-  dialB.onEnd = () => { if (state.lens.peek) lensPeek(false); commit(); };
+  dialB.onEnd = () => commit();
   initAdv();
   initTabs(); initGestures(); initSplit(); initCropDrag(); buildAdjust(); buildRatios(); initBokeh(); refreshBokehUI(); buildSkin(); refreshSkinUI();
   const input = $('#file');
