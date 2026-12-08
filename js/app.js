@@ -1,6 +1,6 @@
 // STL – See The Light · điều khiển giao diện
 import { Renderer, DEFAULT_ADJUST } from './gl.js';
-import { buildMatch, bakeLut } from './colormatch.js';
+import { buildMatch, bakeLut, crispness } from './colormatch.js';
 import { decode, shrink, detectColorSpace, injectIcc, fileName, readCamera, isPocket } from './image-io.js';
 import { RATIOS, oriSize, rotatedHalf, inside, fit, maxRect } from './geom.js';
 import { Dial } from './ui/dial.js';
@@ -195,7 +195,9 @@ async function loadLooks() {
 const MATCH_KEY = 'stl-matches', MATCH_MAX = 8;
 function matchList() { try { return JSON.parse(store.get(MATCH_KEY) || '[]'); } catch { return []; } }
 function addMatchLook(m, rgba) {
-  const l = { id: m.id, ten: m.ten, ghi_chu: 'Màu ghép theo ảnh mẫu – tạo ngay trên máy. Giữ lâu thẻ để xoá.', nhom: 'Ghép', user: true, cuong_do_mac_dinh: 100 };
+  const extra = m.chinh && Object.keys(m.chinh).length ? ' Kèm ' + Object.entries(m.chinh).map(([k, v]) => `${ADJUST.find((a) => a.id === k)?.label.toLowerCase()} +${v}`).join(', ') + '.' : '';
+  const l = { id: m.id, ten: m.ten, ghi_chu: 'Màu ghép theo ảnh mẫu – tạo ngay trên máy.' + extra + ' Giữ lâu thẻ để xoá.', nhom: 'Ghép', user: true, cuong_do_mac_dinh: 100 };
+  if (m.chinh) l.chinh = m.chinh;
   lutCache.set(l.id, rgba);
   view.addLut(l.id, rgba, LUT_N); thumbR.addLut(l.id, rgba, LUT_N);
   state.intensity[l.id] = 100;
@@ -213,13 +215,39 @@ async function loadMatches() {
   }
 }
 /** Điểm ảnh đúng như LUT nhận vào (Display P3, sau bước Chỉnh) – dựng bằng chính bộ vẽ ảnh nhỏ. */
-function lutInputPixels(bmp, srgb, adjust) {
-  const s = Math.min(1, 480 / Math.max(bmp.width, bmp.height)), ori = [Math.max(1, Math.round(bmp.width * s)), Math.max(1, Math.round(bmp.height * s))];
+function lutInputPixels(bmp, srgb, adjust, lutId = null, outSRGB = false, maxSide = 480) {
+  const s = Math.min(1, maxSide / Math.max(bmp.width, bmp.height)), ori = [Math.max(1, Math.round(bmp.width * s)), Math.max(1, Math.round(bmp.height * s))];
   thumbR.setImage(bmp, srgb); thumbR.resize(ori[0], ori[1]);
-  thumbR.render({ lutId: null, intensity: 0, adjust: { ...adjust, sharpen: 0 }, view: { origin: [-ori[0] / 2, -ori[1] / 2], size: ori, ori, theta: 0, k: 0, flip: false }, outSRGB: false });
+  thumbR.render({ lutId, intensity: 1, adjust: lutId ? adjust : { ...adjust, sharpen: 0, clarity: 0 }, view: { origin: [-ori[0] / 2, -ori[1] / 2], size: ori, ori, theta: 0, k: 0, flip: false }, outSRGB });
   const c = new OffscreenCanvas(ori[0], ori[1]), ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.drawImage(thumbR.canvas, 0, 0, ori[0], ori[1], 0, 0, ori[0], ori[1]);
-  return ctx.getImageData(0, 0, ori[0], ori[1]).data;
+  const d = ctx.getImageData(0, 0, ori[0], ori[1]).data; d.w = ori[0]; d.h = ori[1];
+  return d;
+}
+/**
+ * LUT chỉ đổi màu từng điểm; ảnh mẫu thường còn tăng tương phản cục bộ (mây nổi khối) và làm nét.
+ * Thử ảnh này qua LUT với vài mức Độ trong rồi Làm nét, chọn mức có độ "giòn" gần ảnh mẫu nhất.
+ */
+function matchCrisp(rgba, base, ref, src) {
+  // đo ở ~1024 điểm: ảnh nhỏ hơn làm mất chính phần chi tiết / tương phản cục bộ cần so
+  thumbR.addLut('__match', rgba, LUT_N);
+  const want = crispness(ref, ref.w, ref.h);
+  const meas = (adj) => { const p = lutInputPixels(src, state.srcSRGB, { ...base, ...adj }, '__match', true, 1024); return crispness(p, p.w, p.h); };
+  const err = (a, b) => Math.abs(Math.log((a + 1e-4) / (b + 1e-4)));
+  let clarity = 0, best = Infinity;
+  for (const c of [0, 10, 20, 30, 45, 60, 80]) {
+    const mm = meas({ clarity: Math.min(100, base.clarity + c) }), e = err(mm.lc, want.lc);
+    if (e < best - 0.01) { best = e; clarity = c; }
+  }
+  let sharpen = 0; best = Infinity;
+  for (const s of [0, 15, 30, 45, 60, 80]) {
+    const e = err(meas({ clarity: Math.min(100, base.clarity + clarity), sharpen: Math.min(100, base.sharpen + s) }).fine, want.fine);
+    if (e < best - 0.01) { best = e; sharpen = s; }
+  }
+  const chinh = {};
+  if (clarity) chinh.clarity = clarity;
+  if (sharpen) chinh.sharpen = sharpen;
+  return chinh;
 }
 async function createMatch(file) {
   if (!state.thumb || state.busy) return;
@@ -229,16 +257,28 @@ async function createMatch(file) {
     const { preview } = await decode(file, 1024);
     const ref = await shrink(preview, 480);
     const srcPx = lutInputPixels(state.thumb, state.srcSRGB, effectiveAdjust(null, 0));
-    const refPx = lutInputPixels(ref, detectColorSpace(head) !== 'p3', DEFAULT_ADJUST);
+    const refSRGB = detectColorSpace(head) !== 'p3';
+    const refPx = lutInputPixels(ref, refSRGB, DEFAULT_ADJUST);
+    const refOut = lutInputPixels(preview, refSRGB, DEFAULT_ADJUST, null, true, 1024);   // ảnh mẫu như mắt thấy (đo độ giòn)
+    // lượt 1: màu theo mẫu; chọn Độ trong / Làm nét đi kèm; lượt 2: cho ảnh qua màu lượt 1 + Độ trong đúng như
+    // bộ vẽ làm, so lại với mẫu và bù phần lệch (Độ trong bán kính lớn cũng tăng tương phản chung -> phải trừ lại)
+    const f1 = buildMatch(srcPx, refPx);
+    const base = effectiveAdjust(null, 0);
     thumbR.setImage(state.thumb, state.srcSRGB);   // trả bộ vẽ ảnh nhỏ về ảnh đang chỉnh
-    const rgba = bakeLut(buildMatch(srcPx, refPx), LUT_N);
+    const chinh = matchCrisp(bakeLut(f1, LUT_N), base, refOut, await shrink(state.preview, 1024));
+    thumbR.setImage(state.thumb, state.srcSRGB);
+    const adj2 = { ...base, sharpen: 0 };
+    if (chinh.clarity) adj2.clarity = Math.min(100, base.clarity + chinh.clarity);
+    const f2 = buildMatch(lutInputPixels(state.thumb, state.srcSRGB, adj2, '__match', false, 1024), refPx);
+    const rgba = bakeLut((r, g, b, o) => { f1(r, g, b, o); return f2(o[0], o[1], o[2], o); }, LUT_N);
+    thumbR.setImage(state.thumb, state.srcSRGB);
     // lưu: ảnh LUT dạng PNG trong bộ nhớ máy
     const cv = new OffscreenCanvas(LUT_N * LUT_N, LUT_N);
     cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba), LUT_N * LUT_N, LUT_N), 0, 0);
     const png = await new Promise(async (res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(await cv.convertToBlob({ type: 'image/png' })); });
     const list = matchList(), used = new Set(list.map((m) => m.ten));
     let k = 1; while (used.has('Ghép ' + k)) k++;
-    const m = { id: 'match-' + Date.now().toString(36), ten: 'Ghép ' + k, png };
+    const m = { id: 'match-' + Date.now().toString(36), ten: 'Ghép ' + k, png, chinh };
     const l = addMatchLook(m, rgba);
     const keep = [m, ...list].slice(0, MATCH_MAX);
     for (const old of [m, ...list].slice(MATCH_MAX)) removeMatchLook(old.id, false);

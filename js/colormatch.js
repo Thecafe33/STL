@@ -128,14 +128,14 @@ export function buildMatch(srcPx, refPx, { strength = 1 } = {}) {
   const S = samples(srcPx), R = samples(refPx);
   if (S.n < 100 || R.n < 100) throw new Error('Ảnh quá nhỏ');
   const cs = cdf(S.L), cr = cdf(R.L);
-  const tone = toneCurve(cs, cr, 0.9 * strength);
+  const tone = toneCurve(cs, cr, strength);
   const bs = bandStats(S, cs), br = bandStats(R, cr);
   const band = bs.map((o, k) => ({
     // ám màu chỉ tin khi cả hai ảnh có đủ điểm trung tính ở vùng sáng này; ám tối đa ~0.06 (rất nặng)
     ma: o.a, mb: o.b,
     ta: o.a + Math.max(-0.06, Math.min(0.06, br[k].a - o.a)) * Math.min(1, Math.min(o.nw, br[k].nw) / 0.08) * strength,
     tb: o.b + Math.max(-0.06, Math.min(0.06, br[k].b - o.b)) * Math.min(1, Math.min(o.nw, br[k].nw) / 0.08) * strength,
-    k: 1 + (Math.min(1.8, Math.max(0.5, (br[k].c + 0.004) / (o.c + 0.004))) - 1) * strength,
+    k: 1 + (Math.min(2.6, Math.max(0.5, (br[k].c + 0.004) / (o.c + 0.004))) - 1) * strength,
   }));
   // lớp 1+2 -> áp lên mẫu nguồn để tính lớp 3 trên kết quả (các lớp nối tiếp nhau)
   const step12 = (L, a, b, out) => {
@@ -154,7 +154,7 @@ export function buildMatch(srcPx, refPx, { strength = 1 } = {}) {
     const conf = Math.min(1, Math.min(o.w, sr[k].w) / 0.02);
     let dh = sr[k].h - o.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
     dh = Math.max(-0.44, Math.min(0.44, dh));
-    const kc = Math.min(1.8, Math.max(0.55, (sr[k].c + 0.005) / (o.c + 0.005)));
+    const kc = Math.min(2.2, Math.max(0.55, (sr[k].c + 0.005) / (o.c + 0.005)));
     return { dh: dh * conf * strength, kc: 1 + (kc - 1) * conf * strength };
   });
   // làm mượt vòng quanh bánh xe màu
@@ -172,12 +172,24 @@ export function buildMatch(srcPx, refPx, { strength = 1 } = {}) {
     out[0] = L; out[1] = C2 * Math.cos(h2); out[2] = C2 * Math.sin(h2);
     return out;
   };
+  // lớp 4: khớp phân bố độ đậm màu (kiểu vibrance – màu nhạt được nâng nhiều, màu vốn đậm nâng ít)
+  const CB = 200, CMAX = 0.32, Cs = new Float32Array(S.n), Cr = new Float32Array(R.n), t3 = [0, 0, 0];
+  for (let i = 0; i < S.n; i++) { step3(S2.L[i], S2.A[i], S2.B[i], t3); Cs[i] = Math.hypot(t3[1], t3[2]) / CMAX; }
+  for (let i = 0; i < R.n; i++) Cr[i] = Math.hypot(R.A[i], R.B[i]) / CMAX;
+  const chroma = toneCurve(cdf(Cs), cdf(Cr), strength);
+  const step4 = (L, a, b, out) => {
+    const C = Math.hypot(a, b);
+    const k = C > 1e-5 ? Math.min(3, chroma(C / CMAX) * CMAX / C) : 1;
+    out[0] = L; out[1] = a * k; out[2] = b * k;
+    return out;
+  };
   const lab = [0, 0, 0], o2 = [0, 0, 0];
   return (r, g, b, out) => {
     toLab(r, g, b, lab);
     step12(lab[0], lab[1], lab[2], o2);
     step3(o2[0], o2[1], o2[2], lab);
-    return fromLab(lab[0], lab[1], lab[2], out);
+    step4(lab[0], lab[1], lab[2], o2);
+    return fromLab(o2[0], o2[1], o2[2], out);
   };
 }
 
@@ -190,4 +202,27 @@ export function bakeLut(fn, n = 33) {
     rgba[d] = Math.round(o[0] * 255); rgba[d + 1] = Math.round(o[1] * 255); rgba[d + 2] = Math.round(o[2] * 255); rgba[d + 3] = 255;
   }
   return rgba;
+}
+
+/**
+ * Độ "giòn" của ảnh: tương phản cục bộ (bán kính 2% cạnh ngắn – cùng thang với Độ trong) và chi tiết mịn (3×3).
+ * Phần này LUT không làm được: dùng để chọn Độ trong / Làm nét đi kèm màu ghép.
+ */
+export function crispness(px, w, h) {
+  const n = w * h, L = new Float32Array(n);
+  for (let i = 0; i < n; i++) L[i] = (0.2126 * px[4 * i] + 0.7152 * px[4 * i + 1] + 0.0722 * px[4 * i + 2]) / 255;
+  const box = (src, r) => {
+    const t = new Float32Array(n), o = new Float32Array(n);
+    for (let y = 0; y < h; y++) { let s = 0; const row = y * w;
+      for (let x = -r; x <= r; x++) s += src[row + Math.min(w - 1, Math.max(0, x))];
+      for (let x = 0; x < w; x++) { t[row + x] = s / (2 * r + 1); s += src[row + Math.min(w - 1, x + r + 1)] - src[row + Math.max(0, x - r)]; } }
+    for (let x = 0; x < w; x++) { let s = 0;
+      for (let y = -r; y <= r; y++) s += t[Math.min(h - 1, Math.max(0, y)) * w + x];
+      for (let y = 0; y < h; y++) { o[y * w + x] = s / (2 * r + 1); s += t[Math.min(h - 1, y + r + 1) * w + x] - t[Math.max(0, y - r) * w + x]; } }
+    return o;
+  };
+  const bl = box(L, Math.max(2, Math.round(0.02 * Math.min(w, h)))), b1 = box(L, 1);
+  let lc = 0, fine = 0, m = 0;
+  for (let i = 0; i < n; i++) { if (L[i] < 0.02) continue; lc += Math.abs(L[i] - bl[i]); fine += Math.abs(L[i] - b1[i]); m++; }   // bỏ dải đen viền
+  return { lc: lc / Math.max(1, m), fine: fine / Math.max(1, m) };
 }

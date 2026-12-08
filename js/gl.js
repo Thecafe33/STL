@@ -284,7 +284,9 @@ void main() {
        + textureLod(uTex, uv + vec2(0.0, o.y), uClarityLod).rgb + textureLod(uTex, uv - vec2(0.0, o.y), uClarityLod).rgb) * 0.15;
     vec3 Yw = vec3(0.2290, 0.6917, 0.0793);
     float L = dot(c, Yw), d = L - dot(bl, Yw);
-    float Ln = clamp(L + sharpZone * uClarity * 1.6 * d * 4.0 * L * (1.0 - L), 0.0, 1.0);
+    // giữ vùng sáng: không đẩy phần đã sáng (mây) lên cháy trắng, chỉ đào sâu phần tối quanh nó -> mây nổi khối
+    float hp = (d * uClarity > 0.0) ? 1.0 - 0.75 * smoothstep(0.55, 0.95, L) : 1.0;
+    float Ln = clamp(L + sharpZone * uClarity * 1.6 * d * 4.0 * L * (1.0 - L) * hp, 0.0, 1.0);
     c = clamp(c * (Ln / max(L, 1e-4)), 0.0, 1.0);
   }
   if (uSharpen > 0.0 && vUv.x >= uSplit) {
@@ -432,6 +434,7 @@ export class Renderer {
       const s = (g * W + b * n + r) * 4, d = ((b * n + g) * n + r) * 3;
       data[d] = rgba[s]; data[d + 1] = rgba[s + 1]; data[d + 2] = rgba[s + 2];
     }
+    const old = this.luts.get(id); if (old) gl.deleteTexture(old.tex);
     const t = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_3D, t);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
