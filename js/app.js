@@ -70,10 +70,10 @@ const state = {
   tab: 'tab-looks', showOriginal: false, busy: false,
   zoom: { z: 1, px: 0, py: 0 },   // phóng to khi xem (không ảnh hưởng ảnh lưu)
   split: -1,                      // thanh gạt so sánh: -1 tắt, 0..1 vị trí
-  ai: { installed: false, weights: null, light: null, forImage: null, running: null },
+  ai: { installed: false, weights: null, light: null, forImage: null, running: null, for: null, msg: '' },
   skin: { tone: 'off', k: 60 }, proSec: 'da', up: 'off', upInstalled: false,
   bokeh: { mode: 'off', cx: 0, cy: 0, size: 22, feather: 35, amount: 40, depth: 0.5, nl: 0.04, nr: 0.2, fl: 0.05, fr: 0.3, front: 55, back: 75 }, bokehParam: 'amount', bokehPick: false,
-  lens: { zone: false, peek: false, running: null },   // xoá phông ống kính: xem vùng nét (bật cố định / tạm khi kéo)
+  lens: { zone: false, peek: false, running: null, for: null },   // xoá phông ống kính: xem vùng nét (bật cố định / tạm khi kéo)
 };
 let view, thumbR, p3Icc, dialI, dialA, dialS, dialB, pad, tempS, ruler;
 
@@ -92,6 +92,14 @@ function toast(msg, ms = 2400, action = null) {
   }
   t.classList.add('show');
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms);
+}
+/** Lớp phủ "AI đang xử lý" trên ảnh – chỉ khi việc đang chạy là của chính ảnh đang xem. */
+function syncVeil() {
+  const it = batch.items[batch.active];
+  const seg = state.ai.running && state.ai.for === state.full, lens = state.lens.running && it && state.lens.for === it;
+  const on = !!(seg || lens) && state.media !== 'video';
+  $('#ai-veil').hidden = !on;
+  if (on) $('#ai-veil-text').textContent = lens ? 'Đang đo chiều sâu…' : (state.ai.msg || 'Đang tách chủ thể…');
 }
 function busy(on, text = 'Đang xử lý…', onCancel = null) {
   state.busy = on; $('#busy').hidden = !on; $('#busy-text').textContent = text;
@@ -386,6 +394,7 @@ async function ensureRegions() {
   if (state.ai.forImage === state.full && state.ai.weights && !(l?.vung?.den_flash && !state.ai.light)) return refreshAiNote();
   if (state.ai.running) return;
   const img = state.full, wantLight = !!l?.vung?.den_flash;
+  state.ai.for = img; state.ai.msg = 'Đang tách chủ thể…';
   state.ai.running = (async () => {
     refreshAiNote('Đang tách chủ thể…', 1);
     state.ai.light = null; view.setLight(null);
@@ -393,7 +402,7 @@ async function ensureRegions() {
       if (img !== state.full) return;
       state.ai.weights = w; state.ai.forImage = img;
       view.setMask(w.data, w.w, w.h); draw();   // hiện bản theo vùng trước, ánh sáng tính sau
-      if (wantLight) refreshAiNote('Đo độ sâu, dựng ánh sáng flash…', 2);
+      if (wantLight) { refreshAiNote('Đo độ sâu, dựng ánh sáng flash…', 2); state.ai.msg = 'Đang dựng ánh sáng…'; syncVeil(); }
     };
     try {
       let r;
@@ -406,10 +415,11 @@ async function ensureRegions() {
       } else if (r.light) { state.ai.light = r.light; view.setLight(r.light.data, r.light.w, r.light.h); }
     } catch (e) { console.error(e); toast('Tách chủ thể lỗi: ' + e.message, 3500); }
     finally {
-      state.ai.running = null; refreshAiNote(); draw();
+      state.ai.running = null; state.ai.for = null; syncVeil(); refreshAiNote(); draw();
       if (img !== state.full) ensureRegions();   // đã đổi ảnh trong lúc chạy -> làm cho ảnh mới
     }
   })();
+  syncVeil();
 }
 function refreshAiNote(msg, step = 1) {
   refreshSkinUI();
@@ -887,6 +897,7 @@ function activate(i, { silent = false } = {}) {
   view.setLight(it.ai.light?.data || null, it.ai.light?.w, it.ai.light?.h);
   view.setDepth(it.lens?.data || null, it.lens?.w, it.lens?.h);
   history.list = it.history.list; history.i = it.history.i;
+  syncVeil();
   if (!silent) { refreshAll(); if (history.i < 0) commit(true); updateHistoryButtons(); renderBatchBar(); ensureRegions(); ensureLens(); }
 }
 function removeItem(i) {
@@ -1558,8 +1569,8 @@ async function ensureLens() {
   if (!it || state.bokeh.mode !== 'depth' || state.media === 'video' || !state.ai.installed) return refreshBokehUI();
   if (it.lens) { view.setDepth(it.lens.data, it.lens.w, it.lens.h); return refreshBokehUI(); }
   if (state.lens.running) return;
+  state.lens.for = it;
   state.lens.running = (async () => {
-    refreshBokehUI();
     try {
       let L;
       try { L = await lensWorker(await createImageBitmap(it.preview)); }
@@ -1573,10 +1584,11 @@ async function ensureLens() {
       }
     } catch (e) { console.error(e); toast('Đo độ sâu lỗi: ' + e.message, 3500); }
     finally {
-      state.lens.running = null; refreshBokehUI(); draw();
+      state.lens.running = null; state.lens.for = null; syncVeil(); refreshBokehUI(); draw();
       if (batch.items[batch.active] !== it) ensureLens();   // đã đổi ảnh trong lúc chạy
     }
   })();
+  syncVeil(); refreshBokehUI();
 }
 
 // ---------- thanh gạt so sánh ----------
