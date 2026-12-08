@@ -193,10 +193,39 @@ async function loadLooks() {
 
 // ---------- ghép màu theo ảnh mẫu (tạo LUT ngay trên máy, lưu trong máy) ----------
 const MATCH_KEY = 'stl-matches', MATCH_MAX = 8;
+let tempMatch = null;   // màu ghép vừa tạo, chưa bấm Lưu: không ghi vào máy, đổi ảnh / mở lại app là mất
+const matchNote = (temp, extra) => temp
+  ? 'Màu ghép tạm theo ảnh mẫu.' + extra + ' Bấm Lưu để giữ trong danh sách – nếu không, đổi ảnh hay mở lại app sẽ mất.'
+  : 'Màu ghép theo ảnh mẫu – tạo ngay trên máy.' + extra + ' Giữ lâu thẻ để xoá.';
+function dropTempMatch() {
+  if (!tempMatch) return;
+  const id = tempMatch.id; tempMatch = null;
+  const i = state.looks.findIndex((l) => l.id === id);
+  if (i >= 0) state.looks.splice(i, 1);
+  lutCache.delete(id);
+  $(`#looks .look[data-id="${CSS.escape(id)}"]`)?.remove();
+  if (state.lookId === id) state.lookId = null;
+}
+function saveTempMatch() {
+  if (!tempMatch) return;
+  const m = tempMatch, l = state.looks.find((x) => x.id === m.id);
+  tempMatch = null;
+  if (!l) return;
+  const list = matchList(), used = new Set(list.map((x) => x.ten));
+  let k = 1; while (used.has('Ghép ' + k)) k++;
+  m.ten = l.ten = 'Ghép ' + k; delete m.temp; l.temp = false; l.ghi_chu = matchNote(false, l.extra);
+  const keep = [m, ...list].slice(0, MATCH_MAX);
+  for (const old of [m, ...list].slice(MATCH_MAX)) removeMatchLook(old.id, false);
+  store.set(MATCH_KEY, JSON.stringify(keep));
+  const name = $(`#looks .look[data-id="${CSS.escape(m.id)}"] .look-name`);
+  if (name) name.textContent = l.ten;
+  if (state.lookId === l.id) selectLook(l.id);
+  toast(`Đã lưu ${l.ten} vào danh sách màu – giữ lâu thẻ để xoá`, 3000);
+}
 function matchList() { try { return JSON.parse(store.get(MATCH_KEY) || '[]'); } catch { return []; } }
 function addMatchLook(m, rgba) {
   const extra = m.chinh && Object.keys(m.chinh).length ? ' Kèm ' + Object.entries(m.chinh).map(([k, v]) => `${ADJUST.find((a) => a.id === k)?.label.toLowerCase()} +${v}`).join(', ') + '.' : '';
-  const l = { id: m.id, ten: m.ten, ghi_chu: 'Màu ghép theo ảnh mẫu – tạo ngay trên máy.' + extra + ' Giữ lâu thẻ để xoá.', nhom: 'Ghép', user: true, cuong_do_mac_dinh: 100 };
+  const l = { id: m.id, ten: m.ten, ghi_chu: matchNote(m.temp, extra), nhom: 'Ghép', user: true, temp: !!m.temp, extra, cuong_do_mac_dinh: 100 };
   if (m.chinh) l.chinh = m.chinh;
   lutCache.set(l.id, rgba);
   view.addLut(l.id, rgba, LUT_N); thumbR.addLut(l.id, rgba, LUT_N);
@@ -276,17 +305,15 @@ async function createMatch(file) {
     const cv = new OffscreenCanvas(LUT_N * LUT_N, LUT_N);
     cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba), LUT_N * LUT_N, LUT_N), 0, 0);
     const png = await new Promise(async (res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(await cv.convertToBlob({ type: 'image/png' })); });
-    const list = matchList(), used = new Set(list.map((m) => m.ten));
-    let k = 1; while (used.has('Ghép ' + k)) k++;
-    const m = { id: 'match-' + Date.now().toString(36), ten: 'Ghép ' + k, png, chinh };
+    // chỉ là màu tạm: bấm Lưu mới ghi vào danh sách
+    dropTempMatch();
+    const m = { id: 'match-' + Date.now().toString(36), ten: 'Ghép tạm', png, chinh, temp: true };
     const l = addMatchLook(m, rgba);
-    const keep = [m, ...list].slice(0, MATCH_MAX);
-    for (const old of [m, ...list].slice(MATCH_MAX)) removeMatchLook(old.id, false);
-    store.set(MATCH_KEY, JSON.stringify(keep));
+    tempMatch = m;
     const card = lookCard(l), gocCard = $('#looks .look[data-id=""]');
     gocCard.after(card);
     selectLook(l.id); commit(true); centerCard(card, true); renderThumbs();
-    toast(`Đã tạo ${l.ten} – kéo cường độ để chỉnh độ giống, giữ lâu thẻ để xoá`, 3800);
+    toast('Đã ghép màu – bấm Lưu nếu muốn giữ màu này', 3800);
   } catch (e) { console.error(e); toast('Ghép màu lỗi: ' + e.message, 3500); thumbR.setImage(state.thumb, state.srcSRGB); renderThumbs(); }
   finally { busy(false); }
 }
@@ -307,6 +334,7 @@ function lookCard(l) {
   b.addEventListener('click', () => { selectLook(l.id); commit(true); centerCard(b, true); });
   if (l.user) b.addEventListener('contextmenu', (e) => {   // giữ lâu (điện thoại) / chuột phải: xoá màu ghép
     e.preventDefault();
+    if (l.temp) { dropTempMatch(); selectLook(state.lookId); commit(true); return; }
     if (confirm(`Xoá màu ${l.ten}?`)) removeMatchLook(l.id);
   });
   return b;
@@ -440,12 +468,14 @@ function initAdv() {
 }
 
 function selectLook(id) {
+  if (id && !state.looks.some((x) => x.id === id)) id = null;   // màu tạm đã bỏ
   state.lookId = id;
   for (const c of $$('.look')) c.classList.toggle('active', (c.dataset.id || null) === id);
   const l = state.looks.find((x) => x.id === id);
   $('#look-title').textContent = l ? l.ten : 'Gốc';
   $('#look-note').textContent = l ? l.ghi_chu : 'Ảnh gốc, chưa áp bộ màu';
   $('#look-note').classList.remove('expanded');
+  $('#btn-keep').hidden = !l?.temp;
   $('#intensity').classList.toggle('disabled', !l);
   dialI.set(l ? state.intensity[id] : 0);
   showValue($('#intensity-value'), String(l ? state.intensity[id] : 0), '%');
@@ -940,6 +970,7 @@ async function openVideo(file) {
     state.full?.close?.();
     const preview = await createImageBitmap(el);
     orderCards(isPocket(readCamera(new Uint8Array(await file.slice(0, 65536).arrayBuffer())), file.name));
+    dropTempMatch();
     Object.assign(state, { file, media: 'video', srcSRGB: true, preview, thumb: await shrink(preview, THUMB_MAX),
       full: { width: el.videoWidth, height: el.videoHeight }, video: { el, url, duration: el.duration } });
     document.body.classList.add('is-video', 'has-image');
@@ -1015,6 +1046,7 @@ async function decodeItem(file) {
 function activate(i, { silent = false } = {}) {
   if (i === batch.active && state.full === batch.items[i]?.full) return;
   stashActive();
+  dropTempMatch();   // màu ghép tạm theo ảnh trước: không mang sang ảnh khác
   const prev = batch.items[batch.active]?.edit;
   batch.active = i;
   const it = batch.items[i];
@@ -1802,6 +1834,7 @@ async function main() {
   initVideoBar(); initCmpOne();
   $('#btn-undo').addEventListener('click', () => history.i > 0 && restore(history.i - 1));
   $('#btn-redo').addEventListener('click', () => history.i < history.list.length - 1 && restore(history.i + 1));
+  $('#btn-keep').addEventListener('click', saveTempMatch);
   $('#look-note').addEventListener('click', (e) => e.currentTarget.classList.toggle('expanded'));
   new ResizeObserver(() => { fitCanvas(); draw(); }).observe($('#viewer'));
   addEventListener('resize', () => { refPanel = 0; });   // xoay máy / đổi cỡ cửa sổ: đo lại

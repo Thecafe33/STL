@@ -380,6 +380,8 @@ body:not(.has-image) #btn-split, .cropping #btn-split { display: none; }
 .adv-btn { flex: none; display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--glass-stroke); background: var(--glass-2);
   color: var(--muted); border-radius: 999px; padding: 5px 10px 5px 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
 .adv-btn[aria-pressed="true"] { background: var(--ink); color: var(--ink-text); border-color: transparent; }
+.keep-btn { background: var(--ink); color: var(--ink-text); border-color: transparent; }
+.keep-btn[hidden] { display: none; }
 .xy-wrap { display: flex; flex-direction: column; gap: 8px; padding: 2px 4px 0; }
 .xy-wrap[hidden] { display: none; }
 .xy-pad { position: relative; align-self: center; width: clamp(120px, 15.5vh, 150px); aspect-ratio: 1; border-radius: 22px; overflow: hidden; touch-action: none;
