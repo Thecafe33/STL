@@ -112,6 +112,10 @@ function popObjects(q, w, h, I) {
   for (const c of comps) {
     const bw = c.x1 - c.x0 + 1, bh = c.y1 - c.y0 + 1;
     if (c.px.length < ln * 0.002 || bw > lw * 0.9 || bh > lh * 0.9) continue;   // vụn, hoặc dải viền khung / tường cả ảnh
+    // chỉ gom vật gọn, nằm trọn trong ảnh (người, balo, xe đạp…). Cây bị khung cắt, tán lá thưa xen trời -> để nguyên
+    const m2 = Math.max(1, Math.round(lw * 0.015));
+    if (c.y0 <= m2 || c.x0 <= m2 || c.x1 >= lw - 1 - m2) continue;
+    if (c.px.length / (bw * bh) < 0.4) continue;
     const med = percentile(c.px.map((i) => s[i]), 0.5);
     if (med < 0.15) continue;   // rất xa (trời, mây, núi): không phải vật cần gom
     let t;
@@ -120,11 +124,11 @@ function popObjects(q, w, h, I) {
       t = percentile(v, 0.5);
       if (percentile(vo, 0.5) - t > 0.07) continue;   // đáy vật không chạm nền (mây, vật lơ lửng do AI đo nhầm) -> bỏ
     } else { const v = c.px.map((i) => s[i]); t = percentile(v, 0.6); }
-    c.t = Math.min(med + 0.25, Math.max(med - 0.25, t)); keep.push(c);   // không kéo vật đi quá xa độ sâu AI đo
+    c.t = Math.min(med + 0.25, Math.max(med - 0.25, t)); c.med = med; keep.push(c);   // không kéo vật đi quá xa độ sâu AI đo
   }
   if (!keep.length) return null;
   // trọng số mềm ở cỡ nhỏ (giãn 2 điểm để ôm hết viền), rồi phóng lên và bám viền ảnh
-  const Wl = new Float32Array(ln), Tl = new Float32Array(ln), own = new Int32Array(ln);
+  const Wl = new Float32Array(ln), Tl = new Float32Array(ln), Ml = new Float32Array(ln), own = new Int32Array(ln);
   for (const c of keep) for (const i of c.px) own[i] = c.id;
   for (let it = 0; it < 2; it++) {
     const o = Int32Array.from(own);
@@ -132,23 +136,29 @@ function popObjects(q, w, h, I) {
       for (const j of [x > 0 ? i - 1 : -1, x < lw - 1 ? i + 1 : -1, y > 0 ? i - lw : -1, y < lh - 1 ? i + lw : -1]) if (j >= 0 && own[j]) { o[i] = own[j]; break; } }
     own.set(o);
   }
-  const tOf = new Map(keep.map((c) => [c.id, c.t]));
-  for (let i = 0; i < ln; i++) if (own[i]) { Wl[i] = Math.min(1, Math.max(0, (pop[i] - 0.02) / 0.04)); Tl[i] = tOf.get(own[i]); }
-  const n = w * h, Wu = new Float32Array(n), T = new Float32Array(n);
+  const cOf = new Map(keep.map((c) => [c.id, c]));
+  for (let i = 0; i < ln; i++) if (own[i]) { const c = cOf.get(own[i]); Wl[i] = Math.min(1, Math.max(0, (pop[i] - 0.02) / 0.04)); Tl[i] = c.t; Ml[i] = c.med; }
+  const n = w * h, Wu = new Float32Array(n), T = new Float32Array(n), M = new Float32Array(n);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const fx = Math.min(lw - 1, Math.max(0, (x + 0.5) * lw / w - 0.5)), fy = Math.min(lh - 1, Math.max(0, (y + 0.5) * lh / h - 0.5));
     const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(lw - 1, x0 + 1), y1 = Math.min(lh - 1, y0 + 1), ax = fx - x0, ay = fy - y0;
     const i = y * w + x;
     Wu[i] = (Wl[y0 * lw + x0] * (1 - ax) + Wl[y0 * lw + x1] * ax) * (1 - ay) + (Wl[y1 * lw + x0] * (1 - ax) + Wl[y1 * lw + x1] * ax) * ay;
-    T[i] = Tl[Math.round(fy) * lw + Math.round(fx)] || Tl[y0 * lw + x0] || Tl[y1 * lw + x1] || Tl[y0 * lw + x1] || Tl[y1 * lw + x0];
+    let j = Math.round(fy) * lw + Math.round(fx);
+    if (!Tl[j]) for (const jj of [y0 * lw + x0, y1 * lw + x1, y0 * lw + x1, y1 * lw + x0]) if (Tl[jj]) { j = jj; break; }
+    T[i] = Tl[j]; M[i] = Ml[j];
   }
   const S = guided(I, Wu, w, h, Math.max(2, Math.round(Math.max(w, h) * 0.004)), 1e-3);
-  for (let i = 0; i < n; i++) S[i] = Math.min(1, Math.max(0, S[i]));
+  // chỉ kéo những điểm có độ sâu gần độ sâu chung của vật: trời lọt giữa tàu lá, nền sau khe tay… giữ nguyên
+  for (let i = 0; i < n; i++) S[i] = Math.min(1, Math.max(0, S[i])) * nearGate(q[i] - M[i]);
   // vật chính: lớn nhất, tâm nằm trong 80% giữa ảnh theo chiều ngang
   let main = null, best = 0;
   for (const c of keep) { const cx = (c.x0 + c.x1) / 2 / lw; if (cx > 0.1 && cx < 0.9 && c.px.length > best && c.px.length > ln * 0.015) { best = c.px.length; main = c.t; } }
   return { S, T, main };
 }
+
+/** 1 khi độ sâu gần nhau (|dd| ≤ 0.12), về 0 khi lệch ≥ 0.22. */
+function nearGate(dd) { const t = Math.min(1, Math.max(0, (Math.abs(dd) - 0.12) / 0.1)); return 1 - t * t * (3 - 2 * t); }
 
 function percentile(arr, q) {
   if (!arr.length) return null;
@@ -182,7 +192,7 @@ export function refineDepth(d, source, w, h, seg) {
   if (seg) {
     const inside = [];
     for (let i = 0; i < n; i += 3) if (seg.data[4 * i] > 180) inside.push(q[i]);
-    const sp = inside.length > 200 ? percentile(inside, 0.6) : null;
+    const sp = inside.length > 200 ? percentile(inside, 0.6) : null, spMed = inside.length > 200 ? percentile(inside, 0.5) : 0;
     if (sp != null) subj = sp;
     // AI hay kéo người "nổi" lên gần hơn chỗ họ đứng / ngồi. Người chạm đất (đáy người không chạm mép dưới ảnh)
     // -> neo người vào độ sâu của nền ngay quanh chỗ chạm: người và bậc thang / mặt đường chỗ đó nét cùng nhau.
@@ -191,7 +201,7 @@ export function refineDepth(d, source, w, h, seg) {
     if (sp != null) {
       for (let i = 0; i < n; i++) {
         const p = seg.data[4 * i] / 255, t = Math.min(1, Math.max(0, (p - 0.25) / 0.5));
-        const s = t * t * (3 - 2 * t);
+        const s = t * t * (3 - 2 * t) * nearGate(q[i] - spMed);
         q[i] = q[i] * (1 - s) + subj * s;
       }
     }
