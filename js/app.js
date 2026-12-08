@@ -1,5 +1,6 @@
 // STL – See The Light · điều khiển giao diện
 import { Renderer, DEFAULT_ADJUST } from './gl.js';
+import { buildMatch, bakeLut } from './colormatch.js';
 import { decode, shrink, detectColorSpace, injectIcc, fileName, readCamera, isPocket } from './image-io.js';
 import { RATIOS, oriSize, rotatedHalf, inside, fit, maxRect } from './geom.js';
 import { Dial } from './ui/dial.js';
@@ -187,18 +188,99 @@ async function loadLooks() {
     }
   }
   p3Icc = new Uint8Array(await (await fetch('assets/p3.icc')).arrayBuffer());
+  await loadMatches();
 }
 
+// ---------- ghép màu theo ảnh mẫu (tạo LUT ngay trên máy, lưu trong máy) ----------
+const MATCH_KEY = 'stl-matches', MATCH_MAX = 8;
+function matchList() { try { return JSON.parse(store.get(MATCH_KEY) || '[]'); } catch { return []; } }
+function addMatchLook(m, rgba) {
+  const l = { id: m.id, ten: m.ten, ghi_chu: 'Màu ghép theo ảnh mẫu – tạo ngay trên máy. Giữ lâu thẻ để xoá.', nhom: 'Ghép', user: true, cuong_do_mac_dinh: 100 };
+  lutCache.set(l.id, rgba);
+  view.addLut(l.id, rgba, LUT_N); thumbR.addLut(l.id, rgba, LUT_N);
+  state.intensity[l.id] = 100;
+  state.looks.unshift(l);
+  return l;
+}
+async function loadMatches() {
+  for (const m of matchList().reverse()) {
+    try {
+      const bmp = await createImageBitmap(await (await fetch(m.png)).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+      const c = new OffscreenCanvas(bmp.width, bmp.height), ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(bmp, 0, 0);
+      addMatchLook(m, ctx.getImageData(0, 0, bmp.width, bmp.height).data);
+    } catch (e) { console.warn('bỏ qua màu ghép lỗi', e); }
+  }
+}
+/** Điểm ảnh đúng như LUT nhận vào (Display P3, sau bước Chỉnh) – dựng bằng chính bộ vẽ ảnh nhỏ. */
+function lutInputPixels(bmp, srgb, adjust) {
+  const s = Math.min(1, 480 / Math.max(bmp.width, bmp.height)), ori = [Math.max(1, Math.round(bmp.width * s)), Math.max(1, Math.round(bmp.height * s))];
+  thumbR.setImage(bmp, srgb); thumbR.resize(ori[0], ori[1]);
+  thumbR.render({ lutId: null, intensity: 0, adjust: { ...adjust, sharpen: 0 }, view: { origin: [-ori[0] / 2, -ori[1] / 2], size: ori, ori, theta: 0, k: 0, flip: false }, outSRGB: false });
+  const c = new OffscreenCanvas(ori[0], ori[1]), ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(thumbR.canvas, 0, 0, ori[0], ori[1], 0, 0, ori[0], ori[1]);
+  return ctx.getImageData(0, 0, ori[0], ori[1]).data;
+}
+async function createMatch(file) {
+  if (!state.thumb || state.busy) return;
+  busy(true, 'Đang ghép màu theo ảnh mẫu…');
+  try {
+    const head = new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer());
+    const { preview } = await decode(file, 1024);
+    const ref = await shrink(preview, 480);
+    const srcPx = lutInputPixels(state.thumb, state.srcSRGB, effectiveAdjust(null, 0));
+    const refPx = lutInputPixels(ref, detectColorSpace(head) !== 'p3', DEFAULT_ADJUST);
+    thumbR.setImage(state.thumb, state.srcSRGB);   // trả bộ vẽ ảnh nhỏ về ảnh đang chỉnh
+    const rgba = bakeLut(buildMatch(srcPx, refPx), LUT_N);
+    // lưu: ảnh LUT dạng PNG trong bộ nhớ máy
+    const cv = new OffscreenCanvas(LUT_N * LUT_N, LUT_N);
+    cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba), LUT_N * LUT_N, LUT_N), 0, 0);
+    const png = await new Promise(async (res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(await cv.convertToBlob({ type: 'image/png' })); });
+    const list = matchList(), used = new Set(list.map((m) => m.ten));
+    let k = 1; while (used.has('Ghép ' + k)) k++;
+    const m = { id: 'match-' + Date.now().toString(36), ten: 'Ghép ' + k, png };
+    const l = addMatchLook(m, rgba);
+    const keep = [m, ...list].slice(0, MATCH_MAX);
+    for (const old of [m, ...list].slice(MATCH_MAX)) removeMatchLook(old.id, false);
+    store.set(MATCH_KEY, JSON.stringify(keep));
+    const card = lookCard(l), gocCard = $('#looks .look[data-id=""]');
+    gocCard.after(card);
+    selectLook(l.id); commit(true); centerCard(card, true); renderThumbs();
+    toast(`Đã tạo ${l.ten} – kéo cường độ để chỉnh độ giống, giữ lâu thẻ để xoá`, 3800);
+  } catch (e) { console.error(e); toast('Ghép màu lỗi: ' + e.message, 3500); thumbR.setImage(state.thumb, state.srcSRGB); renderThumbs(); }
+  finally { busy(false); }
+}
+function removeMatchLook(id, save = true) {
+  const i = state.looks.findIndex((l) => l.id === id && l.user);
+  if (i < 0) return;
+  state.looks.splice(i, 1); lutCache.delete(id);
+  $(`#looks .look[data-id="${CSS.escape(id)}"]`)?.remove();
+  if (save) store.set(MATCH_KEY, JSON.stringify(matchList().filter((m) => m.id !== id)));
+  if (state.lookId === id) { selectLook(null); commit(true); }
+}
+
+function lookCard(l) {
+  const b = document.createElement('button');
+  b.className = 'look' + (l.user ? ' user' : ''); b.dataset.id = l.id ?? '';
+  b.innerHTML = '<canvas class="look-thumb" width="120" height="160"></canvas><span class="look-name"></span>';
+  b.querySelector('.look-name').textContent = l.ten;
+  b.addEventListener('click', () => { selectLook(l.id); commit(true); centerCard(b, true); });
+  if (l.user) b.addEventListener('contextmenu', (e) => {   // giữ lâu (điện thoại) / chuột phải: xoá màu ghép
+    e.preventDefault();
+    if (confirm(`Xoá màu ${l.ten}?`)) removeMatchLook(l.id);
+  });
+  return b;
+}
 function buildCards() {
   const wrap = $('#looks');
   wrap.innerHTML = '';
-  for (const l of [{ id: null, ten: 'Gốc' }, ...state.looks]) {
-    const b = document.createElement('button');
-    b.className = 'look'; b.dataset.id = l.id ?? '';
-    b.innerHTML = `<canvas class="look-thumb" width="120" height="160"></canvas><span class="look-name">${l.ten}</span>`;
-    b.addEventListener('click', () => { selectLook(l.id); commit(true); centerCard(b, true); });
-    wrap.appendChild(b);
-  }
+  const add = document.createElement('button');
+  add.className = 'look look-add'; add.type = 'button'; add.dataset.id = '__add';
+  add.innerHTML = '<span class="look-thumb add-thumb" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3.5" y="5" width="9" height="12" rx="2.2"/><rect x="11.5" y="7" width="9" height="12" rx="2.2" fill="currentColor" fill-opacity=".18"/><path d="M15 3v3M13.5 4.5h3"/></svg></span><span class="look-name">Ghép màu</span>';
+  add.title = 'Chọn một ảnh có màu bạn thích – app tạo màu giống vậy cho ảnh này';
+  add.addEventListener('click', () => { if (!state.thumb) return; $('#match-file').click(); });
+  wrap.appendChild(add);
+  for (const l of [{ id: null, ten: 'Gốc' }, ...state.looks]) wrap.appendChild(lookCard(l));
   wrap.addEventListener('scroll', tiltCards, { passive: true });
 }
 /**
@@ -1672,6 +1754,7 @@ async function main() {
   for (const b of $$('[data-open]')) b.addEventListener('click', () => { input.dataset.append = ''; input.click(); });
   $('#batch-add').addEventListener('click', () => { input.dataset.append = '1'; input.click(); });
   input.addEventListener('change', () => { openFile(input.files, { append: !!input.dataset.append }); input.value = ''; });
+  $('#match-file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) createMatch(f); });
   for (const s of $$('#batch-mode .seg-btn')) s.addEventListener('click', () => setLinked(s.dataset.m === 'chung'));
   $('#btn-save').addEventListener('click', openSaveSheet);
   $('#export-cancel').addEventListener('click', closeSaveSheet);
