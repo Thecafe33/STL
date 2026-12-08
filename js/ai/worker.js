@@ -23,7 +23,7 @@ async function run({ id, bitmap, light, lens }) {
       const seg = await AI.segment(bitmap, 1024);
       const s = Math.min(1, 1024 / Math.max(bitmap.width, bitmap.height));
       const w = seg ? seg.w : Math.max(1, Math.round(bitmap.width * s)), h = seg ? seg.h : Math.max(1, Math.round(bitmap.height * s));
-      const d = await Depth.depth(bitmap, w, h);
+      const d = await Depth.depthFit(bitmap, w, h, DM.detectFrame(bitmap));
       const depth = DM.refineDepth(d.data, bitmap, w, h, seg);
       self.postMessage({ id, stage: 'lens', depth }, [depth.data.buffer]);
       return;

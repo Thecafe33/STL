@@ -1550,7 +1550,7 @@ async function lensHere() {
   const seg = await AI.segment(state.preview, 1024);
   const s = Math.min(1, 1024 / Math.max(state.preview.width, state.preview.height));
   const w = seg ? seg.w : Math.round(state.preview.width * s), h = seg ? seg.h : Math.round(state.preview.height * s);
-  const d = await Depth.depth(state.preview, w, h);
+  const d = await Depth.depthFit(state.preview, w, h, DM.detectFrame(state.preview));
   return DM.refineDepth(d.data, state.preview, w, h, seg);
 }
 async function ensureLens() {
