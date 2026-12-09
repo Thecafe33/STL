@@ -41,9 +41,10 @@ export function createCamera(deps) {
   let sens = { pitch: null, roll: null, ok: false }, sensSign = 1, raf = 0, aiBusy = false, aiTimer = 0, lastLive = null, guideTab = 'mau';
   let lookId = null, gl = null, glCv = null, lutsIn = new Set(), tab = 'mau', hintAt = 0, hintTxt = '';
   let tune = { k: 100, exp: 0, temp: 0 }, adv = false, pad = null, tempS = null, capR = null, padT = 0;
+  let autoT = { on: true, ex: 0, hi: 0, at: 0 }, meterCv = null;
   let timer = 0, countT = 0, caps = {}, af = { ev: 0, lock: false, t: 0 }, focusEl = null, countEl = null;
-  try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); ratioI = s.ratioI || 0; grid = s.grid ?? true; poseId = s.poseId || null; lookId = s.lookId || null; tab = s.tab === 'dang' ? 'dang' : 'mau'; adv = !!s.adv; timer = [0, 3, 10].includes(s.timer) ? s.timer : 0; if (s.tune) tune = { ...tune, ...s.tune }; } catch { /* bỏ qua */ }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ratioI, grid, poseId, lookId, tab, adv, tune, timer })); } catch { /* bỏ qua */ } };
+  try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); ratioI = s.ratioI || 0; grid = s.grid ?? true; poseId = s.poseId || null; lookId = s.lookId || null; tab = s.tab === 'dang' ? 'dang' : 'mau'; adv = !!s.adv; autoT.on = s.auto ?? true; timer = [0, 3, 10].includes(s.timer) ? s.timer : 0; if (s.tune) tune = { ...tune, ...s.tune }; } catch { /* bỏ qua */ }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ratioI, grid, poseId, lookId, tab, adv, tune, timer, auto: autoT.on })); } catch { /* bỏ qua */ } };
 
   const poses = () => deps.listPoses();
   const cur = () => poses().find((t) => t.id === poseId) || null;
@@ -81,6 +82,7 @@ export function createCamera(deps) {
         <div class="cam-strip cam-poses"></div>
         <div class="cam-tools">
           <div class="cam-tabs"><button data-a="tab-b" data-t="mau">Màu</button><button data-a="tab-b" data-t="dang">Dáng</button></div>
+          <button class="cam-chip" data-a="auto" aria-pressed="true" title="Tự nâng vùng giữa cho sáng như camera của máy, giữ chi tiết vùng sáng">☀ Sáng tự động</button>
           <button class="cam-chip" data-a="adv" aria-pressed="false" title="Nâng cao: cường độ màu, độ sáng, nhiệt độ"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="14.5" cy="9.5" r="2" fill="currentColor"/></svg><span>Nâng cao</span></button>
           <button class="cam-chip" data-a="flip" aria-pressed="false">⇋ Lật</button>
           <button class="cam-chip" data-a="guide">${ICON.guide}<span>Cách tạo dáng</span></button>
@@ -140,6 +142,7 @@ export function createCamera(deps) {
     else if (a === 'tab') { guideTab = b.dataset.t; openSheet(); }
     else if (a === 'tab-b') { tab = b.dataset.t; save(); syncBtns(); syncAdv(); }
     else if (a === 'look') { setLook(b.dataset.id || null); }
+    else if (a === 'auto') { autoT.on = !autoT.on; autoT.ex = autoT.hi = 0; save(); syncBtns(); setLook(lookId); }
     else if (a === 'adv') { adv = !adv; save(); syncAdv(); }
     else if (a === 'adv-reset') { tune = { k: 100, exp: 0, temp: 0 }; save(); syncAdv(); setLook(lookId); }
   }
@@ -158,6 +161,8 @@ export function createCamera(deps) {
     root.querySelector('.cam-poses').hidden = tab !== 'dang';
     for (const t of root.querySelectorAll('[data-a="tab-b"]')) t.classList.toggle('on', t.dataset.t === tab);
     root.querySelector('[data-a="adv"]').hidden = tab !== 'mau';
+    root.querySelector('[data-a="auto"]').hidden = tab !== 'mau';
+    root.querySelector('[data-a="auto"]').setAttribute('aria-pressed', String(autoT.on));
     root.querySelector('.cam-adv').hidden = !(adv && tab === 'mau');
     frame.classList.toggle('no-grid', !grid);
     video.classList.toggle('mirror', facing === 'user');
@@ -275,6 +280,7 @@ export function createCamera(deps) {
     raf = requestAnimationFrame(tick);
     if (!root || root.hidden) return;
     const W = frame.clientWidth, H = frame.clientHeight, e = eff();
+    meterAuto(performance.now());
     drawGl();
     const msgs = [];
     if (sens.ok) {
@@ -567,12 +573,35 @@ export function createCamera(deps) {
     gl.addLut(id, await deps.lut(id), deps.LUT_N); lutsIn.add(id);
   }
   /** Đang có chỉnh màu (bộ màu / sáng / nhiệt độ)? Có thì vẽ bằng WebGL, không thì hiện thẳng video cho nhẹ máy. */
-  const tuned = () => !!lookId || tune.exp !== 0 || tune.temp !== 0;
+  const tuned = () => !!lookId || tune.exp !== 0 || tune.temp !== 0 || autoT.on;
   const renderOpts = () => ({
     lutId: lookId, intensity: lookId ? tune.k / 100 : 0,
-    adjust: deps.adjust(lookId, lookId ? tune.k / 100 : 0, { exposure: tune.exp, temperature: tune.temp }),
+    adjust: deps.adjust(lookId, lookId ? tune.k / 100 : 0, { exposure: tune.exp + autoT.ex, highlights: autoT.hi, temperature: tune.temp }),
     outSRGB: true,
   });
+  // ---------- sáng tự động ----------
+  // Camera mặc định của máy nâng vùng giữa (~+0,5 EV) bằng đường cong tông riêng; luồng camera cho trình duyệt thì không.
+  // Đo trung vị độ sáng của khung đang thấy rồi nâng vùng giữa về ~0,58, đồng thời nén vùng sáng để không cháy.
+  const lin = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  function meterAuto(now) {
+    if (!autoT.on || now - autoT.at < 400 || video.readyState < 2 || !video.videoWidth) return;
+    autoT.at = now;
+    const r = cropRect(video.videoWidth, video.videoHeight);
+    if (!meterCv) { meterCv = document.createElement('canvas'); meterCv.width = 48; meterCv.height = 64; }
+    const g = meterCv.getContext('2d', { willReadFrequently: true });
+    g.drawImage(video, r.x, r.y, r.w, r.h, 0, 0, 48, 64);
+    const d = g.getImageData(0, 0, 48, 64).data, hist = new Uint32Array(256);
+    for (let i = 0; i < d.length; i += 4) hist[(d[i] * 54 + d[i + 1] * 183 + d[i + 2] * 19) >> 8]++;
+    let n = 0, med = 0; const half = d.length / 8;
+    for (let i = 0; i < 256; i++) { n += hist[i]; if (n >= half) { med = i / 255; break; } }
+    const ev = Math.max(0, Math.min(0.8, Math.log2(lin(0.58) / Math.max(1e-3, lin(med)))));
+    // cảnh tối hẳn (đêm) thì nâng ít lại cho đỡ nhiễu
+    const evS = med < 0.12 ? ev * 0.5 : ev;
+    const ex = evS * 50, hi = -Math.min(45, evS * 55);
+    const k = Math.abs(ex - autoT.ex) > 15 ? 0.6 : 0.3;
+    const nx = autoT.ex + (ex - autoT.ex) * k, nh = autoT.hi + (hi - autoT.hi) * k;
+    if (Math.abs(nx - autoT.ex) > 0.3) { autoT.ex = nx; autoT.hi = nh; glDirty = true; }
+  }
   async function setLook(id) {
     if (id !== lookId) tune.k = 100;
     lookId = id; save();
@@ -666,7 +695,7 @@ export function createCamera(deps) {
     renderStrip(); renderLooks(); syncBtns(); layout();
     sensors(true); cancelAnimationFrame(raf); raf = requestAnimationFrame(tick);
     await start();
-    if (lookId) await setLook(lookId);
+    await setLook(lookId);
     syncAdv();
   }
   function close() {
@@ -675,7 +704,7 @@ export function createCamera(deps) {
     stopStream(); sensors(false); cancelAnimationFrame(raf);
     if (root) root.hidden = true;
     document.body.classList.remove('cam-open');
-    if (shots.length) { const f = shots; shots = []; deps.onPhotos(f, { lookId, ...tune }); }
+    if (shots.length) { const f = shots; shots = []; deps.onPhotos(f, { lookId, ...tune, exp: Math.round(tune.exp + autoT.ex), hi: Math.round(autoT.hi) }); }
   }
   function finish() { if (shots.length) close(); }
   return { open, close, get isOpen() { return !!root && !root.hidden; } };
