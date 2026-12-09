@@ -874,17 +874,32 @@ function viewArea() {
 }
 /**
  * Khung ảnh cho vùng W×H (hệ F) ở mức zoom z.
- * Máy dọc: không hộp bo góc, vừa phần trống giữa header và bảng (sát mép trái/phải); phóng to thì
- * khung lớn ra tới khi phủ kín vùng phía trên bảng. Thu nhỏ bảng → vùng đó rộng ra.
- * Bảng bên (máy ngang) / tab Cắt: nằm gọn dưới header, phía trên bảng.
+ * Dùng cho bảng bên (máy ngang) và tab Cắt: nằm gọn dưới header, phía trên bảng. (Máy dọc ngoài tab Cắt: xem bgLayout.)
  */
 function frameRect(W, H, z = 1, crop = false) {
   const a = viewArea();
-  const mx = crop ? 26 : a.bg ? 0 : 12, my = crop ? 14 : 0;
+  const mx = crop ? 26 : 12, my = crop ? 14 : 0;
   const sc = Math.min((a.sw - 2 * mx) / W, (a.avail - 2 * my) / H) * z;
   const fw = Math.min(a.sw, W * sc), fh = Math.min(a.sh, H * sc);
   const left = (a.sw - fw) / 2, top = fh <= a.avail ? a.hdr + (a.avail - fh) / 2 : a.sh - fh;
   return { ...a, fw, fh, sc, left, top, w: fw / sc, h: fh / sc };
+}
+/**
+ * Máy dọc: ảnh là LỚP NỀN cả màn hình. Không có khung: ảnh rộng W·sc × H·sc đặt tự do, kéo đi đâu cũng được
+ * (cả khi chưa phóng to) – phần nào ra ngoài màn hình hay nằm dưới bảng thì kéo lên mà xem. Canvas chỉ phủ
+ * phần ảnh đang nằm trong màn hình. Vị trí gốc chỉ tính một lần (mỗi ảnh / mỗi cỡ màn hình), bảng co giãn không làm ảnh chạy.
+ */
+const bgMode = () => !sidePanel() && state.tab !== 'tab-crop';
+let bgRef = null;
+function bgLayout(W, H, z = state.zoom.z, px = state.zoom.px, py = state.zoom.py) {
+  const a = viewArea(), key = a.sw + 'x' + a.full;
+  if (!bgRef || bgRef.key !== key) bgRef = { key, hdr: a.hdr, avail: a.avail };
+  const sc0 = Math.min(a.sw / W, a.full / H), sc = sc0 * z, h0 = H * sc0;
+  const cy0 = h0 <= bgRef.avail ? bgRef.hdr + bgRef.avail / 2 : bgRef.hdr + h0 / 2;
+  const cx = a.sw / 2 - px * sc, cy = cy0 - py * sc, Rw = W * sc, Rh = H * sc;
+  const R = { left: cx - Rw / 2, top: cy - Rh / 2, w: Rw, h: Rh };
+  const x0 = Math.max(0, R.left), y0 = Math.max(0, R.top), x1 = Math.max(x0 + 1, Math.min(a.sw, R.left + Rw)), y1 = Math.max(y0 + 1, Math.min(a.full, R.top + Rh));
+  return { ...a, sc, cy0, R, left: x0, top: y0, fw: x1 - x0, fh: y1 - y0, w: (x1 - x0) / sc, h: (y1 - y0) / sc, ox: (x0 - R.left) / sc, oy: (y0 - R.top) / sc };
 }
 function zoomBox(z = state.zoom.z) { const c = state.geo.crop; return frameRect(c.w, c.h, z); }
 
@@ -895,6 +910,10 @@ function currentView(mode = state.tab === 'tab-crop' ? 'crop' : 'edit') {
   else {
     const c = state.geo.crop;
     let w = c.w, h = c.h;
+    if (mode === 'edit' && bgMode()) {
+      const L = bgLayout(c.w, c.h);
+      return { origin: [c.cx - c.w / 2 + L.ox, c.cy - c.h / 2 + L.oy], size: [L.w, L.h], ori, theta: th, k: state.geo.k, flip: state.geo.flip };
+    }
     if (mode === 'edit' && state.zoom.z > 1) ({ w, h } = zoomBox());
     const cx = c.cx + (mode === 'edit' ? state.zoom.px : 0), cy = c.cy + (mode === 'edit' ? state.zoom.py : 0);
     origin = [cx - w / 2, cy - h / 2]; size = [w, h];
@@ -906,18 +925,35 @@ function currentView(mode = state.tab === 'tab-crop' ? 'crop' : 'edit') {
 function clampZoom() {
   const z = state.zoom, c = state.geo.crop;
   z.z = Math.min(8, Math.max(1, z.z));
+  if (state.preview && bgMode()) {
+    // giữ ít nhất nửa ảnh trong màn hình; ảnh to hơn màn hình thì kéo được tới tận mép ảnh
+    const L = bgLayout(c.w, c.h), Rw = L.R.w, Rh = L.R.h;
+    const cx = Math.min(Math.max(L.sw, Rw / 2), Math.max(Math.min(0, L.sw - Rw / 2), L.R.left + Rw / 2));
+    const cy = Math.min(Math.max(L.sh, L.hdr + Rh / 2), Math.max(Math.min(L.hdr, L.sh - Rh / 2), L.R.top + Rh / 2));
+    z.px = (L.sw / 2 - cx) / L.sc; z.py = (L.cy0 - cy) / L.sc;
+  } else {
   const zb = z.z > 1 && state.preview ? zoomBox() : { w: c.w, h: c.h };
   const mx = Math.max(0, (c.w - zb.w) / 2), my = Math.max(0, (c.h - zb.h) / 2);
   z.px = Math.min(mx, Math.max(-mx, z.px)); z.py = Math.min(my, Math.max(-my, z.py));
+  }
   const b = $('#btn-zoom');
-  b.hidden = z.z <= 1.01; b.textContent = (Math.round(z.z * 10) / 10) + '× · đặt lại';
+  b.hidden = z.z <= 1.01 && Math.abs(z.px) + Math.abs(z.py) < 1; b.textContent = (Math.round(z.z * 10) / 10) + '× · đặt lại';
 }
-function resetZoom() { state.zoom = { z: 1, px: 0, py: 0 }; clampZoom(); fitCanvas(); }
+function resetZoom() { bgRef = null; state.zoom = { z: 1, px: 0, py: 0 }; clampZoom(); fitCanvas(); }
 /** Zoom tới z, giữ nguyên điểm ảnh nằm dưới điểm màn hình (sx, sy). */
 function zoomAt(z, sx, sy) {
   const r = $('#frame').getBoundingClientRect(), before = currentView('edit');
   const fx = before.origin[0] + (sx - r.left) / r.width * before.size[0], fy = before.origin[1] + (sy - r.top) / r.height * before.size[1];
   const c = state.geo.crop;
+  if (bgMode()) {
+    const vr = $('#viewer').getBoundingClientRect(), L0 = bgLayout(c.w, c.h);
+    const ux = (sx - vr.left - L0.R.left) / L0.sc, uy = (sy - vr.top - L0.R.top) / L0.sc;
+    state.zoom.z = Math.min(8, Math.max(1, z));
+    const sc = bgLayout(c.w, c.h, state.zoom.z, 0, 0).sc;
+    state.zoom.px = (L0.sw / 2 - c.w * sc / 2 - (sx - vr.left) + ux * sc) / sc;
+    state.zoom.py = (L0.cy0 - c.h * sc / 2 - (sy - vr.top) + uy * sc) / sc;
+    clampZoom(); fitCanvas(); draw(); return;
+  }
   state.zoom.z = Math.min(8, Math.max(1, z));
   const b = zoomBox(), vr = $('#viewer').getBoundingClientRect();
   const left = vr.left + b.left, top = vr.top + b.top;
@@ -1012,7 +1048,7 @@ function fitCanvas() {
   const frame = $('#frame'), crop = state.tab === 'tab-crop';
   const v = currentView(crop ? 'crop' : 'export');
   // tab Cắt: chừa lề để kéo được các góc/cạnh sát mép ảnh
-  const b = frameRect(v.size[0], v.size[1], crop ? 1 : state.zoom.z, crop);
+  const b = !crop && bgMode() ? bgLayout(v.size[0], v.size[1]) : frameRect(v.size[0], v.size[1], crop ? 1 : state.zoom.z, crop);
   const cw = Math.max(1, Math.floor(b.fw)), ch = Math.max(1, Math.floor(b.fh));
   frame.style.width = cw + 'px'; frame.style.height = ch + 'px';
   frame.style.left = Math.round(b.left) + 'px'; frame.style.top = Math.round(b.top) + 'px';
@@ -1738,10 +1774,10 @@ function initGestures() {
     if (!pan) return;
     const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
     if (Math.hypot(dx, dy) > 6) { moved = true; stopOriginal(); }
-    if (moved && state.zoom.z > 1) {
+    if (moved && (state.zoom.z > 1 || bgMode())) {
       const r = frame.getBoundingClientRect(), vw = currentView('edit');
       state.zoom.px = pan.px - dx * vw.size[0] / r.width; state.zoom.py = pan.py - dy * vw.size[1] / r.height;
-      clampZoom(); draw();
+      clampZoom(); if (bgMode()) fitCanvas(); draw();
     }
   });
 
