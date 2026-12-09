@@ -19,7 +19,7 @@ import { dotText } from './ui/dots.js';
 import * as Video from './video.js';
 import { encodeSharp } from './export-image.js';
 import * as Up from './ai/upscale.js';
-import { isNative, SAVE_PLACE, saveToGallery, initNative, nativeCam, canShare, shareFiles } from './native.js';
+import { isNative, SAVE_PLACE, saveToGallery, initNative, nativeCam, canShare, shareFiles, nativeVideo, nativePathOf } from './native.js';
 
 /** Thông số xuất ảnh. Mạng xã hội: sRGB (nền tảng hay bỏ hồ sơ màu P3 -> màu nhạt), kích thước đúng chuẩn để nền tảng ít nén lại. */
 const IMAGE_PRESETS = [
@@ -2180,8 +2180,43 @@ async function exportRenderer(canvas) {
   return r;
 }
 
+/** Bản Android: Media3 tự đọc file, chỉnh màu (shader chép từ gl.js), mã hoá và lưu Thư viện. Lỗi thì trả false để dùng cách của web. */
+async function saveVideoNative(p) {
+  const path = nativePathOf(state.file);
+  if (!nativeVideo || !path) return false;
+  state.video.el.pause();
+  busy(true, 'Đang xuất video…', () => nativeVideo.cancel());
+  const t0 = performance.now();
+  try {
+    const { w, h } = videoOutSize(p), ev = currentView('export');
+    const look = state.looks.find((l) => l.id === state.lookId);
+    let lut = null;
+    if (look) {
+      await lutsReady; await ensureMatch(look);
+      const rgba = await lutData(look); lut = new Uint8Array(LUT_N ** 3 * 3);
+      for (let i = 0, j = 0; j < lut.length; i += 4, j += 3) { lut[j] = rgba[i]; lut[j + 1] = rgba[i + 1]; lut[j + 2] = rgba[i + 2]; }
+    }
+    const name = fileName(state.lookId).replace(/\.jpg$/, `_${PRESET_TAG[p.id]}.mp4`);
+    const res = await nativeVideo.export({
+      path, w, h, name, view: ev, adjust: effectiveAdjust(), lut, n: lut ? LUT_N : 0,
+      intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0,
+    }, (f) => { $('#busy-text').textContent = `Đang xuất video… ${Math.round(f * 100)}%`; });
+    if (res?.cancelled) { toast('Đã huỷ xuất video'); return true; }
+    if (!res.saved && res.out) saveToGallery(res.out, name).catch((e) => toast('Lưu lỗi: ' + (e?.message || e), 4000));
+    shareBin?.push({ path: res.path, name, mime: 'video/mp4' });
+    console.log('xuất video (Android)', { ...res, giay: ((performance.now() - t0) / 1000).toFixed(1) });
+    toast(`Đã lưu video vào ${SAVE_PLACE} (${(res.size / 1e6).toFixed(1)}MB)`, 3000);
+    return true;
+  } catch (e) {
+    console.warn('xuất video bằng Android lỗi, dùng cách của web', e);
+    toast('Xuất bằng Android lỗi – thử cách khác…', 2500);
+    return false;
+  } finally { busy(false); }
+}
+
 async function saveVideo(p) {
   const v = state.video; if (!v || state.busy) return;
+  if (await saveVideoNative(p)) return;
   if (state.file.size > 800e6) { toast('Video quá lớn (>800MB) – hãy cắt ngắn bớt trước khi chỉnh', 4500); return; }
   v.el.pause();
   const sig = { cancel: false };

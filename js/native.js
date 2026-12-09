@@ -32,12 +32,20 @@ export function saveToGallery(blob, name) {
   return job;
 }
 
+// File (tên + cỡ) → đường dẫn bản chép trong bộ nhớ tạm của app: để Android tự đọc file lớn (video) mà không qua cầu nối
+const nativePaths = new Map();
+const fileKey = (f) => `${f.name}|${f.size}`;
+/** Đường dẫn trên máy của file đã mở (bản Android), hoặc null. */
+export function nativePathOf(file) { return (file && nativePaths.get(fileKey(file))) || null; }
 async function toFiles(list) {
   const out = [];
   for (const f of list || []) {
     try {
       const blob = await (await fetch(f.url)).blob();
-      out.push(new File([blob], f.name, { type: f.mime || blob.type }));
+      const file = new File([blob], f.name, { type: f.mime || blob.type });
+      const i = f.url.indexOf('/_capacitor_file_');
+      if (i >= 0) nativePaths.set(fileKey(file), decodeURIComponent(f.url.slice(i + '/_capacitor_file_'.length)));
+      out.push(file);
     } catch { /* bỏ qua file hỏng */ }
   }
   return out;
@@ -66,19 +74,21 @@ function usePhotoPicker() {
 
 /** Có chia sẻ được sang app khác không (bản Android: bảng chia sẻ của hệ thống). */
 export const canShare = isNative;
-/** Ghi các file vào bộ nhớ tạm của app rồi mở bảng chia sẻ của Android. list: [{blob, name}] */
+/** Ghi các file vào bộ nhớ tạm của app rồi mở bảng chia sẻ của Android. list: [{blob, name}] hoặc [{path, mime}] (file Android đã có sẵn) */
 export async function shareFiles(list) {
   if (!isNative || !list.length) return;
   const paths = [];
-  for (const { blob, name } of list) {
+  for (const { blob, name, path } of list) {
+    if (path) { paths.push(path); continue; }
     const mime = blob.type || 'image/jpeg';
     const { id } = await call('saveBegin', { name, mime, share: true });
     const STEP = 3 * 1024 * 1024;
     for (let i = 0; i < blob.size; i += STEP) await call('saveChunk', { id, data: await b64(blob.slice(i, i + STEP)) });
     paths.push((await call('saveEnd', { id })).path);
   }
-  const types = new Set(list.map((x) => (x.blob.type || 'image/jpeg').split('/')[0]));
-  await call('share', { paths, mime: types.size > 1 ? '*/*' : list[0].blob.type || 'image/jpeg' });
+  const mimeOf = (x) => x.mime || x.blob?.type || 'image/jpeg';
+  const types = new Set(list.map((x) => mimeOf(x).split('/')[0]));
+  await call('share', { paths, mime: types.size > 1 ? '*/*' : mimeOf(list[0]) });
 }
 
 /**
@@ -154,4 +164,22 @@ export const nativeCam = isNative ? {
     return r?.data ? createImageBitmap(b64ToBlob(r.data, 'image/jpeg')) : null;
   },
   lenses: () => cam('lenses').then((r) => r.lenses || []),
+} : null;
+
+// ---------- xuất video bằng Android (StlVideo, Media3) ----------
+export const nativeVideo = isNative ? {
+  /**
+   * o: { path, w, h, view, adjust, lut (rgb Uint8Array | null), n, intensity, name }, onProgress(0..1)
+   * → { saved, path (file trong bộ nhớ tạm, dùng để chia sẻ), size, out?: Blob (Android ≤9: web tự lưu) } | { cancelled: true }
+   */
+  async export(o, onProgress) {
+    const h = cap.addListener('StlVideo', 'progress', (d) => onProgress?.(d?.p || 0));
+    try {
+      const { lut, ...rest } = o;
+      const r = await cap.nativePromise('StlVideo', 'export', { ...rest, lut: lut ? bytesToB64(lut) : null });
+      if (r?.out) r.out = await (await fetch(r.out)).blob();
+      return r;
+    } finally { (await h)?.remove?.(); }
+  },
+  cancel: () => cap.nativePromise('StlVideo', 'cancel', {}).catch(() => {}),
 } : null;

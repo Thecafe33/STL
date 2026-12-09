@@ -36,6 +36,10 @@ Logo: `tools/logo/logo.html` (nguồn) → `node tools/logo/render.js` xuất l�
   Sửa công thức trong gl.js thì sửa cả shader trong StlCameraPlugin.java. Đo sáng tự động cũng do Android tính. Chụp: ImageCapture đủ độ phân giải, phần web
   xử lý tiếp như bản web. Khung hình nhỏ (đo sáng tự động, AI so dáng) lấy từ ImageAnalysis khi cần. Có nút xem ống kính của máy.
   Bản web vẫn dùng getUserMedia như cũ.
+- Xuất video `StlVideo` (`StlVideoPlugin.java`, Media3 Transformer): đọc thẳng file, mã hoá H.264 phần cứng, ghi vào
+  Movies/STL; video HDR chuyển về màu thường. Shader chép lượt 1 + lượt 2 của gl.js (trừ phông / vùng AI) – sửa gl.js thì
+  sửa cả ở đây. Lỗi thì tự lùi về đường xuất của web (WebCodecs).
+- Trình chọn ảnh hệ thống (`StlNative.pick`) thay ô chọn file; "Lưu + chia sẻ" mở bảng chia sẻ của Android.
 - Phía web: `js/native.js` – trên trình duyệt mọi thứ tự bỏ qua.
 - Mô-đun AI không đóng gói trong APK (~80MB): bấm cài thì tải từ trang GitHub Pages của STL, lưu trong máy như bản web.
 - Khoá ký: mặc định dùng `android/app/stl-share.keystore` (khoá chung, nằm công khai trong repo – chủ repo đồng ý) để bản mới luôn cài đè bản cũ.
