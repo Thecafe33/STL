@@ -30,6 +30,11 @@ Logo: `tools/logo/logo.html` (nguồn) → `node tools/logo/render.js` xuất l�
 - Đồng bộ: `npm run sync` (cần Node ≥ 24 cho Capacitor CLI).
 - Plugin riêng `StlNative` (`android/app/src/main/java/.../StlNativePlugin.java`): lưu ảnh/video vào Thư viện (Pictures/STL, Movies/STL),
   nhận ảnh từ "Chia sẻ" / "Chỉnh sửa bằng" của app khác, nút Back (đóng camera, hoặc thu app xuống nền giữ nguyên ảnh đang chỉnh).
+- Camera thuần Android `StlCamera` (`StlCameraPlugin.java`, CameraX): khung xem vẽ bằng OpenGL trên lớp nằm sau WebView
+  (trang trong suốt chỗ khung ảnh, giao diện camera của web vẫn ở trên). Màu khung xem: phần web chạy bộ vẽ của app trên
+  lưới 33³ màu → LUT 3D gửi xuống, GPU Android tra LUT cho từng khung hình. Chụp: ImageCapture đủ độ phân giải, phần web
+  xử lý tiếp như bản web. Khung hình nhỏ (đo sáng tự động, AI so dáng) lấy từ ImageAnalysis khi cần. Có nút xem ống kính của máy.
+  Bản web vẫn dùng getUserMedia như cũ.
 - Phía web: `js/native.js` – trên trình duyệt mọi thứ tự bỏ qua.
 - Mô-đun AI không đóng gói trong APK (~80MB): bấm cài thì tải từ trang GitHub Pages của STL, lưu trong máy như bản web.
 - Khoá ký: mặc định dùng `android/app/stl-share.keystore` (khoá chung, nằm công khai trong repo – chủ repo đồng ý) để bản mới luôn cài đè bản cũ.

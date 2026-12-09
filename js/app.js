@@ -19,7 +19,7 @@ import { dotText } from './ui/dots.js';
 import * as Video from './video.js';
 import { encodeSharp } from './export-image.js';
 import * as Up from './ai/upscale.js';
-import { isNative, SAVE_PLACE, saveToGallery, initNative } from './native.js';
+import { isNative, SAVE_PLACE, saveToGallery, initNative, nativeCam } from './native.js';
 
 /** Thông số xuất ảnh. Mạng xã hội: sRGB (nền tảng hay bỏ hồ sơ màu P3 -> màu nhạt), kích thước đúng chuẩn để nền tảng ít nén lại. */
 const IMAGE_PRESETS = [
@@ -1488,7 +1488,7 @@ function initCamera() {
     get LUT_N() { return LUT_N; },
     adjust: (id, k, base) => ({ ...effectiveAdjust(id, k, { ...DEFAULT_ADJUST, ...base }), sharpen: 0 }),
     Renderer, DEFAULT_ADJUST, XYPad, TempSlider,
-    save: (blob, name) => download(blob, name), savePlace: SAVE_PLACE,
+    save: (blob, name) => download(blob, name), savePlace: SAVE_PLACE, nativeCam,
     toast,
   });
   for (const b of $$('[data-camera]')) b.addEventListener('click', () => camera.open());

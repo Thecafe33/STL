@@ -64,3 +64,38 @@ const AI_REMOTE = 'https://thecafe33.github.io/STL/ai/';
 export function fetchAi(base, f) {
   return fetch(isNative ? AI_REMOTE + f : base + f, { cache: 'no-store' });
 }
+
+// ---------- camera thuần Android (StlCamera) ----------
+// Khung xem do Android vẽ phía sau trang (trang trong suốt chỗ khung ảnh); phần web chỉ gửi vị trí khung, LUT màu và lệnh.
+const cam = (method, opts = {}) => cap.nativePromise('StlCamera', method, opts);
+const b64ToBlob = (b64, type) => { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return new Blob([u], { type }); };
+function bytesToB64(u8) {
+  let s = '';
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+let lutBusy = false, lutNext;   // gửi LUT kiểu "mới nhất thắng": đang gửi thì chỉ giữ bản mới nhất
+export const nativeCam = isNative ? {
+  start: (facing) => cam('start', { facing }),
+  stop: () => cam('stop').catch(() => {}),
+  setRect: (r) => cam('setRect', { x: r.left, y: r.top, w: r.width, h: r.height }).catch(() => {}),
+  /** rgb: Uint8Array n*n × n (RGB) hoặc null = màu gốc */
+  async setLut(rgb, n) {
+    lutNext = rgb ? { data: bytesToB64(rgb), n } : {};
+    if (lutBusy) return;
+    lutBusy = true;
+    try { while (lutNext) { const o = lutNext; lutNext = undefined; await cam('setLut', o).catch(() => {}); } } finally { lutBusy = false; }
+  },
+  zoom: (v) => cam('zoom', { v }).catch(() => ({})),
+  ev: (v) => cam('ev', { v }).catch(() => {}),
+  torch: (on) => cam('torch', { on }).catch(() => {}),
+  focus: (x, y, lock) => cam('focus', { x, y, lock }).catch(() => {}),
+  /** Chụp ảnh đủ độ phân giải → Blob JPEG */
+  async capture() { const { url } = await cam('capture'); return (await fetch(url)).blob(); },
+  /** Khung hình nhỏ mới nhất (đã xoay đứng) → ImageBitmap | null */
+  async snap(max = 384) {
+    const r = await cam('snap', { max }).catch(() => null);
+    return r?.data ? createImageBitmap(b64ToBlob(r.data, 'image/jpeg')) : null;
+  },
+  lenses: () => cam('lenses').then((r) => r.lenses || []),
+} : null;

@@ -710,3 +710,10 @@ body.cam-open { overflow: hidden; }
 .cam-adv .cam-guard { display: none; }
 .cam-adv.tong .cam-guard { display: grid; }
 .cam-adv.tong .cam-adv-tw { display: none; }
+
+/* Bản Android: khung xem do camera của máy vẽ PHÍA SAU trang – trang trong suốt, ẩn phần app phía dưới khi đang chụp */
+html.cam-native, html.cam-native body { background: transparent !important; }
+html.cam-native body > :not(#cam):not(.toast) { visibility: hidden; }
+.cam.native-cam { background: transparent; }
+.cam.native-cam .cam-frame { background: transparent; }
+.cam.native-cam .cam-frame video, .cam.native-cam .cam-gl { display: none; }
