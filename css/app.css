@@ -201,6 +201,11 @@ code { font-size: 0.92em; }
     align-content: start; gap: 12px 8px; overflow-x: hidden; overflow-y: auto; scroll-snap-type: none; padding: 4px 4px 10px;
     -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent); }
   #tab-looks .look { transform: none !important; min-width: 0; }
+  /* tab Màu: chỉ danh sách màu cuộn (co theo chỗ trống), tên màu + núm xoay luôn nằm yên, không bị đẩy khuất */
+  .panel-body:has(> #tab-looks:not([hidden])) { overflow: hidden; display: flex; flex-direction: column; }
+  #tab-looks:not([hidden]) { flex: 1 1 auto; min-height: 0; }
+  #tab-looks > * { flex: none; }
+  #tab-looks > .looks { flex: 0 1 auto; min-height: 120px; overscroll-behavior: contain; }
   #tab-looks .look-thumb { width: 100%; height: auto; aspect-ratio: 3 / 4; }
   /* chip & núm xếp nhiều hàng thay vì cuộn ngang – thấy hết lựa chọn */
   .panel .chips { flex-wrap: wrap; overflow: visible; }
