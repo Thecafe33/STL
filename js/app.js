@@ -203,7 +203,7 @@ async function loadLooks() {
   // màn mở đầu đang chạy: đợi nó đóng rồi mới giải mã ~30 bộ màu (không tranh CPU/GPU với hoạt ảnh).
   // Danh sách thẻ vẫn dựng ngay; ai cần LUT thì chờ lutsReady.
   lutsReady = introGone().then(() => {
-    fetch('intro/sky/sky-poster.jpg').then((r) => r.blob()).then((b) => createImageBitmap(b, { resizeWidth: 180, resizeHeight: 320, resizeQuality: 'high' }))
+    fetch('assets/sample-thumb.jpg').then((r) => r.blob()).then((b) => createImageBitmap(b, { resizeWidth: 180, resizeHeight: 320, resizeQuality: 'high' }))
       .then((bmp) => { sampleThumb = bmp; if (!state.thumb) renderThumbs(); }).catch(() => {});
     return loadBuiltinLuts(builtin);
   });
@@ -517,7 +517,9 @@ function tiltCards() {
   for (const el of wrap.children) {
     const d = (el.offsetLeft + el.offsetWidth / 2 - mid) / Math.max(1, wrap.clientWidth);
     const k = Math.max(-1, Math.min(1, d * 1.6));
-    el.style.transform = `perspective(600px) rotateY(${-k * 18}deg) scale(${1 - Math.abs(k) * 0.08})`;
+    // thẻ giữa to nhất, ra hai bên nhỏ dần và hơi chìm xuống – không lật 3D
+    const a = Math.abs(k);
+    el.style.transform = `translateY(${(a * 5).toFixed(1)}px) scale(${(1 - a * 0.07).toFixed(3)})`;
   }
 }
 
