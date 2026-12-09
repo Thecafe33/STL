@@ -32,9 +32,8 @@ Logo: `tools/logo/logo.html` (nguồn) → `node tools/logo/render.js` xuất l�
   nhận ảnh từ "Chia sẻ" / "Chỉnh sửa bằng" của app khác, nút Back (đóng camera, hoặc thu app xuống nền giữ nguyên ảnh đang chỉnh).
 - Phía web: `js/native.js` – trên trình duyệt mọi thứ tự bỏ qua.
 - Mô-đun AI không đóng gói trong APK (~80MB): bấm cài thì tải từ trang GitHub Pages của STL, lưu trong máy như bản web.
-- Khoá ký: đặt 4 Secrets `STL_KEYSTORE_B64` (file .keystore mã hoá base64), `STL_KEYSTORE_PASSWORD`, `STL_KEY_ALIAS`, `STL_KEY_PASSWORD`.
-  Chưa đặt thì APK ký bằng khoá debug tạo mới mỗi lần build – cài được nhưng bản sau phải gỡ bản trước mới cài đè được.
-  Không đưa file khoá vào repo.
+- Khoá ký: mặc định dùng `android/app/stl-share.keystore` (khoá chung, nằm công khai trong repo – chủ repo đồng ý) để bản mới luôn cài đè bản cũ.
+  Muốn khoá riêng: đặt Secrets `STL_KEYSTORE_B64`, `STL_KEYSTORE_PASSWORD`, `STL_KEY_ALIAS`, `STL_KEY_PASSWORD` (đổi khoá thì phải gỡ app cài lại một lần).
 
 ## Cấu trúc
 | Thư mục | Nội dung |

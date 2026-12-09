@@ -25,19 +25,17 @@ android {
     }
     signingConfigs {
         release {
-            // Khoá riêng lấy từ GitHub Secrets (CI giải mã ra file tạm). Không có thì ký bằng khoá debug của máy build.
+            // Khoá riêng (GitHub Secrets) nếu có; không thì dùng khoá chung trong repo để bản mới luôn cài đè được bản cũ.
             def ks = System.getenv("STL_KEYSTORE_FILE")
-            if (ks) {
-                storeFile file(ks)
-                storePassword System.getenv("STL_KEYSTORE_PASSWORD")
-                keyAlias System.getenv("STL_KEY_ALIAS")
-                keyPassword System.getenv("STL_KEY_PASSWORD")
-            }
+            storeFile file(ks ?: "stl-share.keystore")
+            storePassword(ks ? System.getenv("STL_KEYSTORE_PASSWORD") : "stl-share-key")
+            keyAlias(ks ? System.getenv("STL_KEY_ALIAS") : "stl")
+            keyPassword(ks ? System.getenv("STL_KEY_PASSWORD") : "stl-share-key")
         }
     }
     buildTypes {
         release {
-            signingConfig System.getenv("STL_KEYSTORE_FILE") ? signingConfigs.release : signingConfigs.debug
+            signingConfig signingConfigs.release
             // không thu gọn mã: plugin Capacitor được gọi qua reflection
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
