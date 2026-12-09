@@ -1618,9 +1618,12 @@ function fitCanvas() {
   const cw = Math.max(1, Math.floor(b.fw)), ch = Math.max(1, Math.floor(b.fh));
   frame.style.width = cw + 'px'; frame.style.height = ch + 'px';
   frame.style.left = Math.round(b.left) + 'px'; frame.style.top = Math.round(b.top) + 'px';
-  const dpr0 = Math.min(window.devicePixelRatio || 1, 3), dpr = state.lowres ? Math.max(1, dpr0 * 0.5) : dpr0;
+  const dpr0 = Math.min(window.devicePixelRatio || 1, 3), dpr = state.lowres || gesture.on ? Math.max(1, dpr0 * 0.5) : dpr0;
   const cvs = view.canvas, pw = cvs.width, ph = cvs.height;
-  view.resize(Math.max(1, Math.min(4096, Math.round(cw * dpr))), Math.max(1, Math.min(4096, Math.round(ch * dpr))));
+  const tw = Math.max(1, Math.min(4096, Math.round(cw * dpr))), th = Math.max(1, Math.min(4096, Math.round(ch * dpr)));
+  // đang chụm/kéo: giữ nguyên bộ đệm nếu cỡ gần đúng (đổi cỡ canvas WebGL mỗi khung rất tốn) – CSS tự giãn, thả tay mới vẽ lại nét
+  const keep = gesture.on && pw > 1 && tw / pw > 0.6 && tw / pw < 1.35 && th / ph > 0.6 && th / ph < 1.35;
+  if (!keep) view.resize(tw, th);
   if (cvs.width !== pw || cvs.height !== ph) { cancelAnimationFrame(raf); renderNow(); }
   layoutSplit();
   layoutCropBox();
@@ -1639,11 +1642,31 @@ async function upgradeView() {
   hiBusy = true;
   try {
     if (!it.viewSrc) it.viewSrc = Math.max(it.full.width, it.full.height) > view.maxTex ? await shrink(it.full, view.maxTex) : it.full;
-    if (batch.items[batch.active] === it && state.zoom.z > 1.25) { view.setImage(it.viewSrc, it.srcSRGB, { mipmap: true }); viewHi = it; draw(); }
+    if (batch.items[batch.active] === it && state.zoom.z > 1.25 && !gesture.on) { view.setImage(it.viewSrc, it.srcSRGB, { mipmap: true }); viewHi = it; draw(); }
   } finally { hiBusy = false; }
 }
 
 let raf = 0, dragging = false;
+// cử chỉ zoom/kéo ảnh: gom mọi lần di tay trong một khung hình thành một lần vẽ, vẽ nhẹ trong lúc tay đang di
+const gesture = { on: false, raf: 0, job: null, endT: 0 };
+function gestureRun(job) {
+  gesture.on = true; gesture.job = job;
+  clearTimeout(gesture.endT);
+  if (gesture.raf) return;
+  gesture.raf = requestAnimationFrame(() => {
+    gesture.raf = 0;
+    const j = gesture.job; gesture.job = null;
+    if (j) { j(); cancelAnimationFrame(raf); renderNow(); }
+  });
+}
+function gestureEnd(delay = 0) {
+  clearTimeout(gesture.endT);
+  gesture.endT = setTimeout(() => {
+    if (!gesture.on) return;
+    gesture.on = false;
+    fitCanvas(); draw();    // vẽ lại đủ nét + nạp ảnh gốc độ phân giải cao nếu đang phóng to
+  }, delay);
+}
 // Kéo núm xoay / ô XY / thanh trượt: vẽ ở nửa độ phân giải cho mượt, thả tay vẽ lại nét.
 const DRAG_SEL = '.dial-canvas, .dial, .xy-pad, .glow-slider';
 addEventListener('pointerdown', (e) => { if (e.target.closest?.(DRAG_SEL)) dragging = true; }, true);
@@ -1662,7 +1685,7 @@ function draw() {
 function renderNow() {
   {
     if (!state.preview || !state.geo.crop) return;
-    if (state.zoom.z > 1.25 && viewHi !== batch.items[batch.active] && !hiBusy && !state.lowres) setTimeout(upgradeView, 0);
+    if (state.zoom.z > 1.25 && viewHi !== batch.items[batch.active] && !hiBusy && !state.lowres && !gesture.on) setTimeout(upgradeView, 0);
     const orig = state.showOriginal;
     const on = !orig && state.lookId;
     const lr = on ? lookRender() : { lutId: null, region: null };
@@ -2309,7 +2332,7 @@ function morphFrame(r0) {
 function initGestures() {
   const v = $('#viewer'), frame = $('#frame');
   const pts = new Map();
-  let pinch = null, pan = null, holdTimer = 0, lastTap = { t: 0, x: 0, y: 0 }, moved = false, focusDrag = false;
+  let wheelK = 1, pinch = null, pan = null, holdTimer = 0, lastTap = { t: 0, x: 0, y: 0 }, moved = false, focusDrag = false;
   const stopOriginal = () => { clearTimeout(holdTimer); if (state.showOriginal) { state.showOriginal = false; v.classList.remove('comparing'); draw(); } };
 
   v.addEventListener('pointerdown', (e) => {
@@ -2332,8 +2355,8 @@ function initGestures() {
     if (!pts.has(e.pointerId)) return;
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pinch && pts.size >= 2) {
-      const [a, b] = [...pts.values()];
-      zoomAt(pinch.z * Math.hypot(a.x - b.x, a.y - b.y) / Math.max(1, pinch.d), pinch.x, pinch.y);
+      const [a, b] = [...pts.values()], z = pinch.z * Math.hypot(a.x - b.x, a.y - b.y) / Math.max(1, pinch.d), px = pinch.x, py = pinch.y;
+      gestureRun(() => zoomAt(z, px, py));
       return;
     }
     if (focusDrag && pts.size === 1) { setFocusAt(e.clientX, e.clientY); return; }
@@ -2341,9 +2364,11 @@ function initGestures() {
     const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
     if (Math.hypot(dx, dy) > 6) { moved = true; stopOriginal(); }
     if (moved && (state.zoom.z > 1 || bgMode())) {
-      const r = frame.getBoundingClientRect(), vw = currentView('edit');
-      state.zoom.px = pan.px - dx * vw.size[0] / r.width; state.zoom.py = pan.py - dy * vw.size[1] / r.height;
-      clampZoom(); if (bgMode()) fitCanvas(); draw();
+      gestureRun(() => {
+        const r = frame.getBoundingClientRect(), vw = currentView('edit');
+        state.zoom.px = pan.px - dx * vw.size[0] / r.width; state.zoom.py = pan.py - dy * vw.size[1] / r.height;
+        clampZoom(); if (bgMode()) fitCanvas();
+      });
     }
   });
 
@@ -2353,7 +2378,7 @@ function initGestures() {
     if (pts.size < 2) pinch = null;
     if (pts.size === 0 && focusDrag) { focusDrag = false; if (state.lens.peek) lensPeek(false); commit(true); layoutFocus(false); return; }
     if (pts.size === 0) {
-      stopOriginal();
+      stopOriginal(); gestureEnd(60);
       if (pan && !moved) { // chạm đúp: 1× ↔ 2.5×
         const now = performance.now();
         if (now - lastTap.t < 300 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
@@ -2368,7 +2393,8 @@ function initGestures() {
   v.addEventListener('wheel', (e) => {
     if (!state.preview || state.tab === 'tab-crop') return;
     e.preventDefault();
-    zoomAt(state.zoom.z * Math.exp(-e.deltaY * 0.002), e.clientX, e.clientY);
+    wheelK *= Math.exp(-e.deltaY * 0.002); const x = e.clientX, y = e.clientY;
+    gestureRun(() => { const k = wheelK; wheelK = 1; zoomAt(state.zoom.z * k, x, y); }); gestureEnd(200);
   }, { passive: false });
   v.addEventListener('contextmenu', (e) => e.preventDefault());
   $('#btn-zoom').addEventListener('click', () => { resetZoom(); draw(); });
