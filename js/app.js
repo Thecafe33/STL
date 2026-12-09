@@ -620,6 +620,7 @@ function selectLook(id) {
   $('#intensity').classList.toggle('disabled', !l);
   dialI.set(l ? state.intensity[id] : 0);
   showValue($('#intensity-value'), String(l ? state.intensity[id] : 0), '%');
+  $('#intensity-value').style.visibility = l ? '' : 'hidden';   // Gốc: không có cường độ
   layoutSplit(); draw(); ensureRegions(); padSync(); padSource();
 }
 
@@ -1042,7 +1043,7 @@ const endDrag = () => {
 };
 addEventListener('pointerup', endDrag, true); addEventListener('pointercancel', endDrag, true);
 function draw() {
-  syncMatchRef();
+  syncMatchRef(); syncUpLoupe();
   if (dragging && !state.lowres && state.preview) { state.lowres = true; fitCanvas(); }
   cancelAnimationFrame(raf);
   raf = requestAnimationFrame(renderNow);
@@ -1377,7 +1378,74 @@ function upPlan(p) {
   const tw = p.w || (p.long ? p.long * v.size[0] / Math.max(v.size[0], v.size[1]) : 0);
   return tw > v.size[0] * 1.05 ? 4 : 0;   // nền tảng: chỉ khi vùng cắt nhỏ hơn kích thước cần xuất
 }
+/**
+ * Xem thử phóng to ngay trên ảnh: lấy một ô nhỏ ở GIỮA chỗ đang nhìn (ở độ phân giải gốc, đã áp màu/chỉnh),
+ * phóng ×2/×4 kiểu thường (nội suy) và bằng AI, đặt cạnh nhau – thấy ngay AI khác gì. Zoom/kéo ảnh để xem chỗ khác.
+ */
+let loupeKey = '', loupeTimer = 0, loupeJob = 0;
+function upLoupeOn() { return !!(state.full && state.tab === 'tab-bokeh' && state.proSec === 'up' && state.up !== 'off' && state.media !== 'video'); }
+function syncUpLoupe() {
+  const box = $('#up-loupe'); if (!box) return;
+  const on = upLoupeOn();
+  if (!on) { if (!box.hidden) { box.hidden = true; loupeKey = ''; ++loupeJob; } return; }
+  // đặt ô ở đáy phần khung đang thấy
+  const vw = $('#viewer'), fr = $('#frame'), v = vw.getBoundingClientRect(), f = fr.getBoundingClientRect();
+  const dock = parseFloat(getComputedStyle(vw).getPropertyValue('--dock')) || 0;
+  box.style.bottom = Math.max(0, f.bottom - (v.bottom - dock)) + 10 + 'px';
+  box.hidden = false;
+  const msg = $('#up-loupe-msg'), f2 = +state.up;
+  const ex = currentView('export'), W = Math.round(ex.size[0]), H = Math.round(ex.size[1]);
+  if (!state.upInstalled) { box.classList.add('only-msg'); msg.textContent = 'Tải mô-đun phóng to AI (nút ở dưới) để xem thử ngay trên ảnh'; return; }
+  if (W * H > Up.MAX_IN) {
+    box.classList.add('only-msg');
+    msg.textContent = `Vùng ảnh ${W}×${H} (${(W * H / 1e6).toFixed(1)}MP) đã lớn – khi lưu sẽ KHÔNG phóng to AI. Cắt nhỏ vùng ảnh (≤ ${(Up.MAX_IN / 1e6).toFixed(1)}MP) để dùng, ví dụ cắt cận mặt.`;
+    return;
+  }
+  box.classList.remove('only-msg');
+  const cv = currentView('edit'), key = [f2, Math.round(cv.origin[0] + cv.size[0] / 2), Math.round(cv.origin[1] + cv.size[1] / 2), state.lookId, state.intensity[state.lookId], JSON.stringify(state.adjust), state.full.width].join('|');
+  if (key === loupeKey) return;
+  loupeKey = key;
+  clearTimeout(loupeTimer);
+  loupeTimer = setTimeout(() => runUpLoupe(f2, cv), 350);
+}
+async function runUpLoupe(f2, cv) {
+  const job = ++loupeJob, box = $('#up-loupe'), msg = $('#up-loupe-msg');
+  const S = f2 === 4 ? 72 : 112, cx = cv.origin[0] + cv.size[0] / 2, cy = cv.origin[1] + cv.size[1] / 2;
+  const ex = currentView('export');
+  // ô S×S quanh tâm chỗ đang nhìn, giữ trong vùng cắt
+  const ox = Math.min(ex.origin[0] + ex.size[0] - S, Math.max(ex.origin[0], cx - S / 2)), oy = Math.min(ex.origin[1] + ex.size[1] - S, Math.max(ex.origin[1], cy - S / 2));
+  $('#up-a-cap').textContent = `Thường ×${f2}`; $('#up-b-cap').textContent = `AI ×${f2}`;
+  box.classList.add('working'); msg.textContent = 'Đang phóng to AI chỗ giữa khung…';
+  let r;
+  try {
+    const off = new OffscreenCanvas(S, S);
+    r = await exportRenderer(off);
+    r.setImage(state.full, state.srcSRGB);
+    r.render({ lutId: state.lookId, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(),
+      view: { origin: [ox, oy], size: [S, S], ori: ex.ori, theta: ex.theta, k: ex.k, flip: ex.flip }, outSRGB: true, skin: skinParams() });
+    const c1 = new OffscreenCanvas(S, S), x1 = c1.getContext('2d', { willReadFrequently: true }); x1.drawImage(off, 0, 0);
+    const src = x1.getImageData(0, 0, S, S);
+    r.gl.getExtension('WEBGL_lose_context')?.loseContext(); r = null;
+    if (job !== loupeJob) return;
+    const O = S * f2, a = $('#up-a'), b = $('#up-b');
+    a.width = b.width = O; a.height = b.height = O;
+    const xa = a.getContext('2d'); xa.imageSmoothingEnabled = true; xa.imageSmoothingQuality = 'high'; xa.drawImage(c1, 0, 0, O, O);
+    b.getContext('2d').drawImage(c1, 0, 0, O, O);   // tạm hiện bản thường trong lúc AI chạy
+    const big = await Up.upscale4(src);
+    if (job !== loupeJob) return;
+    const c4 = new OffscreenCanvas(S * 4, S * 4); c4.getContext('2d').putImageData(big, 0, 0);
+    const xb = b.getContext('2d'); xb.imageSmoothingQuality = 'high'; xb.drawImage(c4, 0, 0, O, O);
+    msg.textContent = `Chỗ giữa khung, cỡ thật ×${f2} – zoom / kéo ảnh để xem chỗ khác. Áp khi lưu ảnh.`;
+  } catch (e) {
+    console.warn('xem thử phóng to lỗi', e);
+    if (job === loupeJob) msg.textContent = 'Không xem thử được: ' + e.message;
+  } finally {
+    r?.gl.getExtension('WEBGL_lose_context')?.loseContext();
+    if (job === loupeJob) box.classList.remove('working');
+  }
+}
 function refreshUpUI() {
+  syncUpLoupe();
   for (const c of $$('#up-modes .chip')) c.classList.toggle('active', c.dataset.up === state.up);
   const ib = $('#up-install');
   ib.hidden = state.upInstalled || state.up === 'off';
@@ -1395,7 +1463,7 @@ async function installUp() {
   busy(true, 'Đang tải mô-đun phóng to… 0%');
   try {
     await Up.install((f) => { $('#busy-text').textContent = `Đang tải mô-đun phóng to… ${Math.round(f * 100)}%`; });
-    state.upInstalled = true; toast('Đã tải xong mô-đun phóng to AI');
+    state.upInstalled = true; loupeKey = ''; toast('Đã tải xong mô-đun phóng to AI');
   } catch (e) { console.error(e); toast('Tải thất bại: ' + e.message, 4000); }
   finally { busy(false); refreshUpUI(); }
 }
@@ -1909,7 +1977,7 @@ async function ensureLens() {
 
 // ---------- thanh gạt so sánh ----------
 function layoutSplit() {
-  syncMatchRef();
+  syncMatchRef(); syncUpLoupe();
   const ui = $('#split-ui');
   ui.hidden = state.split < 0 || state.tab === 'tab-crop' || !state.preview;
   if (ui.hidden) return;

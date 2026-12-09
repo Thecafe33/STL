@@ -171,15 +171,20 @@ code { font-size: 0.92em; }
   .panel { overflow: hidden; }
   .panel-body { flex: 1; min-height: 0; overflow-y: auto; align-content: start; }
   .panel > .tabs { margin-top: auto; flex: none; }
-  /* tab Màu: danh sách màu dạng lưới, chiếm phần cao còn lại của bảng (cuộn dọc), điều khiển ở dưới */
-  .panel-body:has(#tab-looks:not([hidden])) { overflow: hidden; display: flex; flex-direction: column; }
-  #tab-looks:not([hidden]) { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
-  #tab-looks .looks { flex: 1 1 auto; min-height: 150px; display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
-    align-content: start; gap: 12px 8px; overflow-x: hidden; overflow-y: auto; scroll-snap-type: none; padding: 4px 4px 8px;
-    mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent); }
+  /* bảng công cụ ôm theo nội dung, neo đáy cạnh dải tab (không còn nửa bảng trống); đổi tab thì cao/thấp mượt */
+  .panel { align-self: end; max-height: calc(100% - max(12px, env(safe-area-inset-top)) - 56px); }
+  .panel-body { flex: 0 1 auto; }
+  /* tab Màu: danh sách màu dạng lưới cuộn dọc */
+  #tab-looks .looks { max-height: min(58vh, 640px); display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+    align-content: start; gap: 12px 8px; overflow-x: hidden; overflow-y: auto; scroll-snap-type: none; padding: 4px 4px 10px;
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent); }
   #tab-looks .look { transform: none !important; min-width: 0; }
   #tab-looks .look-thumb { width: 100%; height: auto; aspect-ratio: 3 / 4; }
-  #tab-looks > :not(.looks) { flex: none; }
+  /* chip & núm xếp nhiều hàng thay vì cuộn ngang – thấy hết lựa chọn */
+  .panel .chips { flex-wrap: wrap; overflow: visible; }
+  .panel .chips.knobs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px 2px; }
+  .panel .chips.knobs .knob { min-width: 0; }
+  .panel .seg { align-self: center; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
@@ -250,11 +255,12 @@ code { font-size: 0.92em; }
   border-radius: inherit; backdrop-filter: blur(3px) brightness(0.72) saturate(0.7); -webkit-backdrop-filter: blur(3px) brightness(0.72) saturate(0.7);
   opacity: 1; transition: opacity 0.35s; }
 .ai-veil[hidden] { display: grid; opacity: 0; visibility: hidden; transition: opacity 0.35s, visibility 0s 0.35s; }
-.veil-dots { position: absolute; inset: -20%;
-  background-image: radial-gradient(circle, rgba(255,255,255,0.85) 1.2px, transparent 1.8px); background-size: 14px 14px;
-  -webkit-mask-image: linear-gradient(115deg, transparent 30%, #000 45%, #000 55%, transparent 70%);
-  mask-image: linear-gradient(115deg, transparent 30%, #000 45%, #000 55%, transparent 70%);
-  -webkit-mask-size: 300% 100%; mask-size: 300% 100%; animation: veil-sweep 1.8s linear infinite; opacity: 0.55; }
+.veil-dots { position: absolute; inset: 0;
+  /* lưới chấm phủ đều toàn ảnh + vệt sáng quét chéo qua cả ảnh (chấm sáng lên khi vệt đi qua) */
+  background-image: radial-gradient(circle, rgba(255,255,255,0.9) 1.1px, transparent 1.7px); background-size: 12px 12px; background-position: center;
+  -webkit-mask-image: linear-gradient(110deg, rgba(0,0,0,0.28) 0 38%, #000 50%, rgba(0,0,0,0.28) 62% 100%);
+  mask-image: linear-gradient(110deg, rgba(0,0,0,0.28) 0 38%, #000 50%, rgba(0,0,0,0.28) 62% 100%);
+  -webkit-mask-size: 260% 100%; mask-size: 260% 100%; animation: veil-sweep 2.2s cubic-bezier(.45,.05,.55,.95) infinite; opacity: 0.6; }
 @keyframes veil-sweep { from { -webkit-mask-position: 100% 0; mask-position: 100% 0; } to { -webkit-mask-position: 0 0; mask-position: 0 0; } }
 .veil-pill { position: relative; display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 999px;
   background: rgba(20,20,24,0.55); border: 1px solid rgba(255,255,255,0.16); color: #fff; font-size: 14px; font-weight: 600;
@@ -305,6 +311,25 @@ code { font-size: 0.92em; }
 .export-sub { font-size: 12px; color: var(--muted); }
 .export-warn { font-size: 12px; color: var(--marker); font-weight: 600; }
 .btn.small { min-height: 34px; padding: 6px 14px; }
+/* xem thử phóng to AI: cùng một chỗ của ảnh ở cỡ 100%, phóng thường vs AI */
+.up-loupe { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); width: min(94%, 560px); padding: 8px; border-radius: 18px;
+  background: rgba(16,16,20,0.55); border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 8px 28px rgba(0,0,0,0.35);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2); backdrop-filter: blur(16px) saturate(1.2); color: #fff; pointer-events: none;
+  animation: tab-in 0.22s ease-out; }
+.up-loupe[hidden] { display: none; }
+.up-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.up-pair figure { margin: 0; position: relative; aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: rgba(255,255,255,0.06); }
+.up-pair canvas { display: block; width: 100%; height: 100%; }
+.up-pair figcaption { position: absolute; left: 6px; top: 6px; font-size: 11px; font-weight: 650; padding: 3px 7px; border-radius: 7px; background: rgba(0,0,0,0.5); }
+.up-pair figure:last-child figcaption { background: var(--ink, #fff); color: var(--ink-text, #000); }
+.up-msg { display: block; font-size: 12px; line-height: 1.35; text-align: center; padding: 6px 4px 2px; color: rgba(255,255,255,0.85); }
+.up-msg:empty { display: none; }
+.up-loupe.only-msg .up-pair { display: none; }
+.up-loupe.working .up-pair figure:last-child::after { content: ""; position: absolute; inset: 0;
+  background-image: radial-gradient(circle, rgba(255,255,255,0.9) 1.1px, transparent 1.7px); background-size: 10px 10px;
+  -webkit-mask-image: linear-gradient(110deg, rgba(0,0,0,0.25) 0 38%, #000 50%, rgba(0,0,0,0.25) 62% 100%);
+  mask-image: linear-gradient(110deg, rgba(0,0,0,0.25) 0 38%, #000 50%, rgba(0,0,0,0.25) 62% 100%);
+  -webkit-mask-size: 260% 100%; mask-size: 260% 100%; animation: veil-sweep 2.2s linear infinite; }
 /* sửa màu ghép */
 .edit-btn { background: var(--glass-2); color: var(--text); border-color: var(--glass-stroke); }
 .match-edit { display: flex; gap: 12px; align-items: center; }
