@@ -17,7 +17,10 @@ Web app (PWA) chỉnh màu ảnh **chạy offline hoàn toàn** trên Android, t
 2. *Source*: **Deploy from a branch**
 3. *Branch*: chọn nhánh chứa code (hiện là `claude/trusting-galileo-7w2gba`), thư mục **/ (root)** → **Save**
 4. Sau 1–2 phút, app có ở `https://thecafe33.github.io/STL/`
-5. Mở link bằng Chrome trên điện thoại → menu ⋮ → **Thêm vào màn hình chính / Cài đặt ứng dụng**
+5. Mở link bằng Chrome trên điện thoại → bấm **Cài app** ở màn hình đầu (hoặc menu ⋮ → **Cài đặt ứng dụng**)
+6. Giữ tay lên biểu tượng STL ở màn hình chính → **Chụp ảnh** để mở thẳng camera
+
+Logo: `tools/logo/logo.html` (nguồn) → `node tools/logo/render.js` xuất lại các icon trong `assets/icons/`.
 
 ## Cấu trúc
 | Thư mục | Nội dung |

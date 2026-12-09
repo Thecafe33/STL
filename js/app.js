@@ -1477,6 +1477,27 @@ function initCamera() {
   for (const b of $$('[data-camera]')) b.addEventListener('click', () => camera.open());
 }
 
+// ---------- cài app (PWA) ----------
+// Chrome Android: bắt sự kiện cài để hiện nút "Cài app" ngay trong màn hình trống; mở từ lối tắt "Chụp ảnh" (?cam=1) thì vào thẳng camera.
+function initInstall() {
+  let ev = null;
+  const btn = $('#btn-install');
+  const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); ev = e; if (btn && !standalone()) btn.hidden = false; });
+  addEventListener('appinstalled', () => { ev = null; if (btn) btn.hidden = true; toast('Đã cài STL lên màn hình chính', 2500); });
+  btn?.addEventListener('click', async () => {
+    if (!ev) return;
+    ev.prompt();
+    const r = await ev.userChoice.catch(() => null);
+    ev = null; btn.hidden = true;
+    if (r?.outcome === 'dismissed') toast('Có thể cài sau từ menu ⋮ → Cài đặt ứng dụng', 3000);
+  });
+  if (new URLSearchParams(location.search).get('cam') === '1') {
+    window.history.replaceState(null, '', location.pathname);
+    setTimeout(() => camera?.open(), 300);
+  }
+}
+
 function initPose() {
   renderPoseList();
   for (const b of $$('#crop-mode .seg-btn')) b.addEventListener('click', () => {
@@ -2668,7 +2689,7 @@ async function main() {
   });
   dialB.onEnd = () => commit();
   initAdv();
-  initTabs(); initGestures(); initSplit(); initCropDrag(); buildAdjust(); buildRatios(); initComp(); initPose(); initCamera(); loadBuiltinPoses(); initBokeh(); refreshBokehUI(); buildSkin(); refreshSkinUI();
+  initTabs(); initGestures(); initSplit(); initCropDrag(); buildAdjust(); buildRatios(); initComp(); initPose(); initCamera(); initInstall(); loadBuiltinPoses(); initBokeh(); refreshBokehUI(); buildSkin(); refreshSkinUI();
   const input = $('#file');
   for (const b of $$('[data-open]')) b.addEventListener('click', () => { input.dataset.append = ''; input.click(); });
   $('#batch-add').addEventListener('click', () => { input.dataset.append = '1'; input.click(); });

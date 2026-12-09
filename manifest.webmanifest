@@ -1,17 +1,62 @@
 {
-  "name": "STL",
+  "id": "./",
+  "name": "STL – See The Light",
   "short_name": "STL",
-  "description": "See The Light – chỉnh màu ảnh offline với các bộ màu film riêng",
+  "description": "See The Light – chụp và chỉnh màu ảnh offline với các bộ màu film riêng. Ảnh không rời khỏi máy.",
   "lang": "vi",
-  "start_url": "./",
+  "dir": "ltr",
+  "start_url": "./?source=pwa",
   "scope": "./",
   "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
   "orientation": "any",
   "background_color": "#0d0d0e",
   "theme_color": "#0d0d0e",
+  "categories": [
+    "photo",
+    "graphics"
+  ],
   "icons": [
-    {"src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
-    {"src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
-    {"src": "assets/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+    {
+      "src": "assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icons/maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "assets/icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Chụp ảnh",
+      "short_name": "Chụp",
+      "description": "Mở thẳng camera STL",
+      "url": "./?cam=1",
+      "icons": [
+        {
+          "src": "assets/icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    }
   ]
 }
