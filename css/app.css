@@ -717,3 +717,5 @@ html.cam-native body > :not(#cam):not(.toast) { visibility: hidden; }
 .cam.native-cam { background: transparent; }
 .cam.native-cam .cam-frame { background: transparent; }
 .cam.native-cam .cam-frame video, .cam.native-cam .cam-gl { display: none; }
+/* đang chụp: thông báo hiện ngay dưới thanh trên, không bị nút chụp che */
+body.cam-open .toast { z-index: 1000; bottom: auto; top: calc(max(12px, env(safe-area-inset-top)) + 64px); }

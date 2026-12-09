@@ -264,7 +264,15 @@ public class StlCameraPlugin extends Plugin {
             ContextCompat.getMainExecutor(getContext()),
             info -> {
                 if (renderer != null) {
-                    renderer.rotation = info.getRotationDegrees();
+                    // rotation: cảm biến → khung đứng trên màn hình (dùng cho tỉ lệ khung + toạ độ lấy nét).
+                    // Khi Surface nối thẳng camera, SurfaceTexture đã tự xoay ảnh về chiều tự nhiên của máy (và lật gương cam trước)
+                    // → chỉ cần xoay thêm phần chênh giữa màn hình hiện tại và chiều tự nhiên.
+                    int rot = info.getRotationDegrees();
+                    boolean camT = info.hasCameraTransform();
+                    int sensor = camera != null ? camera.getCameraInfo().getSensorRotationDegrees() : rot;
+                    renderer.rotation = rot;
+                    renderer.extra = camT ? ((rot - sensor) % 360 + 360) % 360 : rot;
+                    renderer.mirror = front && !camT;
                     if (glView != null) glView.requestRender();
                 }
             }
@@ -301,7 +309,6 @@ public class StlCameraPlugin extends Plugin {
             renderer.ry = y;
             renderer.rw = w;
             renderer.rh = h;
-            renderer.mirror = front;
             glView.requestRender();
         }
         call.resolve();
@@ -521,7 +528,7 @@ public class StlCameraPlugin extends Plugin {
 
         SurfaceTexture st;
         int camTex = 0, lutTex = 0, prog = 0, lutN = 0;
-        volatile int rotation = 90, bufW = 4, bufH = 3;
+        volatile int rotation = 90, extra = 0, bufW = 4, bufH = 3;
         volatile int rx, ry, rw, rh;
         volatile boolean mirror;
         int surfW, surfH;
@@ -615,7 +622,7 @@ public class StlCameraPlugin extends Plugin {
             GLES20.glUniform1i(GLES20.glGetUniformLocation(prog, "uLut"), 1);
             GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(prog, "uST"), 1, false, stm, 0);
             GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uCrop"), (1 - sx) / 2, (1 - sy) / 2, sx, sy);
-            GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uRot"), rotation);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uRot"), extra);
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uMirror"), mirror ? 1f : 0f);
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uN"), Math.max(2, lutN));
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uHasLut"), lutN > 1 ? 1f : 0f);
