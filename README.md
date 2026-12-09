@@ -31,8 +31,9 @@ Logo: `tools/logo/logo.html` (nguồn) → `node tools/logo/render.js` xuất l�
 - Plugin riêng `StlNative` (`android/app/src/main/java/.../StlNativePlugin.java`): lưu ảnh/video vào Thư viện (Pictures/STL, Movies/STL),
   nhận ảnh từ "Chia sẻ" / "Chỉnh sửa bằng" của app khác, nút Back (đóng camera, hoặc thu app xuống nền giữ nguyên ảnh đang chỉnh).
 - Camera thuần Android `StlCamera` (`StlCameraPlugin.java`, CameraX): khung xem vẽ bằng OpenGL trên lớp nằm sau WebView
-  (trang trong suốt chỗ khung ảnh, giao diện camera của web vẫn ở trên). Màu khung xem: phần web chạy bộ vẽ của app trên
-  lưới 33³ màu → LUT 3D gửi xuống, GPU Android tra LUT cho từng khung hình. Chụp: ImageCapture đủ độ phân giải, phần web
+  (trang trong suốt chỗ khung ảnh, giao diện camera của web vẫn ở trên). Màu khung xem: shader Android chép đúng công thức
+  chỉnh cơ bản của `js/gl.js` (lượt 1) – mỗi lần kéo chỉ gửi vài thông số; bảng màu của bộ màu gửi một lần khi đổi bộ màu.
+  Sửa công thức trong gl.js thì sửa cả shader trong StlCameraPlugin.java. Đo sáng tự động cũng do Android tính. Chụp: ImageCapture đủ độ phân giải, phần web
   xử lý tiếp như bản web. Khung hình nhỏ (đo sáng tự động, AI so dáng) lấy từ ImageAnalysis khi cần. Có nút xem ống kính của máy.
   Bản web vẫn dùng getUserMedia như cũ.
 - Phía web: `js/native.js` – trên trình duyệt mọi thứ tự bỏ qua.

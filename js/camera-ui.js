@@ -42,14 +42,15 @@ export function createCamera(deps) {
   let poseId = null, flip = false, shots = [], zoom = 1, zoomCaps = null;
   let sens = { pitch: null, roll: null, ok: false }, sensSign = 1, raf = 0, aiBusy = false, aiTimer = 0, lastLive = null, guideTab = 'mau';
   let lookId = null, gl = null, glCv = null, lutsIn = new Set(), tab = 'mau', hintAt = 0, hintTxt = '';
-  let tune = { k: 100, exp: 0, temp: 0, sat: 0, guard: true }, padMode = 'sang', adv = false, pad = null, tempS = null, capR = null, padT = 0;
+  // Nâng cao: một ô Màu (ngang, nhạt ↔ đậm) × Tông (dọc, sâu ↔ sáng mềm) + thanh cường độ bộ màu + nhiệt độ
+  let tune = { k: 100, tone: 0, color: 0, temp: 0, guard: true }, adv = false, pad = null, tempS = null, kS = null, capR = null, padT = 0;
   let autoT = { on: true, ex: 0, hi: 0, at: 0 }, meterCv = null;
   let timer = 0, countT = 0, caps = {}, af = { ev: 0, lock: false, t: 0 }, focusEl = null, countEl = null;
   // Bản Android: camera thuần (khung xem do Android vẽ phía sau trang) – xem js/native.js. Bản web: getUserMedia như cũ.
   const NC = deps.nativeCam || null;
-  let nf = null, snapT = 0, ncOn = false, bakeR = null;
-  try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); ratioI = s.ratioI || 0; grid = s.grid ?? true; poseId = s.poseId || null; lookId = s.lookId || null; tab = s.tab === 'dang' ? 'dang' : 'mau'; adv = !!s.adv; padMode = s.padMode === 'tong' ? 'tong' : 'sang'; autoT.on = s.auto ?? true; timer = [0, 3, 10].includes(s.timer) ? s.timer : 0; if (s.tune) tune = { ...tune, ...s.tune }; } catch { /* bỏ qua */ }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ratioI, grid, poseId, lookId, tab, adv, tune, timer, auto: autoT.on, padMode })); } catch { /* bỏ qua */ } };
+  let nf = null, snapT = 0, ncOn = false, ncLook = undefined, offMeter = null;
+  try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); ratioI = s.ratioI || 0; grid = s.grid ?? true; poseId = s.poseId || null; lookId = s.lookId || null; tab = s.tab === 'dang' ? 'dang' : 'mau'; adv = !!s.adv; autoT.on = s.auto ?? true; timer = [0, 3, 10].includes(s.timer) ? s.timer : 0; if (s.tune) { const o = s.tune; tune = { k: o.k ?? 100, tone: o.tone ?? 0, color: o.color ?? Math.round((o.sat || 0) / 0.6), temp: o.temp || 0, guard: o.guard ?? true }; } } catch { /* bỏ qua */ }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ratioI, grid, poseId, lookId, tab, adv, tune, timer, auto: autoT.on })); } catch { /* bỏ qua */ } };
 
   const poses = () => deps.listPoses();
   const cur = () => poses().find((t) => t.id === poseId) || null;
@@ -89,7 +90,7 @@ export function createCamera(deps) {
         <div class="cam-tools">
           <div class="cam-tabs"><button data-a="tab-b" data-t="mau">Màu</button><button data-a="tab-b" data-t="dang">Dáng</button></div>
           <button class="cam-chip" data-a="auto" aria-pressed="true" title="Tự nâng vùng giữa cho sáng như camera của máy, giữ chi tiết vùng sáng">☀ Sáng tự động</button>
-          <button class="cam-chip" data-a="adv" aria-pressed="false" title="Nâng cao: cường độ màu, độ sáng, nhiệt độ"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="14.5" cy="9.5" r="2" fill="currentColor"/></svg><span>Nâng cao</span></button>
+          <button class="cam-chip" data-a="adv" aria-pressed="false" title="Nâng cao: màu, tông, cường độ bộ màu, nhiệt độ"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="14.5" cy="9.5" r="2" fill="currentColor"/></svg><span>Nâng cao</span></button>
           <button class="cam-chip" data-a="flip" aria-pressed="false">⇋ Lật</button>
           <button class="cam-chip" data-a="guide">${ICON.guide}<span>Cách tạo dáng</span></button>
         </div>
@@ -100,14 +101,13 @@ export function createCamera(deps) {
         </div>
       </div>
       <div class="cam-adv" hidden>
-        <div class="cam-adv-pad xy-pad" aria-label="Ô chỉnh 2 chiều"><span class="xy-tag cam-adv-tag" hidden></span></div>
+        <div class="cam-adv-pad xy-pad" aria-label="Màu (ngang) và Tông (dọc)"><span class="xy-tag cam-adv-tag" hidden></span><i class="cam-ax cam-ax-x">Màu</i><i class="cam-ax cam-ax-y">Tông</i></div>
         <div class="cam-adv-side">
-          <div class="cam-seg"><button data-a="padmode" data-m="sang">Sáng</button><button data-a="padmode" data-m="tong">Tông</button></div>
           <div class="cam-adv-k"></div>
-
+          <div class="cam-kr"><div class="cam-k" role="slider" tabindex="0" aria-label="Cường độ bộ màu" aria-valuemin="0" aria-valuemax="100"><i></i></div><span class="cam-kv"></span></div>
           <div class="xy-temp cam-adv-tw"><span class="xy-lab">Nhiệt độ</span><div class="glow-slider cam-adv-temp" aria-label="Nhiệt độ màu"></div><span class="xy-num cam-adv-tv"></span></div>
           <div class="cam-adv-btns">
-            <button class="cam-mini cam-guard" data-a="guard" aria-pressed="true" aria-label="Giữ màu da" title="Giữ màu da: vùng da không bị đổi tông"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M9 10h.01M15 10h.01M8.8 14.5c1.8 1.6 4.6 1.6 6.4 0"/></svg></button>
+            <button class="cam-mini cam-guard" data-a="guard" aria-pressed="true" aria-label="Giữ màu da" title="Giữ màu da: vùng da không bị đổi màu / nhiệt độ"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M9 10h.01M15 10h.01M8.8 14.5c1.8 1.6 4.6 1.6 6.4 0"/></svg></button>
             <button class="cam-mini" data-a="adv-reset" aria-label="Đặt lại" title="Đặt lại"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"/></svg></button>
           </div>
         </div>
@@ -156,9 +156,8 @@ export function createCamera(deps) {
     else if (a === 'look') { setLook(b.dataset.id || null); }
     else if (a === 'auto') { autoT.on = !autoT.on; autoT.ex = autoT.hi = 0; save(); syncBtns(); setLook(lookId); }
     else if (a === 'adv') { adv = !adv; save(); syncAdv(); }
-    else if (a === 'padmode') { padMode = b.dataset.m; save(); syncAdv(); }
     else if (a === 'guard') { tune.guard = !tune.guard; save(); syncAdv(); setLook(lookId); }
-    else if (a === 'adv-reset') { tune = { k: 100, exp: 0, temp: 0, sat: 0, guard: tune.guard }; save(); syncAdv(); setLook(lookId); }
+    else if (a === 'adv-reset') { tune = { k: 100, tone: 0, color: 0, temp: 0, guard: tune.guard }; save(); syncAdv(); setLook(lookId); }
   }
 
   function syncBtns() {
@@ -229,7 +228,7 @@ export function createCamera(deps) {
   function stopStream() {
     if (stream) for (const t of stream.getTracks()) t.stop();
     stream = null; track = null;
-    if (ncOn) { ncOn = false; clearTimeout(snapT); nf?.img.close?.(); nf = null; NC.stop(); }
+    if (ncOn) { ncOn = false; clearTimeout(snapT); offMeter?.(); offMeter = null; nf?.img.close?.(); nf = null; NC.stop(); }
   }
   async function startNative() {
     let st;
@@ -237,7 +236,8 @@ export function createCamera(deps) {
       deps.toast(/denied|cho phép/.test(e?.code + ' ' + e?.message) ? 'Chưa cho phép dùng camera – bật quyền camera cho STL trong Cài đặt' : 'Không mở được camera: ' + (e?.message || e), 4000);
       close(); return;
     }
-    ncOn = true;
+    ncOn = true; ncLook = undefined;
+    offMeter?.(); offMeter = NC.onMeter((med) => { if (ncOn) { autoT.at = performance.now(); applyMeter(med); } });
     caps = { torch: !!st.torch };
     if (st.evMax > st.evMin) caps.exposureCompensation = { min: st.evMin, max: st.evMax, step: st.evStep || 0.1 };
     zoomCaps = st.zoomMax > st.zoomMin ? { min: st.zoomMin, max: st.zoomMax } : null;
@@ -251,12 +251,12 @@ export function createCamera(deps) {
   async function pullFrames() {
     clearTimeout(snapT);
     if (!ncOn) return;
-    const need = aiOn || autoT.on || (adv && tab === 'mau');
+    const need = aiOn || (adv && tab === 'mau');   // đo sáng tự động do Android tự làm
     if (need) {
       const img = await NC.snap(aiOn ? 384 : 160);
       if (img && ncOn) { nf?.img.close?.(); nf = { img, w: img.width, h: img.height }; } else img?.close?.();
     }
-    if (ncOn) snapT = setTimeout(pullFrames, aiOn ? 120 : 400);
+    if (ncOn) snapT = setTimeout(pullFrames, aiOn ? 120 : 1000);
   }
   /** Khung hình hiện tại để đo / phân tích: { img, w, h } hoặc null. */
   function curFrame() {
@@ -361,7 +361,7 @@ export function createCamera(deps) {
     if (!root || root.hidden) return;
     const W = frame.clientWidth, H = frame.clientHeight, e = eff();
     meterAuto(performance.now());
-    if (NC) { if (glDirty) { glDirty = false; pushLut(); } } else drawGl();
+    if (NC) { if (glDirty) { glDirty = false; pushNative(); } } else drawGl();
     const msgs = [];
     if (sens.ok) {
       const pitch = sens.pitch;
@@ -674,10 +674,20 @@ export function createCamera(deps) {
     gl.addLut(id, await deps.lut(id), deps.LUT_N); lutsIn.add(id);
   }
   /** Đang có chỉnh màu (bộ màu / sáng / nhiệt độ)? Có thì vẽ bằng WebGL, không thì hiện thẳng video cho nhẹ máy. */
-  const tuned = () => !!lookId || tune.exp !== 0 || tune.temp !== 0 || tune.sat !== 0 || autoT.on;
+  const tuned = () => !!lookId || tune.tone !== 0 || tune.temp !== 0 || tune.color !== 0 || autoT.on;
+  /** Tông (−100..100) → các chỉnh của bộ vẽ. Lên: sáng hơn, mở vùng tối, mềm. Xuống: tối hơn, vùng tối sâu, tương phản. */
+  function toneAdjust(t) {
+    if (t >= 0) return { exposure: 0.25 * t, shadows: 0.5 * t, highlights: -0.1 * t, contrast: -0.15 * t };
+    return { exposure: 0.2 * t, shadows: 0.45 * t, highlights: 0, contrast: -0.3 * t };
+  }
+  /** Chỉnh cơ bản của người dùng (chưa gồm phần riêng của bộ màu). */
+  function baseAdjust() {
+    const t = toneAdjust(tune.tone);
+    return { ...t, exposure: t.exposure + autoT.ex, highlights: t.highlights + autoT.hi, temperature: tune.temp, saturation: Math.round(tune.color * 0.6) };
+  }
   const renderOpts = () => ({
     lutId: lookId, intensity: lookId ? tune.k / 100 : 0,
-    adjust: deps.adjust(lookId, lookId ? tune.k / 100 : 0, { exposure: tune.exp + autoT.ex, highlights: autoT.hi, temperature: tune.temp, saturation: tune.sat }),
+    adjust: deps.adjust(lookId, lookId ? tune.k / 100 : 0, baseAdjust()),
     skinGuard: tune.guard ? 1 : 0,
     outSRGB: true,
   });
@@ -686,7 +696,7 @@ export function createCamera(deps) {
   // Đo trung vị độ sáng của khung đang thấy rồi nâng vùng giữa về ~0,58, đồng thời nén vùng sáng để không cháy.
   const lin = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
   function meterAuto(now) {
-    const fr = curFrame();
+    const fr = NC ? null : curFrame();
     if (!autoT.on || now - autoT.at < 400 || !fr) return;
     autoT.at = now;
     const r = cropRect(fr.w, fr.h);
@@ -697,6 +707,11 @@ export function createCamera(deps) {
     for (let i = 0; i < d.length; i += 4) hist[(d[i] * 54 + d[i + 1] * 183 + d[i + 2] * 19) >> 8]++;
     let n = 0, med = 0; const half = d.length / 8;
     for (let i = 0; i < 256; i++) { n += hist[i]; if (n >= half) { med = i / 255; break; } }
+    applyMeter(med);
+  }
+  /** Trung vị độ sáng (0..1) → mức nâng sáng tự động (bản Android: Android tự đo, gửi lên mỗi ~0,4 giây). */
+  function applyMeter(med) {
+    if (!autoT.on || med == null) return;
     const ev = Math.max(0, Math.min(0.8, Math.log2(lin(0.58) / Math.max(1e-3, lin(med)))));
     // cảnh tối hẳn (đêm) thì nâng ít lại cho đỡ nhiễu
     const evS = med < 0.12 ? ev * 0.5 : ev;
@@ -711,7 +726,7 @@ export function createCamera(deps) {
     for (const c of root.querySelectorAll('.cam-look')) c.classList.toggle('on', (c.dataset.id || null) === id);
     if (id) { try { await loadLut(id); } catch (e) { deps.toast('Không nạp được bộ màu', 2500); lookId = null; } }
     glDirty = true;
-    if (NC) { pushLut(); syncAdv(); return; }
+    if (NC) { pushNative(); syncAdv(); return; }
     const on = tuned() && !!ensureGl();
     glCv.hidden = !on; video.classList.toggle('under', on);
     syncAdv();
@@ -754,78 +769,80 @@ export function createCamera(deps) {
   function buildAdv() {
     if (pad || !deps.XYPad) return;
     pad = new deps.XYPad(root.querySelector('.cam-adv-pad'), {
-      def: [1, 0.5],
-      // Sáng: ngang = cường độ bộ màu, dọc = độ sáng · Tông: ngang = lạnh ↔ ấm, dọc = nhạt ↔ đậm (4 góc = 4 kiểu tông)
-      onInput: (x, y) => {
-        if (padMode === 'tong') { tune.temp = Math.round(x * 200 - 100); tune.sat = Math.round(y * 120 - 60); tempS?.set(tune.temp); }
-        else { if (lookId) tune.k = Math.round(x * 100); tune.exp = Math.round(y * 200 - 100); }
-        syncAdvText(); setLook(lookId);
-      },
+      def: [0.5, 0.5],
+      // ngang = Màu (nhạt ↔ đậm) · dọc = Tông (sâu, tương phản ↔ sáng, mềm); giữa = chuẩn
+      onInput: (x, y) => { tune.color = Math.round(x * 200 - 100); tune.tone = Math.round(y * 200 - 100); syncAdvText(); setLook(lookId); },
       onEnd: () => save(),
-      onReset: () => { if (padMode === 'tong') { tune.temp = 0; tune.sat = 0; } else { tune.k = 100; tune.exp = 0; } save(); syncAdv(); setLook(lookId); },
+      onReset: () => { tune.color = 0; tune.tone = 0; save(); syncAdv(); setLook(lookId); },
     });
     tempS = new deps.TempSlider(root.querySelector('.cam-adv-temp'), {
       onInput: (v) => { tune.temp = v; syncAdvText(); setLook(lookId); },
       onEnd: () => save(),
     });
+    kS = slider01(root.querySelector('.cam-k'), {
+      onInput: (v) => { tune.k = v; syncAdvText(); setLook(lookId); },
+      onEnd: () => save(),
+    });
+  }
+  /** Thanh 0..100 gọn (cường độ bộ màu): kéo / chạm, chạm đúp = 100. */
+  function slider01(host, o) {
+    let id = null, last = 0;
+    const val = (e) => { const r = host.getBoundingClientRect(); return Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * 100); };
+    const emit = (v) => { if (v === api.v) return; api.set(v); o.onInput(v); };
+    host.addEventListener('pointerdown', (e) => {
+      if (id !== null || host.classList.contains('off')) return; id = e.pointerId; host.setPointerCapture(id); e.preventDefault();
+      const now = performance.now(); if (now - last < 300) { last = 0; emit(100); o.onEnd(); return; } last = now;
+      host.classList.add('active'); emit(val(e));
+    });
+    host.addEventListener('pointermove', (e) => { if (e.pointerId === id) emit(val(e)); });
+    const end = (e) => { if (e.pointerId !== id) return; id = null; host.classList.remove('active'); o.onEnd(); };
+    host.addEventListener('pointerup', end); host.addEventListener('pointercancel', end);
+    const api = { v: -1, set(v) { api.v = v; host.style.setProperty('--v', v / 100); host.setAttribute('aria-valuenow', String(v)); } };
+    return api;
   }
   function syncAdvText() {
     const sg = (v) => (v > 0 ? '+' : '') + v;
-    const tong = padMode === 'tong';
-    root.querySelector('.cam-adv-tag').textContent = 'Sáng ' + sg(tune.exp);
+    root.querySelector('.cam-adv-tag').textContent = `Màu ${sg(tune.color)} · Tông ${sg(tune.tone)}`;
     root.querySelector('.cam-adv-tv').textContent = sg(tune.temp);
-    const name = lookId ? (deps.looks().find((l) => l.id === lookId)?.ten || lookId) + ' ' + tune.k + '%' : 'Gốc';
-    root.querySelector('.cam-adv-k').textContent = tong ? `${tune.temp > 0 ? 'Ấm ' + tune.temp : tune.temp < 0 ? 'Lạnh ' + -tune.temp : 'Trung tính'}${tune.sat ? ' · ' + (tune.sat > 0 ? 'Đậm ' : 'Nhạt ') + Math.abs(tune.sat) : ''}` : `${name}${tune.exp ? ' · Sáng ' + sg(tune.exp) : ''}`;
+    const name = lookId ? (deps.looks().find((l) => l.id === lookId)?.ten || lookId) : 'Gốc';
+    const parts = [];
+    if (tune.color) parts.push((tune.color > 0 ? 'Đậm ' : 'Nhạt ') + Math.abs(tune.color));
+    if (tune.tone) parts.push((tune.tone > 0 ? 'Sáng ' : 'Sâu ') + Math.abs(tune.tone));
+    root.querySelector('.cam-adv-k').textContent = parts.length ? `${name} · ${parts.join(' · ')}` : name;
+    root.querySelector('.cam-kv').textContent = lookId ? tune.k + '%' : '–';
   }
   function syncAdv() {
     syncBtns();
     root.querySelector('[data-a="adv"]').setAttribute('aria-pressed', String(adv));
     if (!(adv && tab === 'mau')) return;
     buildAdv();
-    const tong = padMode === 'tong';
-    for (const m of root.querySelectorAll('[data-a="padmode"]')) m.classList.toggle('on', m.dataset.m === padMode);
-    root.querySelector('.cam-adv').classList.toggle('tong', tong);
     root.querySelector('[data-a="guard"]').setAttribute('aria-pressed', String(tune.guard));
-    if (pad) pad.def = tong ? [0.5, 0.5] : [1, 0.5];
-    if (tong) pad?.set((tune.temp + 100) / 200, (tune.sat + 60) / 120);
-    else pad?.set(lookId ? tune.k / 100 : 0, (tune.exp + 100) / 200);
+    pad?.set((tune.color + 100) / 200, (tune.tone + 100) / 200);
     pad?.setDisabled?.(false);
     tempS?.set(tune.temp);
+    kS?.set(lookId ? tune.k : 0);
+    root.querySelector('.cam-k').classList.toggle('off', !lookId);
     syncAdvText();
     padT = 0; glDirty = true;
     if (NC && pad && nf) { const c = document.createElement('canvas'); c.width = 96; c.height = 72; c.getContext('2d').drawImage(nf.img, 0, 0, 96, 72); pad.setSource(c); }
     else if (glCv.hidden && pad && video.videoWidth) { const c = document.createElement('canvas'); c.width = 96; c.height = 72; c.getContext('2d').drawImage(video, 0, 0, 96, 72); pad.setSource(c); }
   }
-  // ---------- bản Android: nướng màu thành LUT 3D cho khung xem native ----------
-  // Mọi chỉnh màu của khung xem (bộ màu, cường độ, sáng, sáng tự động, nhiệt độ, độ đậm, giữ màu da) đều là phép biến đổi
-  // từng điểm ảnh → chạy đúng bộ vẽ của app trên một "ảnh" chứa mọi màu (lưới 33³) là ra LUT; GPU của Android chỉ việc tra.
-  const BN = 33;
-  let lutSeq = 0;
-  async function bakeLut() {
-    const W = BN * BN, H = BN;
-    if (!bakeR) {
-      const cv = new OffscreenCanvas(W, H), r = new deps.Renderer(cv, { preserve: true });
-      const id = new ImageData(W, H), d = id.data, q = (i) => Math.round(i * 255 / (BN - 1));
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const o = (y * W + x) * 4; d[o] = q(x % BN); d[o + 1] = q(y); d[o + 2] = q(Math.floor(x / BN)); d[o + 3] = 255; }
-      r.setImage(await createImageBitmap(id), true);
-      const rd = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: true });
-      bakeR = { cv, r, rd, luts: new Set() };
-    }
-    if (lookId && !bakeR.luts.has(lookId)) { bakeR.r.addLut(lookId, await deps.lut(lookId), deps.LUT_N); bakeR.luts.add(lookId); }
-    const o = renderOpts();
-    // bỏ các hiệu ứng theo vùng / lân cận (độ trong, nắng, nét, flash) – không gói được vào LUT, ảnh chụp vẫn có đủ
-    o.adjust = { ...o.adjust, clarity: 0, sun: 0, sharpen: 0, flash: 0 };
-    bakeR.r.render({ ...o, view: { origin: [-W / 2, -H / 2], size: [W, H], ori: [W, H], theta: 0, k: 0, flip: false } });
-    bakeR.rd.clearRect(0, 0, W, H); bakeR.rd.drawImage(bakeR.cv, 0, 0);
-    const px = bakeR.rd.getImageData(0, 0, W, H).data, rgb = new Uint8Array(W * H * 3);
-    for (let i = 0, j = 0; i < px.length; i += 4, j += 3) { rgb[j] = px[i]; rgb[j + 1] = px[i + 1]; rgb[j + 2] = px[i + 2]; }
-    return rgb;
-  }
-  async function pushLut() {
+  // ---------- bản Android: gửi màu cho khung xem native ----------
+  // Android chạy đúng công thức chỉnh cơ bản của bộ vẽ (shader) → mỗi lần kéo chỉ gửi vài con số; bảng màu của bộ màu
+  // (đúng ảnh LUT mà bản web dùng) chỉ gửi một lần khi đổi bộ màu.
+  async function pushNative() {
     if (!ncOn) return;
-    const seq = ++lutSeq;
-    if (!tuned()) { NC.setLut(null); return; }
-    try { const rgb = await bakeLut(); if (seq === lutSeq && ncOn) NC.setLut(rgb, BN); } catch (e) { console.warn('LUT khung xem', e); }
+    const o = renderOpts(), a = o.adjust;
+    NC.params({ exposure: a.exposure, contrast: a.contrast, highlights: a.highlights, shadows: a.shadows, saturation: a.saturation, temperature: a.temperature, guard: o.skinGuard, k: o.intensity });
+    if (ncLook !== lookId) {
+      const id = lookId; ncLook = id;
+      if (!id) { NC.setLook(null); return; }
+      try {
+        const rgba = await deps.lut(id), n = deps.LUT_N, rgb = new Uint8Array(n * n * n * 3);
+        for (let i = 0, j = 0; j < rgb.length; i += 4, j += 3) { rgb[j] = rgba[i]; rgb[j + 1] = rgba[i + 1]; rgb[j + 2] = rgba[i + 2]; }
+        if (ncLook === id && ncOn) NC.setLook(rgb, n);
+      } catch (e) { console.warn('bảng màu khung xem', e); ncLook = undefined; }
+    }
   }
   /** Bộ vẽ dùng chung để xuất ảnh chụp (giữ một ngữ cảnh WebGL, không tạo mới mỗi lần). */
   async function capRenderer(w, h) {
@@ -855,7 +872,11 @@ export function createCamera(deps) {
     stopStream(); sensors(false); cancelAnimationFrame(raf);
     if (root) root.hidden = true;
     document.body.classList.remove('cam-open'); document.documentElement.classList.remove('cam-native');
-    if (shots.length) { const f = shots; shots = []; deps.onPhotos(f, { lookId, ...tune, exp: Math.round(tune.exp + autoT.ex), hi: Math.round(autoT.hi) }); }
+    if (shots.length) {
+      const f = shots, a = baseAdjust(); shots = [];
+      const r = (v) => Math.round(v || 0);
+      deps.onPhotos(f, { lookId, k: tune.k, adjust: { exposure: r(a.exposure), contrast: r(a.contrast), highlights: r(a.highlights), shadows: r(a.shadows), saturation: r(a.saturation), temperature: r(a.temperature) } });
+    }
   }
   function finish() { if (shots.length) close(); }
   return { open, close, get isOpen() { return !!root && !root.hidden; } };

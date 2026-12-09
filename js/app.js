@@ -1475,12 +1475,12 @@ function initCamera() {
     createPose: async (f) => { const t = await createPose(f); renderPoseList(); return t; },
     needPoseAi: () => needPoseAi(false),
     detect: (cv) => AIPose.detect(cv, 384),
-    // mở ảnh gốc trong trình sửa với đúng bộ màu + cường độ + sáng + nhiệt độ đã dùng khi chụp (chỉnh lại được)
+    // mở ảnh gốc trong trình sửa với đúng bộ màu + cường độ + các chỉnh (màu, tông, sáng tự động, nhiệt độ) đã dùng khi chụp
     onPhotos: async (files, t = {}) => {
       await openFile(files);
       const look = t.lookId && state.looks.some((l) => l.id === t.lookId) ? t.lookId : null;
       if (look) state.intensity[look] = t.k ?? 100;
-      state.adjust.exposure = Math.max(-100, Math.min(100, t.exp || 0)); state.adjust.temperature = t.temp || 0; state.adjust.highlights = t.hi || 0; state.adjust.saturation = t.sat || 0;
+      for (const [k, v] of Object.entries(t.adjust || {})) state.adjust[k] = Math.max(-100, Math.min(100, v || 0));
       state.lookId = look; refreshAll(); commit(true);
     },
     looks: () => state.looks.filter((l) => !l.adaptive && !l.temp),

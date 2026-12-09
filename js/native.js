@@ -74,18 +74,27 @@ function bytesToB64(u8) {
   for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
   return btoa(s);
 }
-let lutBusy = false, lutNext;   // gửi LUT kiểu "mới nhất thắng": đang gửi thì chỉ giữ bản mới nhất
+// gửi kiểu "mới nhất thắng": đang gửi thì chỉ giữ bản mới nhất (kéo ngón tay nhanh không dồn hàng lệnh)
+function latest(method) {
+  let busy = false, next;
+  return async (o) => {
+    next = o;
+    if (busy) return;
+    busy = true;
+    try { while (next) { const x = next; next = undefined; await cam(method, x).catch(() => {}); } } finally { busy = false; }
+  };
+}
+const sendParams = latest('params'), sendLook = latest('setLook');
 export const nativeCam = isNative ? {
   start: (facing) => cam('start', { facing }),
   stop: () => cam('stop').catch(() => {}),
   setRect: (r) => cam('setRect', { x: r.left, y: r.top, w: r.width, h: r.height }).catch(() => {}),
-  /** rgb: Uint8Array n*n × n (RGB) hoặc null = màu gốc */
-  async setLut(rgb, n) {
-    lutNext = rgb ? { data: bytesToB64(rgb), n } : {};
-    if (lutBusy) return;
-    lutBusy = true;
-    try { while (lutNext) { const o = lutNext; lutNext = undefined; await cam('setLut', o).catch(() => {}); } } finally { lutBusy = false; }
-  },
+  /** Bảng màu của bộ màu: rgb Uint8Array ảnh n*n × n, hoặc null = không bộ màu. Chỉ gọi khi đổi bộ màu. */
+  setLook: (rgb, n) => sendLook(rgb ? { data: bytesToB64(rgb), n } : {}),
+  /** Thông số chỉnh (thang -100..100 như bản web) + k (cường độ 0..1) + guard (0..1) – gọi mỗi lần kéo, rất nhẹ. */
+  params: (o) => sendParams({ ...o }),
+  /** Đo sáng do Android tính: cb(trung vị độ sáng 0..1) mỗi ~0,4 giây. */
+  onMeter(cb) { const h = cap.addListener('StlCamera', 'meter', (d) => cb(d?.med)); return () => h.remove(); },
   zoom: (v) => cam('zoom', { v }).catch(() => ({})),
   ev: (v) => cam('ev', { v }).catch(() => {}),
   torch: (on) => cam('torch', { on }).catch(() => {}),
