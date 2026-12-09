@@ -12,6 +12,7 @@ import * as Pose from './pose.js';
 import * as Sil from './silhouette.js';
 import * as AIPose from './ai/pose.js';
 import * as Cam from './camera.js';
+import { createCamera } from './camera-ui.js';
 import * as Depth from './ai/depth.js';
 import { lightMap } from './ai/light.js';
 import { dotText } from './ui/dots.js';
@@ -1205,8 +1206,8 @@ const silOf = (t) => {
 };
 const flipSil = (s) => s && { outer: s.outer.map((p) => p.map((v, i) => i % 2 ? v : Math.round((1 - v) * 1e4) / 1e4)), inner: s.inner.map((p) => p.map((v, i) => i % 2 ? v : Math.round((1 - v) * 1e4) / 1e4)) };
 /** Dáng đang chọn (đã lật nếu bật Lật): { t, pose, sil, ratio, horizon, angle }. */
-function poseEff() {
-  const t = poseOf();
+function poseEff() { return poseEffOf(poseOf(), poseFlip); }
+function poseEffOf(t, poseFlip) {
   if (!t) return null;
   const pose = t.pts ? t : t.pose || null, sil = silOf(t), ratio = t.ratio || 3 / 4;
   const g = Pose.GUIDE[t.id];
@@ -1304,7 +1305,7 @@ function renderPoseCues() {
     head = `<span class="pc-score">Khớp ${poseCheck.score}%</span><button type="button" class="pc-link" data-act="cues">Xem hướng dẫn</button>`;
     rows = poseCheck.items.map((it) => row(it.side || 'C', it.part, (it.ok === true ? '✓ ' : it.ok === false ? '→ ' : '') + it.text, it.ok === true ? 'ok' : it.ok === false ? 'bad' : '')).join('');
   } else if (poseTab === 'may') {
-    rows = e.cam ? Cam.cues(e.cam).map((c) => row('C', c.part, c.text, 'cam')).join('') : row('C', 'Góc máy', 'không đọc được từ ảnh mẫu');
+    rows = e.cam ? Cam.cues(e.cam).map((c) => row('C', c.part, c.text, 'pc-cam')).join('') : row('C', 'Góc máy', 'không đọc được từ ảnh mẫu');
     if (e.t.user && e.cam?.from === 'uoc') rows += '<p class="pc-tip">Ảnh mẫu không thấy chân trời rõ – tầm máy ước theo dáng người, có thể lệch.</p>';
     else rows += '<p class="pc-tip">Chân trời luôn nằm ngang tầm máy: giữ vạch xanh cắt người đúng chỗ là đúng độ cao máy.</p>';
   } else {
@@ -1360,7 +1361,7 @@ async function needPoseAi(withSeg) {
 
 /** Thêm dáng từ ảnh mẫu: chỉ lưu viền + toạ độ khớp + chân trời (không lưu ảnh). */
 async function createPose(file) {
-  if (state.busy || !(await needPoseAi(true))) return;
+  if (state.busy || !(await needPoseAi(true))) return null;
   busy(true, 'Đang vẽ lại dáng người…');
   try {
     const { preview } = await decode(file, 1024);
@@ -1374,7 +1375,7 @@ async function createPose(file) {
       if (det.people.length) pose = Pose.pack(Pose.fromDetection(det.people[0], w, h));
     } catch (e) { console.warn('pose', e); }
     const sil = seg ? Sil.fromSeg(seg, pose) : null;   // có khớp: thêm nét từng tay / chân
-    if (!sil && !pose) { toast('Không thấy người trong ảnh mẫu', 3000); return; }
+    if (!sil && !pose) { toast('Không thấy người trong ảnh mẫu', 3000); return null; }
     let pm = null;
     if (seg && seg.w === w && seg.h === h) pm = Float32Array.from({ length: w * h }, (_, i) => seg.data[4 * i] / 255);
     const hz = Comp.detectHorizon(cx.getImageData(0, 0, w, h), pm);
@@ -1389,8 +1390,9 @@ async function createPose(file) {
     poseFlip = false;
     renderPoseList(); selectPose(t.id);
     $(`#pose-list .comp-card[data-id="${t.id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
-    toast(pose ? 'Đã vẽ lại dáng – xem cách đặt tay, chân, mắt bên dưới' : 'Đã vẽ viền dáng (không đọc được khớp tay chân)', 3200);
-  } catch (e) { console.error(e); toast('Không đọc được ảnh mẫu: ' + e.message, 3500); }
+    toast(pose ? 'Đã vẽ lại dáng – xem cách đặt tay, chân, mắt' : 'Đã vẽ viền dáng (không đọc được khớp tay chân)', 3200);
+    return t;
+  } catch (e) { console.error(e); toast('Không đọc được ảnh mẫu: ' + e.message, 3500); return null; }
   finally { busy(false); }
 }
 
@@ -1434,6 +1436,23 @@ async function poseCompare() {
     toast(`Khớp dáng ${poseCheck.score}%${moved ? ' · đã đặt khung theo dáng' : ''}`, 2400);
   } catch (err) { console.error(err); toast('So dáng lỗi: ' + err.message, 3500); }
   finally { busy(false); }
+}
+
+// ---------- màn hình chụp ----------
+let camera = null;
+function initCamera() {
+  if (!navigator.mediaDevices?.getUserMedia) { for (const b of $$('[data-camera]')) b.hidden = true; return; }
+  camera = createCamera({
+    listPoses: () => [...userPoses, ...Pose.POSES],
+    effOf: (t, flip) => poseEffOf(t, flip),
+    miniSVG: (t, W, H) => Sil.silhouetteSVG(silOf(t), W, H, { mini: true }),
+    createPose: async (f) => { const t = await createPose(f); renderPoseList(); return t; },
+    needPoseAi: () => needPoseAi(false),
+    detect: (cv) => AIPose.detect(cv, 384),
+    onPhotos: (files) => openFile(files),
+    toast,
+  });
+  for (const b of $$('[data-camera]')) b.addEventListener('click', () => camera.open());
 }
 
 function initPose() {
@@ -2627,7 +2646,7 @@ async function main() {
   });
   dialB.onEnd = () => commit();
   initAdv();
-  initTabs(); initGestures(); initSplit(); initCropDrag(); buildAdjust(); buildRatios(); initComp(); initPose(); initBokeh(); refreshBokehUI(); buildSkin(); refreshSkinUI();
+  initTabs(); initGestures(); initSplit(); initCropDrag(); buildAdjust(); buildRatios(); initComp(); initPose(); initCamera(); initBokeh(); refreshBokehUI(); buildSkin(); refreshSkinUI();
   const input = $('#file');
   for (const b of $$('[data-open]')) b.addEventListener('click', () => { input.dataset.append = ''; input.click(); });
   $('#batch-add').addEventListener('click', () => { input.dataset.append = '1'; input.click(); });
