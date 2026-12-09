@@ -19,6 +19,7 @@ import { dotText } from './ui/dots.js';
 import * as Video from './video.js';
 import { encodeSharp } from './export-image.js';
 import * as Up from './ai/upscale.js';
+import { isNative, SAVE_PLACE, saveToGallery, initNative } from './native.js';
 
 /** Thông số xuất ảnh. Mạng xã hội: sRGB (nền tảng hay bỏ hồ sơ màu P3 -> màu nhạt), kích thước đúng chuẩn để nền tảng ít nén lại. */
 const IMAGE_PRESETS = [
@@ -1487,7 +1488,7 @@ function initCamera() {
     get LUT_N() { return LUT_N; },
     adjust: (id, k, base) => ({ ...effectiveAdjust(id, k, { ...DEFAULT_ADJUST, ...base }), sharpen: 0 }),
     Renderer, DEFAULT_ADJUST, XYPad, TempSlider,
-    save: (blob, name) => download(blob, name),
+    save: (blob, name) => download(blob, name), savePlace: SAVE_PLACE,
     toast,
   });
   for (const b of $$('[data-camera]')) b.addEventListener('click', () => camera.open());
@@ -1499,7 +1500,7 @@ function initInstall() {
   let ev = null;
   const btn = $('#btn-install');
   const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); ev = e; if (btn && !standalone()) btn.hidden = false; });
+  if (!isNative) addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); ev = e; if (btn && !standalone()) btn.hidden = false; });
   addEventListener('appinstalled', () => { ev = null; if (btn) btn.hidden = true; toast('Đã cài STL lên màn hình chính', 2500); });
   btn?.addEventListener('click', async () => {
     if (!ev) return;
@@ -2147,10 +2148,12 @@ async function saveAll(p) {
       await save(p, { idx: i + 1, quiet: true });
       await new Promise((r) => setTimeout(r, 350));   // trình duyệt cho tải nhiều file liên tiếp
     }
-    toast(`Đã lưu ${n} ảnh vào Download`, 3000);
+    toast(`Đã lưu ${n} ảnh vào ${SAVE_PLACE}`, 3000);
   } finally { busy(false); activate(back); }
 }
 function download(blob, name) {
+  // bản Android: lưu thẳng vào Thư viện ảnh/video của máy
+  if (isNative) { saveToGallery(blob, name).catch((e) => toast('Lưu lỗi: ' + (e?.message || e), 4000)); return; }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
@@ -2187,7 +2190,7 @@ async function saveVideo(p) {
     if (!res) { toast('Đã huỷ xuất video'); return; }
     download(res.blob, fileName(state.lookId).replace(/\.jpg$/, `_${PRESET_TAG[p.id]}.mp4`));
     console.log('xuất video', { ...res, blob: res.blob.size, giay: ((performance.now() - t0) / 1000).toFixed(1) });
-    toast(`Đã lưu video vào Download (${(res.blob.size / 1e6).toFixed(1)}MB)`, 3000);
+    toast(`Đã lưu video vào ${SAVE_PLACE} (${(res.blob.size / 1e6).toFixed(1)}MB)`, 3000);
   } catch (e) {
     console.error(e); toast('Xuất video thất bại: ' + e.message, 4500);
   } finally { lock?.release?.(); busy(false); }
@@ -2251,7 +2254,7 @@ async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
     r.gl.getExtension('WEBGL_lose_context')?.loseContext();
     const name = fileName(state.lookId).replace(/\.jpg$/, (PRESET_TAG[p.id] ? `_${PRESET_TAG[p.id]}` : '') + (idx ? `_${idx}` : '') + '.jpg');
     download(new Blob([bytes], { type: 'image/jpeg' }), name);
-    if (!quiet) toast(social ? `Đã lưu ${w}×${h} vào Download` : 'Đã lưu vào Download');
+    if (!quiet) toast(social ? `Đã lưu ${w}×${h} vào ${SAVE_PLACE}` : `Đã lưu vào ${SAVE_PLACE}`);
   } catch (e) {
     console.error(e); toast(e.message === 'Đã huỷ' ? 'Đã huỷ lưu ảnh' : 'Lưu ảnh thất bại: ' + e.message, 4000);
   } finally { busy(false); }
@@ -2775,6 +2778,7 @@ async function main() {
   requestAnimationFrame(() => { const c = $('.look.active'); if (c) centerCard(c, false); });
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  initNative({ openFiles: (f) => { document.getElementById('intro-skip')?.click(); if (camera?.isOpen) camera.close(); openFile(f); }, onBack: () => (camera?.isOpen ? (camera.close(), true) : false) });
 }
 
 main();

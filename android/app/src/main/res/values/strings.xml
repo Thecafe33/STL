@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">STL</string>
+    <string name="title_activity_main">STL</string>
+    <string name="package_name">io.github.thecafe33.stl</string>
+    <string name="custom_url_scheme">io.github.thecafe33.stl</string>
+    <string name="share_label">Chỉnh bằng STL</string>
+</resources>

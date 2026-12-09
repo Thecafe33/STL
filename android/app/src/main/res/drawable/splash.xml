@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Màn chờ cho Android 8–11 (Android 12+ dùng windowSplashScreen* trong styles.xml) -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/stl_bg" />
+    <item android:width="160dp" android:height="160dp" android:gravity="center" android:drawable="@drawable/splash_logo" />
+</layer-list>

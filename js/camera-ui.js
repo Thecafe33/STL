@@ -531,7 +531,7 @@ export function createCamera(deps) {
       } catch { /* bỏ qua ảnh nhỏ */ }
       if (src !== video) src.close?.();
       syncBtns();
-      deps.toast('Đã lưu ảnh vào máy (Download)', 1800);
+      deps.toast(`Đã lưu ảnh vào ${deps.savePlace || 'máy'}`, 1800);
     } catch (e) { deps.toast('Chụp lỗi: ' + e.message, 3000); }
     finally { shooting = false; }
   }

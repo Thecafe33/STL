@@ -1,6 +1,7 @@
 // Phóng to AI ×4 – Real-ESRGAN SRVGGNetCompact (realesr-general-x4v3, BSD-3, xinntao/Real-ESRGAN),
 // trộn 50/50 với bản khử nhiễu yếu (wdn) để giữ kết cấu da/vải (tools/upscale_onnx.py). Chạy offline bằng ONNX Runtime Web.
 // Chỉ tải khi người dùng bấm; dùng chung cache với mô-đun AI.
+import { fetchAi } from '../native.js';
 const CACHE = 'stl-ai-v1';
 const BASE = new URL('../../ai/', import.meta.url).href;
 export const UP_FILES = ['ort/ort.wasm.min.mjs', 'ort/ort-wasm-simd-threaded.mjs', 'ort/ort-wasm-simd-threaded.wasm', 'upscale_x4v3.onnx'];
@@ -20,7 +21,7 @@ export async function install(onProgress = () => {}) {
   const c = await caches.open(CACHE); let i = 0;
   for (const f of UP_FILES) {
     if (!(await c.match(BASE + f))) {
-      const r = await fetch(BASE + f, { cache: 'no-store' });
+      const r = await fetchAi(BASE, f);
       if (!r.ok) throw new Error('Không tải được ' + f);
       await c.put(BASE + f, r);
     }

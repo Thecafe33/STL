@@ -1,0 +1,9 @@
+{
+  "appId": "io.github.thecafe33.stl",
+  "appName": "STL",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#0b0b0d",
+    "allowMixedContent": false
+  }
+}

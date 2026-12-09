@@ -22,6 +22,20 @@ Web app (PWA) chỉnh màu ảnh **chạy offline hoàn toàn** trên Android, t
 
 Logo: `tools/logo/logo.html` (nguồn) → `node tools/logo/render.js` xuất lại các icon trong `assets/icons/`.
 
+## Bản Android (APK)
+Ứng dụng web được bọc bằng Capacitor (thư mục `android/`). Mỗi lần đẩy mã lên nhánh phát triển, GitHub Actions
+(`.github/workflows/android.yml`) tự build và gắn `STL.apk` vào bản phát hành **apk-latest** của repo – tải về máy, mở để cài.
+
+- Gói web: `npm run build:www` chép đúng các file trong `SHELL` của `sw.js` (cộng LUT .png/.json trong `looks/`) vào `www/`.
+- Đồng bộ: `npm run sync` (cần Node ≥ 24 cho Capacitor CLI).
+- Plugin riêng `StlNative` (`android/app/src/main/java/.../StlNativePlugin.java`): lưu ảnh/video vào Thư viện (Pictures/STL, Movies/STL),
+  nhận ảnh từ "Chia sẻ" / "Chỉnh sửa bằng" của app khác, nút Back (đóng camera, hoặc thu app xuống nền giữ nguyên ảnh đang chỉnh).
+- Phía web: `js/native.js` – trên trình duyệt mọi thứ tự bỏ qua.
+- Mô-đun AI không đóng gói trong APK (~80MB): bấm cài thì tải từ trang GitHub Pages của STL, lưu trong máy như bản web.
+- Khoá ký: đặt 4 Secrets `STL_KEYSTORE_B64` (file .keystore mã hoá base64), `STL_KEYSTORE_PASSWORD`, `STL_KEY_ALIAS`, `STL_KEY_PASSWORD`.
+  Chưa đặt thì APK ký bằng khoá debug tạo mới mỗi lần build – cài được nhưng bản sau phải gỡ bản trước mới cài đè được.
+  Không đưa file khoá vào repo.
+
 ## Cấu trúc
 | Thư mục | Nội dung |
 |---|---|

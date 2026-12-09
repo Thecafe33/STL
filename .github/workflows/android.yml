@@ -1,0 +1,77 @@
+# Đóng gói bản Android (APK) mỗi lần đẩy mã lên nhánh phát triển, hoặc bấm tay ở tab Actions.
+# APK được gắn vào bản phát hành "apk-latest" (tải về cài thẳng trên máy) và lưu kèm ở mục Artifacts.
+name: APK Android
+
+on:
+  push:
+    branches: [claude/trusting-galileo-7w2gba]
+    paths-ignore: ['**.md', 'tools/logo/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Gói phần web và đồng bộ vào Android
+        run: |
+          npm ci
+          npm run build:www
+          npx cap sync android
+
+      - name: Khoá ký riêng (nếu đã đặt trong Secrets)
+        env:
+          KS: ${{ secrets.STL_KEYSTORE_B64 }}
+        if: env.KS != ''
+        run: |
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/stl.keystore"
+          echo "STL_KEYSTORE_FILE=$RUNNER_TEMP/stl.keystore" >> "$GITHUB_ENV"
+
+      - name: Build APK
+        working-directory: android
+        env:
+          STL_VERSION_CODE: ${{ github.run_number }}
+          STL_KEYSTORE_PASSWORD: ${{ secrets.STL_KEYSTORE_PASSWORD }}
+          STL_KEY_ALIAS: ${{ secrets.STL_KEY_ALIAS }}
+          STL_KEY_PASSWORD: ${{ secrets.STL_KEY_PASSWORD }}
+        run: |
+          export STL_VERSION_NAME="$(node -p "require('../package.json').version")"
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/STL.apk"
+          ls -la "$GITHUB_WORKSPACE/STL.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: STL-apk
+          path: STL.apk
+
+      - name: Cập nhật bản phát hành apk-latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="$(node -p "require('./package.json').version")"
+          gh release delete apk-latest --yes --cleanup-tag || true
+          gh release create apk-latest STL.apk --prerelease --target "$GITHUB_SHA" \
+            --title "STL $V (Android) – bản #${{ github.run_number }}" \
+            --notes "Tải STL.apk về máy rồi mở để cài (cho phép 'Cài ứng dụng không rõ nguồn gốc' nếu máy hỏi). Bản build từ commit ${GITHUB_SHA::7}."

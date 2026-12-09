@@ -3,6 +3,7 @@
 //   R = chủ thể (người, mọi lớp trừ nền) · G = da (mặt + người) · B = quần áo · A = tóc
 // Viền được làm mượt theo ảnh (guided filter) để không bị viền "cắt dán".
 
+import { fetchAi } from '../native.js';
 const CACHE = 'stl-ai-v1';
 const BASE = new URL('../../ai/', import.meta.url).href;
 export const AI_FILES = [
@@ -33,7 +34,7 @@ export async function install(onProgress = () => {}) {
   for (const f of AI_FILES) {
     const url = BASE + f;
     if (!(await c.match(url))) {
-      const res = await fetch(url, { cache: 'no-store' });
+      const res = await fetchAi(BASE, f);
       if (!res.ok) throw new Error('Không tải được ' + f);
       await c.put(url, res);
     }
