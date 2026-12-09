@@ -2378,9 +2378,10 @@ function initGestures() {
     const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
     if (Math.hypot(dx, dy) > 6) { moved = true; stopOriginal(); }
     if (moved && (state.zoom.z > 1 || bgMode())) {
+      const p0x = pan.px, p0y = pan.py;   // chụp lại ngay: tới khung hình sau pan có thể đã bị xoá (chạm ngón 2 / nhấc tay)
       gestureRun(() => {
         const r = frame.getBoundingClientRect(), vw = currentView('edit');
-        state.zoom.px = pan.px - dx * vw.size[0] / r.width; state.zoom.py = pan.py - dy * vw.size[1] / r.height;
+        state.zoom.px = p0x - dx * vw.size[0] / r.width; state.zoom.py = p0y - dy * vw.size[1] / r.height;
         clampZoom(); if (bgMode()) fitCanvas();
       });
     }
