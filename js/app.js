@@ -19,7 +19,7 @@ import { dotText } from './ui/dots.js';
 import * as Video from './video.js';
 import { encodeSharp } from './export-image.js';
 import * as Up from './ai/upscale.js';
-import { isNative, SAVE_PLACE, saveToGallery, initNative, nativeCam } from './native.js';
+import { isNative, SAVE_PLACE, saveToGallery, initNative, nativeCam, canShare, shareFiles } from './native.js';
 
 /** Thông số xuất ảnh. Mạng xã hội: sRGB (nền tảng hay bỏ hồ sơ màu P3 -> màu nhạt), kích thước đúng chuẩn để nền tảng ít nén lại. */
 const IMAGE_PRESETS = [
@@ -1975,9 +1975,20 @@ function openSaveSheet() {
     const warn = (p.ratio && !ratioMatches(p.ratio) ? `<span class="export-warn">Sẽ đổi khung sang ${p.ratio}</span>` : '')
       + (!video && upPlan(p) ? `<span class="export-up">✦ Phóng to AI → ${size.w}×${size.h}</span>` : '');
     b.innerHTML = `<span class="export-name">${p.ten}</span><span class="export-sub">${mo}</span>${warn}`;
-    b.addEventListener('click', () => { closeSaveSheet(); exportWith(p); });
+    b.addEventListener('click', async () => {
+      closeSaveSheet();
+      shareBin = canShare && state.shareAfter ? [] : null;
+      try {
+        await exportWith(p);
+        if (shareBin?.length) await shareFiles(shareBin);
+      } catch (e) { toast('Chia sẻ lỗi: ' + (e?.message || e), 3000); }
+      finally { shareBin = null; }
+    });
     list.appendChild(b);
   }
+  const seg = $('#export-share');
+  seg.hidden = !canShare;
+  seg.querySelectorAll('.seg-btn').forEach((x) => x.setAttribute('aria-selected', String((x.dataset.share === '1') === !!state.shareAfter)));
   $('#export-sheet').hidden = false;
 }
 function closeSaveSheet() { $('#export-sheet').hidden = true; }
@@ -2151,7 +2162,10 @@ async function saveAll(p) {
     toast(`Đã lưu ${n} ảnh vào ${SAVE_PLACE}`, 3000);
   } finally { busy(false); activate(back); }
 }
+/** Đang lưu kèm chia sẻ: gom các file vừa lưu để mở bảng chia sẻ một lần khi xong. */
+let shareBin = null;
 function download(blob, name) {
+  shareBin?.push({ blob, name });
   // bản Android: lưu thẳng vào Thư viện ảnh/video của máy
   if (isNative) { saveToGallery(blob, name).catch((e) => toast('Lưu lỗi: ' + (e?.message || e), 4000)); return; }
   const a = document.createElement('a');
@@ -2744,6 +2758,13 @@ async function main() {
   for (const s of $$('#batch-mode .seg-btn')) s.addEventListener('click', () => setLinked(s.dataset.m === 'chung'));
   $('#btn-save').addEventListener('click', openSaveSheet);
   $('#export-cancel').addEventListener('click', closeSaveSheet);
+  try { state.shareAfter = localStorage.getItem('stl-share-after') === '1'; } catch { /* bỏ qua */ }
+  $('#export-share').addEventListener('click', (e) => {
+    const b = e.target.closest('.seg-btn'); if (!b) return;
+    state.shareAfter = b.dataset.share === '1';
+    try { localStorage.setItem('stl-share-after', state.shareAfter ? '1' : '0'); } catch { /* bỏ qua */ }
+    $('#export-share').querySelectorAll('.seg-btn').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+  });
   $('#export-sheet').addEventListener('click', (e) => { if (e.target.id === 'export-sheet') closeSaveSheet(); });
   initVideoBar(); initCmpOne();
   $('#btn-undo').addEventListener('click', () => history.i > 0 && restore(history.i - 1));

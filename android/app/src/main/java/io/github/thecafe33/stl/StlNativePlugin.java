@@ -13,6 +13,12 @@ import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResult;
+import androidx.activity.result.PickVisualMediaRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.core.content.FileProvider;
+import android.content.ClipData;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
@@ -47,6 +53,7 @@ public class StlNativePlugin extends Plugin {
         File file;        // Android 8–9: file thật trong thư mục công khai
         OutputStream out;
         String mime;
+        boolean share;    // ghi vào bộ nhớ tạm để chia sẻ, không đưa vào Thư viện
     }
 
     private final Map<String, Pending> pending = new HashMap<>();
@@ -102,24 +109,8 @@ public class StlNativePlugin extends Plugin {
         if (old != null && !notify) for (File f : old) f.delete();
         ContentResolver cr = getContext().getContentResolver();
         for (Uri u : uris) {
-            try {
-                String name = displayName(cr, u);
-                String mime = cr.getType(u);
-                File dst = new File(dir, (seq++) + "_" + name.replaceAll("[^\\w.\\-]", "_"));
-                try (InputStream in = cr.openInputStream(u); OutputStream out = new FileOutputStream(dst)) {
-                    if (in == null) continue;
-                    byte[] buf = new byte[1 << 16];
-                    int n;
-                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                }
-                JSObject o = new JSObject();
-                o.put("url", getBridge().getLocalUrl() + "/_capacitor_file_" + dst.getAbsolutePath());
-                o.put("name", name);
-                o.put("mime", mime == null ? "" : mime);
-                files.put(o);
-            } catch (Exception e) {
-                // bỏ qua file không đọc được
-            }
+            JSObject o = copyIn(cr, u, dir);
+            if (o != null) files.put(o);
         }
         if (files.length() == 0) return;
         if (notify && hasListeners("shared")) {
@@ -129,6 +120,76 @@ public class StlNativePlugin extends Plugin {
         } else {
             sharedQueue = files;
         }
+    }
+
+    /** Chép một file của app khác vào bộ nhớ tạm của STL → {url, name, mime} cho phần web đọc. */
+    private JSObject copyIn(ContentResolver cr, Uri u, File dir) {
+        try {
+            String name = displayName(cr, u);
+            String mime = cr.getType(u);
+            File dst = new File(dir, (seq++) + "_" + name.replaceAll("[^\\w.\\-]", "_"));
+            try (InputStream in = cr.openInputStream(u); OutputStream out = new FileOutputStream(dst)) {
+                if (in == null) return null;
+                byte[] buf = new byte[1 << 16];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            }
+            JSObject o = new JSObject();
+            o.put("url", getBridge().getLocalUrl() + "/_capacitor_file_" + dst.getAbsolutePath());
+            o.put("name", name);
+            o.put("mime", mime == null ? "" : mime);
+            return o;
+        } catch (Exception e) {
+            return null; // bỏ qua file không đọc được
+        }
+    }
+
+    // ---------- chọn ảnh bằng trình chọn ảnh của hệ thống ----------
+
+    /**
+     * Trình chọn ảnh của Android (không cần quyền đọc bộ nhớ; máy cũ tự lùi về trình chọn file).
+     * Vào: video (cho chọn cả video), multiple. Ra: { files: [{url, name, mime}] } – rỗng nếu người dùng huỷ.
+     */
+    @PluginMethod
+    public void pick(PluginCall call) {
+        boolean video = Boolean.TRUE.equals(call.getBoolean("video", false));
+        boolean multi = Boolean.TRUE.equals(call.getBoolean("multiple", false));
+        PickVisualMediaRequest req = new PickVisualMediaRequest.Builder()
+            .setMediaType(video ? ActivityResultContracts.PickVisualMedia.ImageAndVideo.INSTANCE : ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
+            .build();
+        Intent it = multi
+            ? new ActivityResultContracts.PickMultipleVisualMedia().createIntent(getContext(), req)
+            : new ActivityResultContracts.PickVisualMedia().createIntent(getContext(), req);
+        startActivityForResult(call, it, "pickResult");
+    }
+
+    @ActivityCallback
+    private void pickResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        Intent data = result.getData();
+        ArrayList<Uri> uris = new ArrayList<>();
+        if (data != null && result.getResultCode() == android.app.Activity.RESULT_OK) {
+            ClipData clip = data.getClipData();
+            if (clip != null) for (int i = 0; i < clip.getItemCount(); i++) uris.add(clip.getItemAt(i).getUri());
+            else if (data.getData() != null) uris.add(data.getData());
+        }
+        final ArrayList<Uri> list = uris;
+        // chép ở luồng nền: video lớn có thể mất vài giây
+        new Thread(() -> {
+            File dir = new File(getContext().getCacheDir(), "picked");
+            if (!dir.exists()) dir.mkdirs();
+            File[] old = dir.listFiles();
+            if (old != null) for (File f : old) if (System.currentTimeMillis() - f.lastModified() > 600000) f.delete();
+            JSArray files = new JSArray();
+            ContentResolver cr = getContext().getContentResolver();
+            for (Uri u : list) {
+                JSObject o = copyIn(cr, u, dir);
+                if (o != null) files.put(o);
+            }
+            JSObject r = new JSObject();
+            r.put("files", files);
+            call.resolve(r);
+        }).start();
     }
 
     private static String displayName(ContentResolver cr, Uri u) {
@@ -157,6 +218,10 @@ public class StlNativePlugin extends Plugin {
 
     @PluginMethod
     public void saveBegin(PluginCall call) {
+        if (Boolean.TRUE.equals(call.getBoolean("share", false))) {
+            doBegin(call);
+            return;
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && getPermissionState("legacyStorage") != PermissionState.GRANTED) {
             requestPermissionForAlias("legacyStorage", call, "permCb");
             return;
@@ -177,7 +242,15 @@ public class StlNativePlugin extends Plugin {
         try {
             Pending p = new Pending();
             p.mime = mime;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (Boolean.TRUE.equals(call.getBoolean("share", false))) {
+                File dir = new File(getContext().getCacheDir(), "share");
+                if (!dir.exists()) dir.mkdirs();
+                File[] old = dir.listFiles();
+                if (old != null) for (File f : old) if (System.currentTimeMillis() - f.lastModified() > 3600000) f.delete();
+                p.share = true;
+                p.file = new File(dir, name.replaceAll("[^\\w.\\-]", "_"));
+                p.out = new FileOutputStream(p.file);
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ContentValues v = new ContentValues();
                 v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
                 v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
@@ -237,6 +310,12 @@ public class StlNativePlugin extends Plugin {
         }
         try {
             p.out.close();
+            if (p.share) {
+                JSObject r = new JSObject();
+                r.put("path", p.file.getAbsolutePath());
+                call.resolve(r);
+                return;
+            }
             if (p.uri != null) {
                 ContentValues v = new ContentValues();
                 v.put(MediaStore.MediaColumns.IS_PENDING, 0);
@@ -259,6 +338,48 @@ public class StlNativePlugin extends Plugin {
             if (p.uri != null) getContext().getContentResolver().delete(p.uri, null, null);
             if (p.file != null) p.file.delete();
         } catch (Exception ignored) {}
+    }
+
+    // ---------- chia sẻ ----------
+
+    /** Mở bảng chia sẻ của Android cho các file đã ghi bằng saveBegin({share: true}). Vào: paths[], mime. */
+    @PluginMethod
+    public void share(PluginCall call) {
+        try {
+            JSArray paths = call.getArray("paths", new JSArray());
+            String mime = call.getString("mime", "image/jpeg");
+            ArrayList<Uri> uris = new ArrayList<>();
+            File root = new File(getContext().getCacheDir(), "share");
+            for (int i = 0; i < paths.length(); i++) {
+                File f = new File(paths.getString(i));
+                // chỉ chia sẻ file nằm trong thư mục chia sẻ của app
+                if (!f.getCanonicalPath().startsWith(root.getCanonicalPath() + File.separator) || !f.exists()) continue;
+                uris.add(FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", f));
+            }
+            if (uris.isEmpty()) {
+                call.reject("Không có file để chia sẻ");
+                return;
+            }
+            Intent send;
+            if (uris.size() == 1) {
+                send = new Intent(Intent.ACTION_SEND);
+                send.putExtra(Intent.EXTRA_STREAM, uris.get(0));
+                send.setClipData(ClipData.newRawUri("", uris.get(0)));
+            } else {
+                send = new Intent(Intent.ACTION_SEND_MULTIPLE);
+                send.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+                ClipData cd = ClipData.newRawUri("", uris.get(0));
+                for (int i = 1; i < uris.size(); i++) cd.addItem(new ClipData.Item(uris.get(i)));
+                send.setClipData(cd);
+            }
+            send.setType(mime);
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent chooser = Intent.createChooser(send, null);
+            getActivity().startActivity(chooser);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(e.getMessage());
+        }
     }
 
     // ---------- khác ----------

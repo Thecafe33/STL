@@ -44,12 +44,51 @@ async function toFiles(list) {
 }
 
 /**
+ * Bản Android: ô chọn file (<input type=file>) mở trình chọn ảnh của hệ thống thay cho trình chọn file của WebView –
+ * không cần quyền đọc bộ nhớ, chọn nhiều ảnh dễ hơn. File chọn được gán vào ô rồi phát sự kiện change như bình thường.
+ */
+function usePhotoPicker() {
+  document.addEventListener('click', async (e) => {
+    const inp = e.target;
+    if (!(inp instanceof HTMLInputElement) || inp.type !== 'file') return;
+    e.preventDefault();
+    try {
+      const { files } = await call('pick', { video: /video/.test(inp.accept), multiple: inp.multiple });
+      const list = await toFiles(files);
+      if (!list.length) return;
+      const dt = new DataTransfer();
+      list.forEach((f) => dt.items.add(f));
+      inp.files = dt.files;
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+    } catch (err) { console.warn('trình chọn ảnh', err); }
+  }, true);
+}
+
+/** Có chia sẻ được sang app khác không (bản Android: bảng chia sẻ của hệ thống). */
+export const canShare = isNative;
+/** Ghi các file vào bộ nhớ tạm của app rồi mở bảng chia sẻ của Android. list: [{blob, name}] */
+export async function shareFiles(list) {
+  if (!isNative || !list.length) return;
+  const paths = [];
+  for (const { blob, name } of list) {
+    const mime = blob.type || 'image/jpeg';
+    const { id } = await call('saveBegin', { name, mime, share: true });
+    const STEP = 3 * 1024 * 1024;
+    for (let i = 0; i < blob.size; i += STEP) await call('saveChunk', { id, data: await b64(blob.slice(i, i + STEP)) });
+    paths.push((await call('saveEnd', { id })).path);
+  }
+  const types = new Set(list.map((x) => (x.blob.type || 'image/jpeg').split('/')[0]));
+  await call('share', { paths, mime: types.size > 1 ? '*/*' : list[0].blob.type || 'image/jpeg' });
+}
+
+/**
  * Bắt đầu nghe hệ thống: ảnh được chia sẻ sang (lúc mở app và khi app đang chạy) và nút Back.
  * onBack trả về true nếu đã tự xử lý (ví dụ đóng camera); không thì app thu xuống nền, giữ nguyên ảnh đang chỉnh.
  */
 export async function initNative({ openFiles, onBack }) {
   if (!isNative) return;
   document.documentElement.classList.add('native');
+  usePhotoPicker();
   cap.addListener('StlNative', 'shared', async (d) => { const f = await toFiles(d?.files); if (f.length) openFiles(f); });
   cap.addListener('StlNative', 'back', () => { if (!onBack()) call('minimize').catch(() => {}); });
   try {
