@@ -846,32 +846,43 @@ function refreshCropUI() {
  * Khung hiển thị khi zoom: ảnh to dần, khung lớn theo tới khi chiếm hết vùng xem (không bị nhốt trong ô ban đầu).
  * Trả về kích thước khung (px CSS), tỉ lệ px/đơn vị F và kích thước vùng ảnh thấy được (hệ F).
  */
-/** Vùng xem: cả màn hình phía trên bảng công cụ; header nổi đè lên phần trên (hdr). */
-// Khung ảnh KHÔNG đổi cỡ/vị trí khi đổi tab: luôn tính theo vùng xem lúc bảng công cụ cao nhất (refPanel);
-// bảng thấp hơn thì phần dư ở dưới để trống (--dock), ảnh đứng yên – người chỉnh không mất vị trí đang nhìn.
+/**
+ * Điện thoại / máy dọc: ảnh là LỚP NỀN phủ cả màn hình (không hộp bo góc), header + bảng công cụ nổi đè lên.
+ * Đổi tab chỉ bảng co giãn – ảnh đứng yên tuyệt đối. --dock = phần đáy màn hình đang bị bảng che
+ * (các thanh/gợi ý nổi bám theo mép trên của bảng). Tab Cắt: ảnh thu vào phần trống phía trên bảng để kéo được góc.
+ * Máy ngang rộng (PC/tablet): bảng nằm bên phải, ảnh dùng phần bên trái.
+ */
 let refPanel = 0;
 const sidePanel = () => matchMedia('(orientation: landscape) and (min-width: 820px)').matches;
-function viewArea() {
-  const vw = $('#viewer'), sw = Math.max(1, vw.clientWidth);
-  let dock = 0;
-  if (!sidePanel()) {
-    const ph = $('.panel').getBoundingClientRect().height;
-    refPanel = Math.max(refPanel, ph);
-    dock = Math.max(0, refPanel - ph);
-  }
+function updateDock() {
+  const vw = $('#viewer');
+  const dock = sidePanel() ? 0 : Math.max(0, vw.getBoundingClientRect().bottom - $('.panel').getBoundingClientRect().top);
   vw.style.setProperty('--dock', dock + 'px');
+  return dock;
+}
+function viewArea() {
+  const vw = $('#viewer'), sw = Math.max(1, vw.clientWidth), full = Math.max(1, vw.clientHeight);
+  const dock = updateDock();
   // video / nhiều ảnh: chừa chỗ cho thanh ở dưới để không che hình
-  const sh = Math.max(1, vw.clientHeight - dock - ((state.media === 'video' || batch.items.length > 1) && state.tab !== 'tab-crop' ? 64 : 0));
+  const bar = (state.media === 'video' || batch.items.length > 1) && state.tab !== 'tab-crop' ? 64 : 0;
+  const sh = Math.max(1, full - dock - bar);
   const hdr = Math.max(0, Math.min(sh * 0.4, $('.topbar').getBoundingClientRect().bottom + 8 - vw.getBoundingClientRect().top));
   vw.style.setProperty('--hdr', hdr + 'px');
-  return { sw, sh, hdr, avail: Math.max(1, sh - hdr) };
+  return { sw, sh, hdr, avail: Math.max(1, sh - hdr), full, bg: !sidePanel() };
 }
 /**
- * Khung ảnh cho vùng W×H (hệ F) ở mức zoom z: 1× nằm gọn dưới header; phóng to thì khung lớn dần,
- * tràn lên dưới các nút header rồi chiếm hết vùng xem (ảnh luôn được ưu tiên chỗ hiển thị).
+ * Khung ảnh cho vùng W×H (hệ F) ở mức zoom z.
+ * Lớp nền (máy dọc): vừa cả màn hình, căn giữa; phóng to thì khung lớn tới khi phủ kín màn hình.
+ * Bảng bên (máy ngang) / tab Cắt: nằm gọn dưới header, phía trên bảng.
  */
 function frameRect(W, H, z = 1, crop = false) {
-  const a = viewArea(), mx = crop ? 26 : 12, my = crop ? 14 : 0;
+  const a = viewArea();
+  if (a.bg && !crop) {
+    const sc = Math.min(a.sw / W, a.full / H) * z;
+    const fw = Math.min(a.sw, W * sc), fh = Math.min(a.full, H * sc);
+    return { ...a, fw, fh, sc, left: (a.sw - fw) / 2, top: (a.full - fh) / 2, w: fw / sc, h: fh / sc };
+  }
+  const mx = crop ? 26 : 12, my = crop ? 14 : 0;
   const sc = Math.min((a.sw - 2 * mx) / W, (a.avail - 2 * my) / H) * z;
   const fw = Math.min(a.sw, W * sc), fh = Math.min(a.sh, H * sc);
   const left = (a.sw - fw) / 2, top = fh <= a.avail ? a.hdr + (a.avail - fh) / 2 : a.sh - fh;
@@ -1391,7 +1402,7 @@ function syncUpLoupe() {
   // đặt ô ở đáy phần khung đang thấy
   const vw = $('#viewer'), fr = $('#frame'), v = vw.getBoundingClientRect(), f = fr.getBoundingClientRect();
   const dock = parseFloat(getComputedStyle(vw).getPropertyValue('--dock')) || 0;
-  box.style.bottom = Math.max(0, f.bottom - (v.bottom - dock)) + 10 + 'px';
+  box.style.bottom = Math.max(0, f.bottom - (v.bottom - dock)) + 62 + 'px';   // trên hàng nút + / thanh nhiều ảnh
   box.hidden = false;
   const msg = $('#up-loupe-msg'), f2 = +state.up;
   const ex = currentView('export'), W = Math.round(ex.size[0]), H = Math.round(ex.size[1]);
@@ -2082,6 +2093,8 @@ async function main() {
   }
   $('#look-note').addEventListener('click', (e) => e.currentTarget.classList.toggle('expanded'));
   new ResizeObserver(() => { fitCanvas(); draw(); }).observe($('#viewer'));
+  // bảng co giãn khi đổi tab: chỉ dời các thanh nổi theo mép bảng; ảnh nền không đổi (trừ tab Cắt)
+  new ResizeObserver(() => { if (!state.preview) return; if (state.tab === 'tab-crop' && !sidePanel()) fitCanvas(); else { updateDock(); syncUpLoupe(); } }).observe($('.panel'));
   addEventListener('resize', () => { refPanel = 0; });   // xoay máy / đổi cỡ cửa sổ: đo lại
 
   // danh sách màu dựng trước mọi thứ khác có thể lỗi / chờ lâu (kiểm tra mô-đun AI…)
