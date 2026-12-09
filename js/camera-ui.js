@@ -40,11 +40,11 @@ export function createCamera(deps) {
   let poseId = null, flip = false, shots = [], zoom = 1, zoomCaps = null;
   let sens = { pitch: null, roll: null, ok: false }, sensSign = 1, raf = 0, aiBusy = false, aiTimer = 0, lastLive = null, guideTab = 'mau';
   let lookId = null, gl = null, glCv = null, lutsIn = new Set(), tab = 'mau', hintAt = 0, hintTxt = '';
-  let tune = { k: 100, exp: 0, temp: 0 }, adv = false, pad = null, tempS = null, capR = null, padT = 0;
+  let tune = { k: 100, exp: 0, temp: 0, sat: 0, guard: true }, padMode = 'sang', adv = false, pad = null, tempS = null, capR = null, padT = 0;
   let autoT = { on: true, ex: 0, hi: 0, at: 0 }, meterCv = null;
   let timer = 0, countT = 0, caps = {}, af = { ev: 0, lock: false, t: 0 }, focusEl = null, countEl = null;
-  try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); ratioI = s.ratioI || 0; grid = s.grid ?? true; poseId = s.poseId || null; lookId = s.lookId || null; tab = s.tab === 'dang' ? 'dang' : 'mau'; adv = !!s.adv; autoT.on = s.auto ?? true; timer = [0, 3, 10].includes(s.timer) ? s.timer : 0; if (s.tune) tune = { ...tune, ...s.tune }; } catch { /* bỏ qua */ }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ratioI, grid, poseId, lookId, tab, adv, tune, timer, auto: autoT.on })); } catch { /* bỏ qua */ } };
+  try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); ratioI = s.ratioI || 0; grid = s.grid ?? true; poseId = s.poseId || null; lookId = s.lookId || null; tab = s.tab === 'dang' ? 'dang' : 'mau'; adv = !!s.adv; padMode = s.padMode === 'tong' ? 'tong' : 'sang'; autoT.on = s.auto ?? true; timer = [0, 3, 10].includes(s.timer) ? s.timer : 0; if (s.tune) tune = { ...tune, ...s.tune }; } catch { /* bỏ qua */ }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ratioI, grid, poseId, lookId, tab, adv, tune, timer, auto: autoT.on, padMode })); } catch { /* bỏ qua */ } };
 
   const poses = () => deps.listPoses();
   const cur = () => poses().find((t) => t.id === poseId) || null;
@@ -94,10 +94,13 @@ export function createCamera(deps) {
         </div>
       </div>
       <div class="cam-adv" hidden>
-        <div class="cam-adv-pad xy-pad" aria-label="Ngang: cường độ màu · Dọc: độ sáng"><span class="xy-tag cam-adv-tag"></span></div>
+        <div class="cam-adv-pad xy-pad" aria-label="Ô chỉnh 2 chiều"><span class="xy-tag cam-adv-tag"></span>
+          <span class="cq cq-l">Lạnh</span><span class="cq cq-r">Ấm</span><span class="cq cq-t">Đậm</span><span class="cq cq-b">Nhạt</span></div>
         <div class="cam-adv-side">
+          <div class="cam-seg"><button data-a="padmode" data-m="sang">Sáng</button><button data-a="padmode" data-m="tong">Tông</button></div>
           <div class="cam-adv-k"></div>
-          <div class="xy-temp"><span class="xy-lab">Nhiệt độ</span><div class="glow-slider cam-adv-temp" aria-label="Nhiệt độ màu"></div><span class="xy-num cam-adv-tv"></span></div>
+          <button class="cam-chip cam-guard" data-a="guard" aria-pressed="true" title="Vùng có màu da không bị đổi nhiệt độ / độ đậm">Giữ màu da</button>
+          <div class="xy-temp cam-adv-tw"><span class="xy-lab">Nhiệt độ</span><div class="glow-slider cam-adv-temp" aria-label="Nhiệt độ màu"></div><span class="xy-num cam-adv-tv"></span></div>
           <button class="cam-chip" data-a="adv-reset">Đặt lại</button>
         </div>
       </div>
@@ -144,7 +147,9 @@ export function createCamera(deps) {
     else if (a === 'look') { setLook(b.dataset.id || null); }
     else if (a === 'auto') { autoT.on = !autoT.on; autoT.ex = autoT.hi = 0; save(); syncBtns(); setLook(lookId); }
     else if (a === 'adv') { adv = !adv; save(); syncAdv(); }
-    else if (a === 'adv-reset') { tune = { k: 100, exp: 0, temp: 0 }; save(); syncAdv(); setLook(lookId); }
+    else if (a === 'padmode') { padMode = b.dataset.m; save(); syncAdv(); }
+    else if (a === 'guard') { tune.guard = !tune.guard; save(); syncAdv(); setLook(lookId); }
+    else if (a === 'adv-reset') { tune = { k: 100, exp: 0, temp: 0, sat: 0, guard: tune.guard }; save(); syncAdv(); setLook(lookId); }
   }
 
   function syncBtns() {
@@ -573,10 +578,11 @@ export function createCamera(deps) {
     gl.addLut(id, await deps.lut(id), deps.LUT_N); lutsIn.add(id);
   }
   /** Đang có chỉnh màu (bộ màu / sáng / nhiệt độ)? Có thì vẽ bằng WebGL, không thì hiện thẳng video cho nhẹ máy. */
-  const tuned = () => !!lookId || tune.exp !== 0 || tune.temp !== 0 || autoT.on;
+  const tuned = () => !!lookId || tune.exp !== 0 || tune.temp !== 0 || tune.sat !== 0 || autoT.on;
   const renderOpts = () => ({
     lutId: lookId, intensity: lookId ? tune.k / 100 : 0,
-    adjust: deps.adjust(lookId, lookId ? tune.k / 100 : 0, { exposure: tune.exp + autoT.ex, highlights: autoT.hi, temperature: tune.temp }),
+    adjust: deps.adjust(lookId, lookId ? tune.k / 100 : 0, { exposure: tune.exp + autoT.ex, highlights: autoT.hi, temperature: tune.temp, saturation: tune.sat }),
+    skinGuard: tune.guard ? 1 : 0,
     outSRGB: true,
   });
   // ---------- sáng tự động ----------
@@ -650,9 +656,14 @@ export function createCamera(deps) {
     if (pad || !deps.XYPad) return;
     pad = new deps.XYPad(root.querySelector('.cam-adv-pad'), {
       def: [1, 0.5],
-      onInput: (x, y) => { if (lookId) tune.k = Math.round(x * 100); tune.exp = Math.round(y * 200 - 100); syncAdvText(); setLook(lookId); },
+      // Sáng: ngang = cường độ bộ màu, dọc = độ sáng · Tông: ngang = lạnh ↔ ấm, dọc = nhạt ↔ đậm (4 góc = 4 kiểu tông)
+      onInput: (x, y) => {
+        if (padMode === 'tong') { tune.temp = Math.round(x * 200 - 100); tune.sat = Math.round(y * 120 - 60); tempS?.set(tune.temp); }
+        else { if (lookId) tune.k = Math.round(x * 100); tune.exp = Math.round(y * 200 - 100); }
+        syncAdvText(); setLook(lookId);
+      },
       onEnd: () => save(),
-      onReset: () => { tune.k = 100; tune.exp = 0; save(); syncAdv(); setLook(lookId); },
+      onReset: () => { if (padMode === 'tong') { tune.temp = 0; tune.sat = 0; } else { tune.k = 100; tune.exp = 0; } save(); syncAdv(); setLook(lookId); },
     });
     tempS = new deps.TempSlider(root.querySelector('.cam-adv-temp'), {
       onInput: (v) => { tune.temp = v; syncAdvText(); setLook(lookId); },
@@ -661,16 +672,23 @@ export function createCamera(deps) {
   }
   function syncAdvText() {
     const sg = (v) => (v > 0 ? '+' : '') + v;
+    const tong = padMode === 'tong';
     root.querySelector('.cam-adv-tag').textContent = 'Sáng ' + sg(tune.exp);
     root.querySelector('.cam-adv-tv').textContent = sg(tune.temp);
-    root.querySelector('.cam-adv-k').textContent = lookId ? `Màu ${deps.looks().find((l) => l.id === lookId)?.ten || lookId} · ${tune.k}%` : 'Gốc – chọn bộ màu để chỉnh cường độ';
+    root.querySelector('.cam-adv-k').textContent = tong ? `${tune.temp > 0 ? 'Ấm ' + tune.temp : tune.temp < 0 ? 'Lạnh ' + -tune.temp : 'Trung tính'} · ${tune.sat > 0 ? 'Đậm ' + tune.sat : tune.sat < 0 ? 'Nhạt ' + -tune.sat : 'độ đậm gốc'}` : lookId ? `Màu ${deps.looks().find((l) => l.id === lookId)?.ten || lookId} · ${tune.k}%` : 'Gốc – chọn bộ màu để chỉnh cường độ';
   }
   function syncAdv() {
     syncBtns();
     root.querySelector('[data-a="adv"]').setAttribute('aria-pressed', String(adv));
     if (!(adv && tab === 'mau')) return;
     buildAdv();
-    pad?.set(lookId ? tune.k / 100 : 0, (tune.exp + 100) / 200);
+    const tong = padMode === 'tong';
+    for (const m of root.querySelectorAll('[data-a="padmode"]')) m.classList.toggle('on', m.dataset.m === padMode);
+    root.querySelector('.cam-adv').classList.toggle('tong', tong);
+    root.querySelector('[data-a="guard"]').setAttribute('aria-pressed', String(tune.guard));
+    if (pad) pad.def = tong ? [0.5, 0.5] : [1, 0.5];
+    if (tong) pad?.set((tune.temp + 100) / 200, (tune.sat + 60) / 120);
+    else pad?.set(lookId ? tune.k / 100 : 0, (tune.exp + 100) / 200);
     pad?.setDisabled?.(false);
     tempS?.set(tune.temp);
     syncAdvText();

@@ -33,6 +33,7 @@ uniform bool uRegion;
 // Tông da (dựa theo GPUImageSkinToneFilter – BSD, GPUImage/Brad Larson & r3mus): trọng số Gauss theo khoảng cách sắc tới sắc da,
 // nhân với mặt nạ da của AI (nếu có). Thay vì chỉ đẩy hue/saturation trong HSV, ở đây kéo sắc/độ đậm/độ sáng trong OKLCh
 // về tông da đã chọn – giữ chi tiết (chỉ dịch, không thay màu).
+uniform float uSkinGuard;      // giữ màu da khi đổi nhiệt độ / độ đậm (0..1)
 uniform float uSkinK;          // cường độ 0..1 (0 = tắt)
 uniform vec4 uSkinT;           // (sắc đích rad, tỉ lệ kéo sắc, hệ số độ đậm, cộng độ sáng)
 uniform bool uSkinAI;          // có mặt nạ da của AI (kênh R của uMask)
@@ -105,6 +106,16 @@ void main() {
   if (vUv.x < uSplit) { outColor = vec4(c, 0.0); return; }
 
   // --- chỉnh cơ bản ---
+  // giữ màu da: vùng có sắc da (tính trên ảnh vào) không bị đổi nhiệt độ / độ đậm
+  float guard = 0.0;
+  if (uSkinGuard > 0.0 && (uTemp != 0.0 || uSaturation != 0.0)) {
+    vec3 lab0 = toLab(eotf(c));
+    float C0 = length(lab0.yz), h0 = atan(lab0.z, lab0.y);
+    float d0 = mod(h0 - 0.873 + 3.14159265, 6.2831853) - 3.14159265;
+    guard = uSkinGuard * exp(-pow(d0 / 0.40, 2.0)) * smoothstep(0.015, 0.035, C0) * (1.0 - smoothstep(0.12, 0.18, C0))
+          * smoothstep(0.25, 0.40, lab0.x) * (1.0 - smoothstep(0.92, 0.98, lab0.x));
+  }
+  float tempK = uTemp * (1.0 - guard), satK = uSaturation * (1.0 - guard);
   vec3 lin = eotf(c) * exp2(uExposure);
   if (uFlash != 0.0) {
     float d = length((q - uFlashC) / uFlashR);
@@ -112,7 +123,7 @@ void main() {
     lin *= exp2(uFlash * (0.55 * inner - 1.0 * outer));
     lin = lin / (1.0 + max(lin - 0.85, 0.0) * 0.5);  // nén nhẹ phần rất sáng – trắng vẫn bật như flash, không cháy
   }
-  vec3 wb = vec3(1.0 + 0.10 * uTemp, 1.0, 1.0 - 0.10 * uTemp);
+  vec3 wb = vec3(1.0 + 0.10 * tempK, 1.0, 1.0 - 0.10 * tempK);
   lin *= wb / luma(wb);
   c = oetf(lin);
   float L = luma(c);
@@ -122,7 +133,7 @@ void main() {
   Ln = (Ln - 0.5) * (1.0 + uContrast) + 0.5;
   c *= clamp(Ln, 0.0, 1.2) / max(L, 1e-4);
   float L2 = luma(c);
-  c = clamp(L2 + (c - L2) * (1.0 + uSaturation), 0.0, 1.0);
+  c = clamp(L2 + (c - L2) * (1.0 + satK), 0.0, 1.0);
 
   // --- bộ màu ---
   if (uHasLut && uIntensity > 0.0) {
@@ -318,7 +329,7 @@ export class Renderer {
     this.maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     this.p1 = this.#program(FRAG1, ['uImage', 'uLut', 'uLutSize', 'uIntensity', 'uHasLut', 'uSrcSRGB', 'uOrigin', 'uSize', 'uOriSize', 'uTheta', 'uK', 'uFlip', 'uBg',
       'uExposure', 'uContrast', 'uHighlights', 'uShadows', 'uSaturation', 'uTemp', 'uSplit', 'uFlash', 'uFlashC', 'uFlashR',
-      'uFocusMode', 'uFocusC', 'uFocusR', 'uFocusF', 'uDepth', 'uFocusDepth', 'uDepthRange', 'uLensLim', 'uLensRamp', 'uDepthFB', 'uZone', 'uMask', 'uCurves', 'uRegion', 'uLight', 'uLightOn', 'uSkinK', 'uSkinT', 'uSkinAI']);
+      'uFocusMode', 'uFocusC', 'uFocusR', 'uFocusF', 'uDepth', 'uFocusDepth', 'uDepthRange', 'uLensLim', 'uLensRamp', 'uDepthFB', 'uZone', 'uMask', 'uCurves', 'uRegion', 'uLight', 'uLightOn', 'uSkinK', 'uSkinT', 'uSkinAI', 'uSkinGuard']);
     this.pb = this.#program(FRAGB, ['uSrc', 'uTexel', 'uRadius', 'uBoost']);
     this.depthTex = null;
     this.p2 = this.#program(FRAG2, ['uTex', 'uTexel', 'uSharpen', 'uOutSRGB', 'uSplit', 'uClarity', 'uClarityLod', 'uSun', 'uSunLod',
@@ -504,7 +515,7 @@ export class Renderer {
    */
   /** region: { curvesId, det1: [da,áo,tóc,nền], det2: [...] } – chỉ có tác dụng khi đã setMask() */
   /** skin: { k 0..1, h (rad), hk, c, l, ai } – tông da */
-  render({ lutId = null, intensity = 1, adjust = DEFAULT_ADJUST, view, outSRGB, bg = [0, 0, 0], split = -1, focus = null, flashArea = null, region = null, skin = null }) {
+  render({ lutId = null, intensity = 1, adjust = DEFAULT_ADJUST, view, outSRGB, bg = [0, 0, 0], split = -1, focus = null, flashArea = null, region = null, skin = null, skinGuard = 0 }) {
     const gl = this.gl;
     if (!this.imageTex || !view) return;
     const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
@@ -560,6 +571,7 @@ export class Renderer {
     const skinAI = !!(skin && skin.ai && this.maskTex);
     gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, regionOn || skinAI ? this.maskTex : null); gl.uniform1i(u.uMask, 3);
     gl.uniform1f(u.uSkinK, skin ? skin.k : 0);
+    gl.uniform1f(u.uSkinGuard, skinGuard);
     gl.uniform1i(u.uSkinAI, skinAI ? 1 : 0);
     if (skin) gl.uniform4f(u.uSkinT, skin.h, skin.hk, skin.c, skin.l);
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, regionOn ? this.curves.get(region.curvesId) : null); gl.uniform1i(u.uCurves, 4);

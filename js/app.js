@@ -1479,7 +1479,7 @@ function initCamera() {
       await openFile(files);
       const look = t.lookId && state.looks.some((l) => l.id === t.lookId) ? t.lookId : null;
       if (look) state.intensity[look] = t.k ?? 100;
-      state.adjust.exposure = Math.max(-100, Math.min(100, t.exp || 0)); state.adjust.temperature = t.temp || 0; state.adjust.highlights = t.hi || 0;
+      state.adjust.exposure = Math.max(-100, Math.min(100, t.exp || 0)); state.adjust.temperature = t.temp || 0; state.adjust.highlights = t.hi || 0; state.adjust.saturation = t.sat || 0;
       state.lookId = look; refreshAll(); commit(true);
     },
     looks: () => state.looks.filter((l) => !l.adaptive && !l.temp),
