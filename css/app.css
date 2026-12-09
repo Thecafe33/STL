@@ -513,3 +513,26 @@ body:not(.has-image) #btn-split, .cropping #btn-split { display: none; }
 .knob.active .ka { opacity: 1; }
 .knob.active .knob-ring { background: var(--glass-2); border-radius: 50%; box-shadow: 0 0 0 1.5px var(--text); }
 .knob:disabled { opacity: .35; }
+
+/* bố cục trong tab Cắt: danh sách mẫu + lớp phủ trên khung cắt */
+.comp-list { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 3px 4px 2px; }
+.comp-list::-webkit-scrollbar { display: none; }
+.comp-card { flex: 0 0 auto; min-width: 58px; border: 0; background: none; padding: 0; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 600; }
+.comp-mini { width: auto; height: 48px; border-radius: 9px; border: 1px solid var(--glass-stroke); display: grid; place-items: center;
+  background: linear-gradient(to bottom, color-mix(in srgb, #6aa9d8 30%, var(--glass-2)), var(--glass-2) 62%, color-mix(in srgb, #6c8f5a 26%, var(--glass-2))); }
+.comp-add .comp-mini { width: 40px; background: var(--glass-2); border-style: dashed; color: var(--text); }
+.comp-card.active { color: var(--text); }
+.comp-card.active .comp-mini { outline: 2px solid var(--text); outline-offset: 2px; }
+.comp-name { white-space: nowrap; }
+.comp-ov { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.comp-ov .cg, .comp-mini .cg { stroke: rgba(255, 255, 255, 0.6); stroke-dasharray: 4 4; fill: none; }
+.comp-mini .cg { stroke: color-mix(in srgb, var(--text) 45%, transparent); stroke-dasharray: 2 2; }
+.comp-ov .ch, .comp-mini .ch { stroke: #62d0ff; stroke-dasharray: 8 5; fill: none; }
+.comp-mini .ch { stroke-dasharray: 3 2; }
+.comp-ov .cs, .comp-mini .cs { stroke: #ffd54a; fill: rgba(255, 213, 74, 0.14); stroke-linejoin: round; }
+.comp-ov .ct { fill: #62d0ff; font-size: 11px; font-weight: 600; paint-order: stroke; stroke: rgba(0, 0, 0, 0.5); stroke-width: 3px; }
+.comp-ov image { mix-blend-mode: screen; }
+.crop-box.has-comp .grid { opacity: 0.3; }
+@media (orientation: landscape) and (min-width: 820px) {
+  .comp-list { flex-wrap: wrap; overflow: visible; }
+}

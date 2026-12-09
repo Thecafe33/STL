@@ -7,6 +7,7 @@ import { Dial } from './ui/dial.js';
 import { XYPad, TempSlider } from './ui/xypad.js';
 import { LensRuler, depthHist } from './ui/lensruler.js';
 import * as AI from './ai/segment.js';
+import * as Comp from './compose.js';
 import * as Depth from './ai/depth.js';
 import { lightMap } from './ai/light.js';
 import { dotText } from './ui/dots.js';
@@ -830,8 +831,17 @@ function buildRatios() {
     b.addEventListener('click', () => { state.geo.ratio = r.id; resetCrop(); refreshCropUI(); fitCanvas(); draw(); commit(true); });
     wrap.appendChild(b);
   }
+  // tỉ lệ của ảnh mẫu bố cục (chỉ hiện khi đang dùng mẫu ghép)
+  RATIOS.push(TPL_RATIO);
+  const b = document.createElement('button');
+  b.className = 'chip'; b.dataset.id = 'tpl'; b.hidden = true;
+  b.addEventListener('click', () => { state.geo.ratio = 'tpl'; resetCrop(); refreshCropUI(); fitCanvas(); draw(); commit(true); });
+  wrap.appendChild(b);
 }
+const TPL_RATIO = { id: 'tpl', label: 'Mẫu', r: 1 };
 function refreshCropUI() {
+  const tc = $('#ratio-chips .chip[data-id="tpl"]');
+  if (tc) { tc.hidden = state.geo.ratio !== 'tpl' && !compOf()?.ratio; tc.textContent = 'Mẫu ' + ratioLabel(TPL_RATIO.r); }
   for (const c of $$('#ratio-chips .chip')) c.classList.toggle('active', c.dataset.id === state.geo.ratio);
   dialS.set(state.geo.theta);
   showValue($('#straighten-value'), sign(state.geo.theta / 2), '°');
@@ -971,6 +981,205 @@ function layoutCropBox() {
   box.style.top = ((c.cy - c.h / 2 - v.origin[1]) / v.size[1] * fh) + 'px';
   box.style.width = (c.w / v.size[0] * fw) + 'px';
   box.style.height = (c.h / v.size[1] * fh) + 'px';
+  drawCompOverlay(c.w / v.size[0] * fw, c.h / v.size[1] * fh);
+}
+
+// ---------- bố cục (tab Cắt) ----------
+// Lớp phủ bố cục trên khung cắt: mẫu có sẵn (người / chân trời đặt ở đâu) hoặc mẫu ghép từ ảnh của người dùng
+// (app vẽ lại viền người + chân trời + nét chính của ảnh mẫu). Kéo khung cho ảnh trùng lớp phủ, hoặc bấm Tự khớp.
+const COMP_KEY = 'stl-comp';
+let userComps = [], compId = null, compCache = null;
+try { userComps = JSON.parse(localStorage.getItem(COMP_KEY) || '[]'); } catch { userComps = []; }
+const compOf = (id = compId) => Comp.PRESETS.find((t) => t.id === id) || userComps.find((t) => t.id === id) || null;
+function ratioLabel(r) {
+  for (const [a, b] of [[1, 1], [4, 5], [3, 4], [2, 3], [9, 16], [5, 4], [4, 3], [3, 2], [16, 9], [21, 9]]) if (Math.abs(a / b - r) < 0.03) return `${a}:${b}`;
+  return r >= 1 ? `${(Math.round(r * 100) / 100)}:1` : `1:${Math.round(100 / r) / 100}`;
+}
+function saveComps() {
+  try { localStorage.setItem(COMP_KEY, JSON.stringify(userComps)); return true; }
+  catch { toast('Bộ nhớ máy đầy – không lưu được mẫu bố cục', 3500); return false; }
+}
+function compCard(t) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'comp-card'; b.dataset.id = t?.id ?? '';
+  const r = t?.ratio || 3 / 4, W = r >= 1 ? 48 : Math.round(48 * r), H = r >= 1 ? Math.round(48 / r) : 48;
+  b.innerHTML = `<svg class="comp-mini" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">${t ? Comp.overlaySVG(t, W, H, true) : '<line x1="6" y1="6" x2="' + (W - 6) + '" y2="' + (H - 6) + '" class="cg"/>'}</svg><span class="comp-name"></span>`;
+  b.querySelector('.comp-name').textContent = t ? t.ten : 'Không';
+  b.title = t?.note || (t ? 'Mẫu bố cục của bạn – giữ để xoá' : 'Tắt lớp bố cục');
+  b.addEventListener('click', () => selectComp(t?.id ?? null));
+  if (t?.user) {
+    let hold = 0;
+    const del = () => {
+      if (!confirm(`Xoá mẫu bố cục "${t.ten}"?`)) return;
+      userComps = userComps.filter((x) => x.id !== t.id); saveComps();
+      if (compId === t.id) selectComp(null);
+      renderCompList();
+    };
+    b.addEventListener('pointerdown', () => { hold = setTimeout(() => { hold = -1; del(); }, 600); });
+    for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => { if (hold > 0) clearTimeout(hold); });
+    b.addEventListener('contextmenu', (e) => { e.preventDefault(); del(); });
+    b.addEventListener('click', (e) => { if (hold === -1) { e.stopImmediatePropagation(); hold = 0; } }, true);
+  }
+  return b;
+}
+function renderCompList() {
+  const wrap = $('#comp-list');
+  if (!wrap) return;
+  wrap.textContent = '';
+  const add = document.createElement('button');
+  add.type = 'button'; add.className = 'comp-card comp-add';
+  add.innerHTML = '<span class="comp-mini add-thumb" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3.5" width="16" height="17" rx="2.5"/><path d="M4 14.5c3-2 5.5-2 8 0s5 2 8 0"/><circle cx="9.5" cy="9" r="2"/></svg></span><span class="comp-name">Ghép</span>';
+  add.title = 'Chọn ảnh mẫu – app vẽ lại bố cục (người, chân trời, nét chính) đặt lên khung cắt';
+  add.addEventListener('click', () => $('#comp-file').click());
+  wrap.append(add, compCard(null));
+  for (const t of userComps) wrap.append(compCard(t));
+  for (const t of Comp.PRESETS) wrap.append(compCard(t));
+  for (const c of $$('.comp-card[data-id]', wrap)) c.classList.toggle('active', c.dataset.id === (compId ?? ''));
+}
+function selectComp(id) {
+  compId = compOf(id) ? id : null;
+  const t = compOf();
+  for (const c of $$('#comp-list .comp-card[data-id]')) c.classList.toggle('active', c.dataset.id === (compId ?? ''));
+  if (t?.ratio && state.full) {
+    // mẫu ghép: khoá đúng tỉ lệ khung của ảnh mẫu
+    TPL_RATIO.r = t.ratio; state.geo.ratio = 'tpl'; resetCrop(); fitCanvas(); draw(); commit(true);
+  } else if (state.geo.ratio === 'tpl') { state.geo.ratio = 'free'; }
+  $('#comp-note').textContent = t ? (t.note || (t.user ? 'Kéo khung cho ảnh trùng với nét vẽ của ảnh mẫu' : '')) : 'Đặt người, chân trời theo mẫu';
+  $('#btn-comp-fit').hidden = !(t && (t.subject || t.horizon != null));
+  $('.crop-box').classList.toggle('has-comp', !!t);
+  refreshCropUI();
+}
+function drawCompOverlay(W, H) {
+  const ov = $('#comp-ov'), t = compOf();
+  if (!ov) return;
+  if (!t || !(W > 4 && H > 4)) { ov.innerHTML = ''; return; }
+  const key = t.id + '|' + Math.round(W) + 'x' + Math.round(H);
+  if (ov.dataset.key === key) return;
+  ov.dataset.key = key;
+  ov.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  ov.innerHTML = Comp.overlaySVG(t, W, H);
+}
+
+/** Ảnh đang chỉnh (đã xoay 90°/lật, chưa làm thẳng) ở ~640px, đúng hệ toạ độ F: dùng để dò người + chân trời. */
+async function compAnalyze(needPerson) {
+  const key = [state.full?.width, state.geo.k, state.geo.flip].join('|');
+  if (compCache?.img === state.full && compCache.key === key && (!needPerson || compCache.person !== undefined)) return compCache;
+  const ori = geoOri(), s = Math.min(1, 640 / Math.max(ori[0], ori[1])), w = Math.max(8, Math.round(ori[0] * s)), h = Math.max(8, Math.round(ori[1] * s));
+  const off = new OffscreenCanvas(w, h);
+  let r = await exportRenderer(off);
+  r.setImage(state.preview, state.srcSRGB);
+  r.render({ lutId: null, intensity: 0, adjust: DEFAULT_ADJUST, view: { origin: [-ori[0] / 2, -ori[1] / 2], size: ori, ori, theta: 0, k: state.geo.k, flip: state.geo.flip }, outSRGB: true });
+  const cv = new OffscreenCanvas(w, h), cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(off, 0, 0);
+  r.gl.getExtension('WEBGL_lose_context')?.loseContext(); r = null;
+  const img = cx.getImageData(0, 0, w, h);
+  const c = { img: state.full, key, w, h, ori, data: img, canvas: cv, person: undefined, subj: null };
+  if (needPerson && state.ai.installed) {
+    const seg = await AI.segment(cv, 640);
+    c.person = seg ? Float32Array.from({ length: w * h }, (_, i) => seg.data[4 * i] / 255) : null;
+    c.subj = seg ? Comp.subjectFromMask(seg) : null;
+    if (seg && (seg.w !== w || seg.h !== h)) c.person = null;   // khác cỡ: bỏ qua lọc người khi dò chân trời
+  }
+  c.horizon = Comp.detectHorizon(img, c.person || null);
+  compCache = c;
+  if (location.hash === '#debug') window.__comp = c;
+  return c;
+}
+async function needAi(why) {
+  if (state.ai.installed) return true;
+  if (!confirm(`${why}\nCần tải mô-đun AI tách người (~${AI.sizeMB}MB, chỉ tải 1 lần, sau đó dùng offline). Tải ngay?`)) return false;
+  busy(true, 'Đang tải mô-đun AI… 0%');
+  try {
+    await AI.install((f) => { $('#busy-text').textContent = `Đang tải mô-đun AI… ${Math.round(f * 100)}%`; });
+    state.ai.installed = true; return true;
+  } catch (e) { toast('Tải mô-đun AI thất bại: ' + e.message, 4000); return false; }
+  finally { busy(false); }
+}
+
+/** Tự khớp: dò người + chân trời của ảnh đang chỉnh, làm thẳng chân trời, đặt khung cắt theo mẫu. */
+async function compAutoFit() {
+  const t = compOf();
+  if (!t || !state.full || state.busy) return;
+  const wantPerson = !!t.subject && (state.ai.installed || await needAi('Tự khớp theo dáng người cần biết người đứng ở đâu.'));
+  busy(true, 'Đang dò người và chân trời…');
+  try {
+    await new Promise((r) => setTimeout(r, 30));
+    const a = await compAnalyze(wantPerson || state.ai.installed);   // có AI thì luôn che chỗ người đứng khi dò chân trời
+    const hz = a.horizon;
+    // làm thẳng theo chân trời (lệch nhẹ mới chỉnh; lệch nhiều thường là đường dốc / bờ chéo chứ không phải chân trời)
+    if (hz && Math.abs(hz.angle) >= 0.5 && Math.abs(hz.angle) <= 6) state.geo.theta = Math.round(-hz.angle * 2);
+    const th = rad(state.geo.theta), co = Math.cos(th), si = Math.sin(th);
+    const toF = (u, v) => { const px = (u - 0.5) * a.ori[0], py = (v - 0.5) * a.ori[1]; return [co * px - si * py, si * px + co * py]; };
+    const info = { box: null, horizon: null };
+    if (a.subj && t.subject) {
+      const b = a.subj.box, P = [toF(b.x0, b.y0), toF(b.x1, b.y0), toF(b.x1, b.y1), toF(b.x0, b.y1)];
+      info.box = { x0: Math.min(...P.map((p) => p[0])), x1: Math.max(...P.map((p) => p[0])), y0: Math.min(...P.map((p) => p[1])), y1: Math.max(...P.map((p) => p[1])) };
+      info.cutBottom = b.y1 > 0.97;
+      info.box.hx = (toF(b.hx, b.y0)[0] + toF(b.hx, b.y1)[0]) / 2;
+    }
+    if (hz) info.horizon = toF(0.5, hz.y)[1];
+    if (t.subject && !info.box && !(t.horizon != null && info.horizon != null)) { toast(wantPerson ? 'Không thấy người trong ảnh để khớp' : 'Chưa có mô-đun AI: không biết người đứng ở đâu', 3000); return; }
+    if (!t.subject && info.horizon == null) { toast('Không dò ra đường chân trời rõ ràng – kéo khung theo đường gợi ý nhé', 3200); return; }
+    const ori = geoOri(), fixed = RATIOS.find((x) => x.id === state.geo.ratio)?.r, c0 = state.geo.crop;
+    const ratio = fixed || c0.w / c0.h;
+    const ok = (r) => inside(r, ori, th);
+    const res = Comp.solveCrop(t, info, ratio, ok, fit(c0, ori, th), maxRect(ratio, ori, th));
+    if (!res) { toast('Ảnh này thiếu thông tin để khớp mẫu', 2500); return; }
+    state.geo.crop = res.rect; state.geo.auto = false;
+    refreshCropUI(); fitCanvas(); draw(); renderThumbs(); commit(true);
+    const what = res.used.map((u) => u === 'nguoi' ? 'người' : 'chân trời').join(' + ');
+    toast(`Đã khớp theo ${what}${hz && Math.abs(hz.angle) >= 0.5 && Math.abs(hz.angle) <= 6 ? ` · làm thẳng ${sign(-hz.angle)}°` : ''}`, 2600);
+  } catch (e) { console.error(e); toast('Tự khớp lỗi: ' + e.message, 3500); }
+  finally { busy(false); }
+}
+
+/** Ghép bố cục: từ ảnh mẫu → mẫu bố cục (viền người, chân trời, nét chính, tỉ lệ khung). Chỉ lưu nét vẽ, không lưu ảnh. */
+async function createComp(file) {
+  if (state.busy) return;
+  const person = state.ai.installed || await needAi('Để vẽ lại dáng người trong ảnh mẫu.');
+  busy(true, 'Đang vẽ lại bố cục ảnh mẫu…');
+  try {
+    const { preview } = await decode(file, 1024);
+    const s = Math.min(1, 640 / Math.max(preview.width, preview.height)), w = Math.round(preview.width * s), h = Math.round(preview.height * s);
+    const cv = new OffscreenCanvas(w, h), cx = cv.getContext('2d', { willReadFrequently: true });
+    cx.drawImage(preview, 0, 0, w, h);
+    const img = cx.getImageData(0, 0, w, h);
+    let subj = null, pm = null;
+    if (person) {
+      const seg = await AI.segment(cv, 640);
+      if (seg) { subj = Comp.subjectFromMask(seg); if (seg.w === w && seg.h === h) pm = Float32Array.from({ length: w * h }, (_, i) => seg.data[4 * i] / 255); }
+    }
+    const hz = Comp.detectHorizon(img, pm);
+    // nét vẽ ~360px (đủ rõ trên khung, nhẹ để lưu trong máy)
+    const k = Math.min(1, 360 / Math.max(w, h)), sw = Math.round(w * k), sh = Math.round(h * k);
+    const sc = new OffscreenCanvas(sw, sh), sx = sc.getContext('2d', { willReadFrequently: true });
+    sx.drawImage(cv, 0, 0, sw, sh);
+    const sk = Comp.sketch(sx.getImageData(0, 0, sw, sh));
+    sx.clearRect(0, 0, sw, sh); sx.putImageData(sk, 0, 0);
+    const blob = await sc.convertToBlob({ type: 'image/png' });
+    const url = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
+    const n = userComps.length + 1;
+    const t = { id: 'c-' + Date.now().toString(36), ten: 'Mẫu ' + n, user: true, ratio: w / h, sketch: url };
+    if (subj) {
+      const b = subj.box;
+      t.subject = { x: b.hx, top: b.y0, bottom: b.y1, wd: b.x1 - b.x0, cut: b.y1 > 0.97 };
+      t.outline = subj.outline;
+    }
+    if (hz) { t.horizon = Math.round(hz.y * 1e4) / 1e4; t.angle = hz.angle; }
+    t.note = [subj ? 'người' : null, hz ? 'chân trời' : null].filter(Boolean).join(' + ');
+    t.note = t.note ? `Từ ảnh mẫu: ${t.note} · khung ${ratioLabel(t.ratio)}` : `Từ ảnh mẫu: nét chính · khung ${ratioLabel(t.ratio)}`;
+    userComps.unshift(t);
+    if (userComps.length > 24) userComps.length = 24;
+    if (!saveComps()) userComps.shift();
+    renderCompList(); selectComp(t.id);
+    $(`#comp-list .comp-card[data-id="${t.id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+    toast(subj || hz ? 'Đã vẽ lại bố cục – kéo khung cho khớp, hoặc bấm Tự khớp' : 'Không dò ra người / chân trời – dùng nét vẽ để căn khung', 3200);
+  } catch (e) { console.error(e); toast('Không đọc được ảnh mẫu: ' + e.message, 3500); }
+  finally { busy(false); }
+}
+function initComp() {
+  renderCompList(); selectComp(null);
+  $('#comp-file')?.addEventListener('change', (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) createComp(f); });
+  $('#btn-comp-fit')?.addEventListener('click', compAutoFit);
 }
 
 function initCropDrag() {
@@ -2143,7 +2352,7 @@ async function main() {
   });
   dialB.onEnd = () => commit();
   initAdv();
-  initTabs(); initGestures(); initSplit(); initCropDrag(); buildAdjust(); buildRatios(); initBokeh(); refreshBokehUI(); buildSkin(); refreshSkinUI();
+  initTabs(); initGestures(); initSplit(); initCropDrag(); buildAdjust(); buildRatios(); initComp(); initBokeh(); refreshBokehUI(); buildSkin(); refreshSkinUI();
   const input = $('#file');
   for (const b of $$('[data-open]')) b.addEventListener('click', () => { input.dataset.append = ''; input.click(); });
   $('#batch-add').addEventListener('click', () => { input.dataset.append = '1'; input.click(); });
