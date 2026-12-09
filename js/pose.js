@@ -428,3 +428,61 @@ function solve3(A, b) {
   }
   return [M[0][3] / M[0][0], M[1][3] / M[1][1], M[2][3] / M[2][2]];
 }
+
+// ---------- hướng dẫn soạn sẵn cho dáng có sẵn ----------
+// steps: làm theo thứ tự (chân → thân → tay → đầu → mắt), side: L/R/C để tô màu. cam: tầm máy (at: 0 đỉnh đầu … 1 bàn chân) + độ chúc (+ xuống).
+export const GUIDE = {
+  'd-thang': { cam: { at: 0.5, pitch: -3 }, tip: 'Thả lỏng vai, hít nhẹ rồi thở ra ngay trước khi bấm – vai sẽ hạ tự nhiên.', steps: [
+    ['C', 'Hai chân', 'đứng rộng bằng hông, mũi chân hơi chĩa ra'], ['L', 'Chân trái', 'chùng gối rất nhẹ, không khoá thẳng gối'],
+    ['C', 'Thân', 'thẳng mặt về máy, ưỡn ngực nhẹ, hạ vai'], ['L', 'Tay trái', 'thả xuôi, cách người một nắm tay'], ['R', 'Tay phải', 'thả xuôi, ngón tay khép mềm'],
+    ['C', 'Đầu', 'đưa cằm ra trước rồi hạ nhẹ (cổ không bị ngắn)'], ['C', 'Mắt', 'nhìn thẳng ống kính']] },
+  'd-tui': { cam: { at: 0.55, pitch: -4 }, tip: 'Chỉ đút ngón cái hoặc nửa bàn tay vào túi, để khuỷu tay mở – nhìn tự nhiên hơn đút cả bàn.', steps: [
+    ['R', 'Chân phải', 'trụ, dồn trọng tâm'], ['L', 'Chân trái', 'chùng gối, mũi chân chĩa ra ngoài, gối hướng vào trong'],
+    ['C', 'Thân', 'xoay nhẹ ~20° sang phải, hông đẩy về chân trụ'], ['L', 'Tay trái', 'đút túi quần (nửa bàn tay), khuỷu mở ra'], ['R', 'Tay phải', 'thả lỏng hoặc cầm điện thoại / túi'],
+    ['C', 'Đầu', 'quay mặt sang trái ~25°, hơi nghiêng'], ['C', 'Mắt', 'nhìn theo hướng mặt, ra xa']] },
+  'd-hong': { cam: { at: 0.5, pitch: -3 }, tip: 'Tay chống hông đặt cao ở eo (không phải ở hông) để eo trông nhỏ, khuỷu kéo hơi ra sau.', steps: [
+    ['R', 'Chân phải', 'trụ, dồn trọng tâm'], ['L', 'Chân trái', 'bước ra trước nửa bước, mũi chân hướng máy'],
+    ['C', 'Thân', 'xoay 3/4 (~30°), vai phải gần máy'], ['L', 'Tay trái', 'chống eo, khuỷu mở ra ngoài, kéo nhẹ ra sau'], ['R', 'Tay phải', 'thả lỏng xuôi theo người'],
+    ['C', 'Đầu', 'quay về phía máy, nghiêng nhẹ về vai phải'], ['C', 'Mắt', 'nhìn thẳng ống kính']] },
+  'd-khoanh': { cam: { at: 0.4, pitch: -2 }, tip: 'Khoanh lỏng, để lộ ngón tay trên bắp tay; đừng siết chặt kẻo vai nhô lên.', steps: [
+    ['C', 'Hai chân', 'đứng rộng bằng vai, trọng tâm đều'], ['C', 'Thân', 'thẳng mặt về máy, lưng thẳng'],
+    ['L', 'Tay trái', 'vắt ngang trước ngực, bàn tay đặt lên bắp tay phải'], ['R', 'Tay phải', 'vắt ngang dưới tay trái, bàn tay kẹp nhẹ bắp tay trái'],
+    ['C', 'Đầu', 'ngẩng cằm nhẹ'], ['C', 'Mắt', 'nhìn thẳng ống kính, tự tin']] },
+  'd-toc': { cam: { at: 0.35, pitch: -2 }, tip: 'Vuốt chậm và bấm liên tục (chụp liên tiếp) – chọn khung tóc bay đẹp nhất.', steps: [
+    ['L', 'Chân trái', 'trụ'], ['R', 'Chân phải', 'chùng gối, đặt chéo nhẹ trước chân trái'],
+    ['C', 'Thân', 'xoay nhẹ sang phải'], ['R', 'Tay phải', 'đưa lên vuốt tóc ra sau, khuỷu chĩa lên cao'], ['L', 'Tay trái', 'thả lỏng'],
+    ['C', 'Đầu', 'nghiêng về vai phải, cằm hơi cúi'], ['C', 'Mắt', 'nhìn xuống hoặc liếc ra xa']] },
+  'd-34': { cam: { at: 0.5, pitch: -3 }, tip: 'Góc 3/4 làm người trông thon hơn đứng thẳng mặt – xoay hông trước, vai theo sau.', steps: [
+    ['R', 'Chân phải', 'ở sau, trụ'], ['L', 'Chân trái', 'ở trước, mũi chân chĩa về máy'],
+    ['C', 'Thân', 'xoay ~45°, vai trái gần máy'], ['L', 'Tay trái', 'thả xuôi, sát người'], ['R', 'Tay phải', 'thả xuôi phía sau'],
+    ['C', 'Đầu', 'quay mặt về máy nhiều hơn thân'], ['C', 'Mắt', 'nhìn ống kính']] },
+  'd-buoc': { cam: { at: 0.7, pitch: -6 }, tip: 'Đi thật chậm qua lại 3–4 lần, chụp liên tiếp; chọn khung chân trước vừa chạm đất.', steps: [
+    ['L', 'Chân trái', 'bước dài về trước, gót chạm đất'], ['R', 'Chân phải', 'ở sau, nhấc gót'],
+    ['C', 'Thân', 'thẳng, hơi xoay theo bước'], ['L', 'Tay trái', 'vung nhẹ ra sau'], ['R', 'Tay phải', 'vung nhẹ ra trước'],
+    ['C', 'Đầu', 'quay sang trái ~40°'], ['C', 'Mắt', 'nhìn về hướng đi, không nhìn máy']] },
+  'd-ngoai': { cam: { at: 0.45, pitch: -3 }, tip: 'Quay lưng trước, rồi chỉ xoay đầu + vai lại – đừng xoay cả người.', steps: [
+    ['C', 'Hai chân', 'quay lưng về máy, đứng tự nhiên'], ['C', 'Thân', 'quay lưng, vai trái xoay nhẹ về máy'],
+    ['L', 'Tay trái', 'thả lỏng'], ['R', 'Tay phải', 'thả lỏng'],
+    ['C', 'Đầu', 'ngoái qua vai trái nhìn lại'], ['C', 'Mắt', 'liếc về ống kính']] },
+  'd-cam': { cam: { at: 0.25, pitch: 0 }, tip: 'Tay chạm cằm thật nhẹ, không tì mặt lên tay (mặt sẽ bị đẩy lệch).', steps: [
+    ['C', 'Hai chân', 'đứng thả lỏng, trọng tâm chân phải'], ['C', 'Thân', 'xoay nhẹ, hơi đổ về trước'],
+    ['L', 'Tay trái', 'vắt ngang bụng, đỡ khuỷu tay phải'], ['R', 'Tay phải', 'gập khuỷu, đầu ngón tay chạm nhẹ cằm'],
+    ['C', 'Đầu', 'cúi nhẹ, quay sang phải ~10°'], ['C', 'Mắt', 'nhìn thẳng ống kính']] },
+  'd-sauDau': { cam: { at: 0.45, pitch: -4 }, tip: 'Khuỷu mở rộng ra hai bên, không khép vào mặt; ưỡn ngực nhẹ.', steps: [
+    ['R', 'Chân phải', 'trụ'], ['L', 'Chân trái', 'chùng gối, mũi chân ra ngoài'],
+    ['C', 'Thân', 'thẳng mặt về máy, ưỡn ngực'], ['L', 'Tay trái', 'đặt sau gáy, khuỷu mở rộng'], ['R', 'Tay phải', 'đặt sau gáy, khuỷu mở rộng'],
+    ['C', 'Đầu', 'ngẩng cằm nhẹ'], ['C', 'Mắt', 'nhìn lên hoặc nhắm hờ']] },
+  'd-ngoi': { cam: { at: 0.55, pitch: 2 }, tip: 'Ngồi sát mép, lưng thẳng; người chụp hạ thấp xuống ngang vai người ngồi.', steps: [
+    ['C', 'Hai chân', 'ngồi co hai gối lên trước ngực, bàn chân sát nhau'], ['C', 'Thân', 'lưng thẳng, xoay nhẹ ~20°'],
+    ['L', 'Tay trái', 'ôm vòng trước gối'], ['R', 'Tay phải', 'ôm vòng trước gối, nắm cổ tay trái'],
+    ['C', 'Đầu', 'tựa nhẹ lên gối hoặc nghiêng về vai trái'], ['C', 'Mắt', 'nhìn ống kính']] },
+  'd-cheo': { cam: { at: 0.6, pitch: -4 }, tip: 'Bắt chéo ở cổ chân chứ không ở đầu gối – chân trông dài và thon hơn.', steps: [
+    ['R', 'Chân phải', 'trụ, dồn trọng tâm'], ['L', 'Chân trái', 'bắt chéo qua trước chân phải, mũi chân chạm đất'],
+    ['C', 'Thân', 'xoay nhẹ ~20°, hông đẩy về chân trụ'], ['L', 'Tay trái', 'thả lỏng hoặc cầm túi'], ['R', 'Tay phải', 'thả lỏng'],
+    ['C', 'Đầu', 'nghiêng nhẹ về vai trái'], ['C', 'Mắt', 'nhìn thẳng ống kính']] },
+};
+/** Thứ tự làm theo cho người mẫu (chân → thân → tay → đầu → mắt) từ describe(). */
+export function steps(p) {
+  const rows = describe(p), rank = (r) => r.part.startsWith('Chân') ? 0 : r.part === 'Thân' ? 1 : r.part.startsWith('Tay') ? 2 : r.part === 'Đầu' ? 3 : 4;
+  return rows.slice().sort((a, b) => rank(a) - rank(b)).map((r) => [r.side, r.part, r.text]);
+}
