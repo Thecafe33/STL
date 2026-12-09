@@ -83,7 +83,8 @@ function channels(img) {
  * Trả về { y: độ cao tại giữa ảnh (0–1), angle: độ nghiêng (độ, + = bên phải thấp hơn), strength } hoặc null.
  */
 export function detectHorizon(img, person = null, o = {}) {
-  const LV = o.lv ?? 11, BR = o.br ?? 1.6, SM = o.sm ?? 0.7, TH = o.th ?? 0.45;
+  // trọng số đã dò trên bộ ảnh thử (biển, lan can, cột biển báo che, chân trời mờ sương) ở nhiều góc xoay
+  const LV = o.lv ?? 24, BR = o.br ?? 3, SM = o.sm ?? 0.4, TH = o.th ?? 0.3;
   const { L, B, w, h } = channels(img), n = w * h;
   // làm mờ nhẹ cho bớt hạt / sóng lăn tăn
   const A = new Float32Array(n);

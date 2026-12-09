@@ -1106,7 +1106,8 @@ async function compAutoFit() {
     const a = await compAnalyze(wantPerson || state.ai.installed);   // có AI thì luôn che chỗ người đứng khi dò chân trời
     const hz = a.horizon;
     // làm thẳng theo chân trời (lệch nhẹ mới chỉnh; lệch nhiều thường là đường dốc / bờ chéo chứ không phải chân trời)
-    if (hz && Math.abs(hz.angle) >= 0.5 && Math.abs(hz.angle) <= 6) state.geo.theta = Math.round(-hz.angle * 2);
+    const level = hz && hz.strength >= 0.55 && Math.abs(hz.angle) >= 0.5 && Math.abs(hz.angle) <= 4;
+    if (level) state.geo.theta = Math.round(-hz.angle * 2);
     const th = rad(state.geo.theta), co = Math.cos(th), si = Math.sin(th);
     const toF = (u, v) => { const px = (u - 0.5) * a.ori[0], py = (v - 0.5) * a.ori[1]; return [co * px - si * py, si * px + co * py]; };
     const info = { box: null, horizon: null };
@@ -1127,7 +1128,7 @@ async function compAutoFit() {
     state.geo.crop = res.rect; state.geo.auto = false;
     refreshCropUI(); fitCanvas(); draw(); renderThumbs(); commit(true);
     const what = res.used.map((u) => u === 'nguoi' ? 'người' : 'chân trời').join(' + ');
-    toast(`Đã khớp theo ${what}${hz && Math.abs(hz.angle) >= 0.5 && Math.abs(hz.angle) <= 6 ? ` · làm thẳng ${sign(-hz.angle)}°` : ''}`, 2600);
+    toast(`Đã khớp theo ${what}${level ? ` · làm thẳng ${sign(-hz.angle)}°` : ''}`, 2600);
   } catch (e) { console.error(e); toast('Tự khớp lỗi: ' + e.message, 3500); }
   finally { busy(false); }
 }
