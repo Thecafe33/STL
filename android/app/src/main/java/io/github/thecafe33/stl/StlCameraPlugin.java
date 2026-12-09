@@ -2,7 +2,23 @@ package io.github.thecafe33.stl;
 
 import android.Manifest;
 import android.content.Context;
+import android.content.ContentValues;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.hardware.display.DisplayManager;
+import android.net.Uri;
+import android.opengl.EGL14;
+import android.opengl.EGLContext;
+import android.opengl.EGLDisplay;
+import android.opengl.EGLSurface;
+import android.opengl.GLUtils;
+import android.os.Environment;
+import android.provider.MediaStore;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import androidx.annotation.OptIn;
+import androidx.camera.core.ExperimentalZeroShutterLag;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
@@ -81,6 +97,10 @@ public class StlCameraPlugin extends Plugin {
     private ImageCapture capture;
     private ImageAnalysis analysis;
     private ExecutorService worker;
+    private ExecutorService capExec, proc;          // nhận ảnh chụp (nhanh, trả bộ đệm ngay) · xử lý + lưu (tuần tự)
+    private byte[] lutBytes;                        // bảng màu đang dùng – để áp cho ảnh chụp đúng như khung xem
+    private int lutN;
+    private DisplayManager.DisplayListener rotListener;
     private boolean front = false;
 
     private GLSurfaceView glView;
@@ -122,6 +142,7 @@ public class StlCameraPlugin extends Plugin {
                             try {
                                 provider = f.get();
                                 bind();
+                                watchRotation(true);
                                 call.resolve(state());
                             } catch (Exception e) {
                                 call.reject("Không mở được camera: " + e.getMessage());
@@ -140,6 +161,7 @@ public class StlCameraPlugin extends Plugin {
         return wv.getDisplay() != null ? wv.getDisplay().getRotation() : Surface.ROTATION_0;
     }
 
+    @OptIn(markerClass = ExperimentalZeroShutterLag.class)
     private void bind() {
         provider.unbindAll();
         int rot = displayRotation();
@@ -148,7 +170,8 @@ public class StlCameraPlugin extends Plugin {
             .build();
         preview = new Preview.Builder().setResolutionSelector(ratio43).setTargetRotation(rot).build();
         capture = new ImageCapture.Builder()
-            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            // chụp không độ trễ: máy giữ sẵn vài khung gần nhất; máy không hỗ trợ thì CameraX tự về chế độ nhanh
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG)
             .setJpegQuality(95)
             .setResolutionSelector(ratio43)
             .setTargetRotation(rot)
@@ -162,7 +185,6 @@ public class StlCameraPlugin extends Plugin {
                     )
                     .build()
             )
-            .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
             .setTargetRotation(rot)
             .build();
@@ -185,6 +207,7 @@ public class StlCameraPlugin extends Plugin {
         getActivity()
             .runOnUiThread(() -> {
                 if (provider != null) provider.unbindAll();
+                watchRotation(false);
                 camera = null;
                 preview = null;
                 capture = null;
@@ -195,6 +218,32 @@ public class StlCameraPlugin extends Plugin {
                 }
                 call.resolve();
             });
+    }
+
+    /** Xoay máy khi đang mở camera (máy tính bảng, xoay ngang): báo cho CameraX chiều mới của màn hình. */
+    private void watchRotation(boolean on) {
+        DisplayManager dm = (DisplayManager) getContext().getSystemService(Context.DISPLAY_SERVICE);
+        if (rotListener != null) {
+            dm.unregisterDisplayListener(rotListener);
+            rotListener = null;
+        }
+        if (!on) return;
+        rotListener = new DisplayManager.DisplayListener() {
+            @Override
+            public void onDisplayAdded(int id) {}
+
+            @Override
+            public void onDisplayRemoved(int id) {}
+
+            @Override
+            public void onDisplayChanged(int id) {
+                int r = displayRotation();
+                if (preview != null) preview.setTargetRotation(r);
+                if (capture != null) capture.setTargetRotation(r);
+                if (analysis != null) analysis.setTargetRotation(r);
+            }
+        };
+        dm.registerDisplayListener(rotListener, null);
     }
 
     private JSObject state() {
@@ -325,6 +374,8 @@ public class StlCameraPlugin extends Plugin {
         String data = call.getString("data", null);
         int n = call.getInt("n", 0);
         final byte[] bytes = data == null ? null : Base64.decode(data, Base64.DEFAULT);
+        lutBytes = bytes;
+        lutN = n;
         final CamRenderer r = renderer;
         glView.queueEvent(() -> r.uploadLut(bytes, n));
         glView.requestRender();
@@ -451,6 +502,291 @@ public class StlCameraPlugin extends Plugin {
         );
     }
 
+    /**
+     * Chụp và lưu hoàn toàn phía Android: cắt đúng khung, áp màu bằng GPU (cùng shader với khung xem) trên ảnh đủ độ phân giải,
+     * ghi thẳng vào Thư viện (Pictures/STL). Phần web chỉ nhận bản gốc đã cắt (để mở trong trình sửa) và ảnh nhỏ.
+     * Vào: aspect (rộng/cao khung), mirror (camera trước), name, apply (có chỉnh màu không).
+     */
+    @PluginMethod
+    public void shoot(PluginCall call) {
+        if (capture == null) {
+            call.reject("Camera chưa sẵn sàng");
+            return;
+        }
+        final double aspect = call.getDouble("aspect", 0.75);
+        final boolean mir = Boolean.TRUE.equals(call.getBoolean("mirror", false));
+        final boolean apply = Boolean.TRUE.equals(call.getBoolean("apply", false));
+        final String name = call.getString("name", "STL_" + System.currentTimeMillis() + ".jpg");
+        final CamRenderer r = renderer;
+        final float[] prm = r == null ? new float[8] : new float[] { r.pExposure, r.pContrast, r.pHighlights, r.pShadows, r.pSaturation, r.pTemp, r.pGuard, r.pIntensity };
+        final byte[] lb = lutBytes;
+        final int ln = lutN;
+        if (capExec == null) capExec = Executors.newSingleThreadExecutor();
+        if (proc == null) proc = Executors.newSingleThreadExecutor();
+        capture.setTargetRotation(displayRotation());
+        capture.takePicture(
+            capExec,
+            new ImageCapture.OnImageCapturedCallback() {
+                @Override
+                public void onCaptureSuccess(@NonNull ImageProxy img) {
+                    byte[] jpg;
+                    int rot;
+                    try {
+                        ByteBuffer b = img.getPlanes()[0].getBuffer();
+                        b.rewind();
+                        jpg = new byte[b.remaining()];
+                        b.get(jpg);
+                        rot = img.getImageInfo().getRotationDegrees();
+                    } catch (Exception e) {
+                        call.reject("Chụp lỗi: " + e.getMessage());
+                        return;
+                    } finally {
+                        img.close(); // trả bộ đệm ngay để chụp tiếp được
+                    }
+                    notifyListeners("shutter", new JSObject());
+                    final byte[] fj = jpg;
+                    final int fr = rot;
+                    proc.execute(() -> process(call, fj, fr, aspect, mir, apply, name, prm, lb, ln));
+                }
+
+                @Override
+                public void onError(@NonNull ImageCaptureException e) {
+                    call.reject("Chụp lỗi: " + e.getMessage());
+                }
+            }
+        );
+    }
+
+    private void process(PluginCall call, byte[] jpg, int rot, double aspect, boolean mir, boolean apply, String name, float[] prm, byte[] lb, int ln) {
+        Bitmap src = null, up = null, out = null;
+        try {
+            // giải mã (ảnh quá lớn thì lấy mẫu 1/2 cho an toàn bộ nhớ)
+            BitmapFactory.Options bo = new BitmapFactory.Options();
+            bo.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(jpg, 0, jpg.length, bo);
+            bo.inJustDecodeBounds = false;
+            bo.inSampleSize = (long) bo.outWidth * bo.outHeight > 30_000_000L ? 2 : 1;
+            bo.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            src = BitmapFactory.decodeByteArray(jpg, 0, jpg.length, bo);
+            if (src == null) throw new Exception("không giải mã được ảnh");
+            // xoay đứng → cắt giữa theo khung → lật nếu camera trước
+            boolean side = rot % 180 != 0;
+            int W = side ? src.getHeight() : src.getWidth(), H = side ? src.getWidth() : src.getHeight();
+            int cw = W, ch = H;
+            if ((double) W / H > aspect) cw = (int) Math.round(H * aspect);
+            else ch = (int) Math.round(W / aspect);
+            up = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888);
+            Canvas cv = new Canvas(up);
+            Matrix m = new Matrix();
+            m.postRotate(rot);
+            // sau khi xoay, đưa ảnh về gốc (0,0) rồi dời để lấy phần giữa
+            float[] pts = { 0, 0, src.getWidth(), src.getHeight() };
+            m.mapPoints(pts);
+            m.postTranslate(-Math.min(pts[0], pts[2]) - (W - cw) / 2f, -Math.min(pts[1], pts[3]) - (H - ch) / 2f);
+            if (mir) m.postScale(-1, 1, cw / 2f, 0);
+            cv.drawBitmap(src, m, new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
+            src.recycle();
+            src = null;
+
+            File dir = new File(getContext().getCacheDir(), "cam");
+            if (!dir.exists()) dir.mkdirs();
+            File[] old = dir.listFiles();
+            if (old != null) for (File f : old) if (System.currentTimeMillis() - f.lastModified() > 120000) f.delete();
+            long t = System.currentTimeMillis();
+            File origF = new File(dir, "O_" + t + ".jpg");
+            try (FileOutputStream fo = new FileOutputStream(origF)) {
+                up.compress(Bitmap.CompressFormat.JPEG, 95, fo);
+            }
+            JSObject res = new JSObject();
+            res.put("orig", fileUrl(origF));
+
+            out = up;
+            if (apply) {
+                Bitmap g = gpuApply(up, prm, lb, ln);
+                if (g != null) {
+                    out = g;
+                    up.recycle();
+                    up = null;
+                }
+            }
+            byte[] enc;
+            {
+                ByteArrayOutputStream bs = new ByteArrayOutputStream(1 << 22);
+                out.compress(Bitmap.CompressFormat.JPEG, 95, bs);
+                enc = bs.toByteArray();
+            }
+            boolean saved = false;
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.Images.Media.DISPLAY_NAME, name);
+                v.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+                v.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/STL");
+                v.put(MediaStore.Images.Media.IS_PENDING, 1);
+                Uri uri = getContext().getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+                if (uri != null) {
+                    try (OutputStream os = getContext().getContentResolver().openOutputStream(uri)) {
+                        os.write(enc);
+                    }
+                    v.clear();
+                    v.put(MediaStore.Images.Media.IS_PENDING, 0);
+                    getContext().getContentResolver().update(uri, v, null, null);
+                    saved = true;
+                }
+            }
+            if (!saved) {
+                // Android 9 trở xuống: trả về để phần web lưu (đã có đường xin quyền ở StlNative)
+                File outF = new File(dir, "S_" + t + ".jpg");
+                try (FileOutputStream fo = new FileOutputStream(outF)) {
+                    fo.write(enc);
+                }
+                res.put("out", fileUrl(outF));
+            }
+            res.put("saved", saved);
+            float s = 160f / Math.max(out.getWidth(), out.getHeight());
+            Bitmap th = Bitmap.createScaledBitmap(out, Math.max(1, Math.round(out.getWidth() * s)), Math.max(1, Math.round(out.getHeight() * s)), true);
+            ByteArrayOutputStream tb = new ByteArrayOutputStream();
+            th.compress(Bitmap.CompressFormat.JPEG, 80, tb);
+            th.recycle();
+            res.put("thumb", "data:image/jpeg;base64," + Base64.encodeToString(tb.toByteArray(), Base64.NO_WRAP));
+            call.resolve(res);
+        } catch (OutOfMemoryError e) {
+            call.reject("Không đủ bộ nhớ để xử lý ảnh");
+        } catch (Exception e) {
+            call.reject("Lưu ảnh lỗi: " + e.getMessage());
+        } finally {
+            if (src != null) src.recycle();
+            if (up != null && up != out) up.recycle();
+            if (out != null) out.recycle();
+        }
+    }
+
+    private String fileUrl(File f) {
+        return getBridge().getLocalUrl() + "/_capacitor_file_" + f.getAbsolutePath();
+    }
+
+    /** Áp shader màu lên ảnh đủ độ phân giải bằng một ngữ cảnh OpenGL ngoài màn hình; vẽ theo từng dải để không vượt giới hạn GPU. */
+    private Bitmap gpuApply(Bitmap img, float[] prm, byte[] lb, int ln) {
+        EGLDisplay dpy = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
+        EGLContext ctx = EGL14.EGL_NO_CONTEXT;
+        EGLSurface surf = EGL14.EGL_NO_SURFACE;
+        try {
+            int[] ver = new int[2];
+            if (!EGL14.eglInitialize(dpy, ver, 0, ver, 1)) return null;
+            int[] attr = { EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
+                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT, EGL14.EGL_NONE };
+            android.opengl.EGLConfig[] cfg = new android.opengl.EGLConfig[1];
+            int[] num = new int[1];
+            if (!EGL14.eglChooseConfig(dpy, attr, 0, cfg, 0, 1, num, 0) || num[0] < 1) return null;
+            ctx = EGL14.eglCreateContext(dpy, cfg[0], EGL14.EGL_NO_CONTEXT, new int[] { EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE }, 0);
+            surf = EGL14.eglCreatePbufferSurface(dpy, cfg[0], new int[] { EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE }, 0);
+            if (ctx == EGL14.EGL_NO_CONTEXT || surf == EGL14.EGL_NO_SURFACE || !EGL14.eglMakeCurrent(dpy, surf, surf, ctx)) return null;
+
+            int W = img.getWidth(), H = img.getHeight();
+            int[] mx = new int[1];
+            GLES20.glGetIntegerv(GLES20.GL_MAX_TEXTURE_SIZE, mx, 0);
+            if (W > mx[0] || H > mx[0]) return null;
+
+            String fs = CamRenderer.FS.replace("#extension GL_OES_EGL_image_external : require\n", "").replace("samplerExternalOES", "sampler2D");
+            String vs = "attribute vec2 aPos; varying vec2 vUv;\n" + "void main(){ vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }";
+            int prog = linkProgram(vs, fs);
+            if (prog == 0) return null;
+
+            int[] tex = new int[3];
+            GLES20.glGenTextures(3, tex, 0);
+            texParams(tex[0]);
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, img, 0);
+            texParams(tex[1]);
+            boolean hasLut = lb != null && ln > 1 && lb.length >= ln * ln * ln * 3;
+            if (hasLut) {
+                GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1);
+                GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGB, ln * ln, ln, 0, GLES20.GL_RGB, GLES20.GL_UNSIGNED_BYTE, ByteBuffer.wrap(lb));
+            }
+            int SH = Math.max(1, Math.min(H, Math.min(mx[0], 1024)));
+            texParams(tex[2]);
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, W, SH, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null);
+            int[] fb = new int[1];
+            GLES20.glGenFramebuffers(1, fb, 0);
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fb[0]);
+            GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, tex[2], 0);
+            if (GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) != GLES20.GL_FRAMEBUFFER_COMPLETE) return null;
+
+            GLES20.glUseProgram(prog);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex[0]);
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(prog, "uCam"), 0);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE1);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex[1]);
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(prog, "uLut"), 1);
+            // ảnh bitmap: hàng trên cùng ở t = 0 → lật trục dọc (giống ma trận của SurfaceTexture)
+            float[] flip = { 1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1 };
+            GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(prog, "uST"), 1, false, flip, 0);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uRot"), 0f);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uMirror"), 0f);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uN"), Math.max(2, ln));
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uHasLut"), hasLut ? 1f : 0f);
+            String[] un = { "uExposure", "uContrast", "uHighlights", "uShadows", "uSaturation", "uTemp", "uSkinGuard", "uIntensity" };
+            for (int i = 0; i < un.length; i++) GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, un[i]), prm[i]);
+            FloatBuffer q = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+            q.put(new float[] { -1, -1, 1, -1, -1, 1, 1, 1 }).position(0);
+            int aPos = GLES20.glGetAttribLocation(prog, "aPos");
+            GLES20.glEnableVertexAttribArray(aPos);
+            GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 0, q);
+            int uCrop = GLES20.glGetUniformLocation(prog, "uCrop");
+
+            ByteBuffer all = ByteBuffer.allocateDirect(W * H * 4).order(ByteOrder.nativeOrder());
+            GLES20.glPixelStorei(GLES20.GL_PACK_ALIGNMENT, 1);
+            for (int y = 0; y < H; y += SH) {
+                int h = Math.min(SH, H - y);
+                GLES20.glViewport(0, 0, W, h);
+                GLES20.glUniform4f(uCrop, 0f, (float) y / H, 1f, (float) h / H);
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+                all.position(y * W * 4);
+                GLES20.glReadPixels(0, 0, W, h, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, all);
+            }
+            if (GLES20.glGetError() != GLES20.GL_NO_ERROR) return null;
+            all.position(0);
+            Bitmap out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
+            out.copyPixelsFromBuffer(all);
+            GLES20.glDeleteFramebuffers(1, fb, 0);
+            GLES20.glDeleteTextures(3, tex, 0);
+            GLES20.glDeleteProgram(prog);
+            return out;
+        } catch (Throwable e) {
+            return null; // lỗi GPU → lưu bản chưa áp màu còn hơn mất ảnh
+        } finally {
+            EGL14.eglMakeCurrent(dpy, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
+            if (surf != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(dpy, surf);
+            if (ctx != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(dpy, ctx);
+            EGL14.eglTerminate(dpy);
+        }
+    }
+
+    private static void texParams(int id) {
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
+    }
+
+    private static int linkProgram(String vs, String fs) {
+        int[] ok = new int[1];
+        int v = GLES20.glCreateShader(GLES20.GL_VERTEX_SHADER);
+        GLES20.glShaderSource(v, vs);
+        GLES20.glCompileShader(v);
+        int f = GLES20.glCreateShader(GLES20.GL_FRAGMENT_SHADER);
+        GLES20.glShaderSource(f, fs);
+        GLES20.glCompileShader(f);
+        GLES20.glGetShaderiv(f, GLES20.GL_COMPILE_STATUS, ok, 0);
+        if (ok[0] == 0) return 0;
+        int p = GLES20.glCreateProgram();
+        GLES20.glAttachShader(p, v);
+        GLES20.glAttachShader(p, f);
+        GLES20.glLinkProgram(p);
+        GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0);
+        return ok[0] == 0 ? 0 : p;
+    }
+
     // ---------- khung hình nhỏ cho phần web ----------
 
     private long lastMeterAt = 0;
@@ -486,6 +822,7 @@ public class StlCameraPlugin extends Plugin {
     private void meter(ImageProxy img) {
         CamRenderer r = renderer;
         if (r == null || r.rw <= 0 || r.rh <= 0) return;
+        // kênh Y (độ sáng) của YUV – không cần đổi sang RGB
         ImageProxy.PlaneProxy pl = img.getPlanes()[0];
         ByteBuffer buf = pl.getBuffer();
         int rs = pl.getRowStride(), ps = pl.getPixelStride(), W = img.getWidth(), H = img.getHeight();
@@ -499,9 +836,7 @@ public class StlCameraPlugin extends Plugin {
         int[] hist = new int[256];
         int n = 0;
         for (int y = y0; y < y0 + ch; y += step) for (int x = x0; x < x0 + cw; x += step) {
-            int o = y * rs + x * ps;
-            int R = buf.get(o) & 255, G = buf.get(o + 1) & 255, B = buf.get(o + 2) & 255;
-            hist[(R * 54 + G * 183 + B * 19) >> 8]++;
+            hist[buf.get(y * rs + x * ps) & 255]++;
             n++;
         }
         int acc = 0, med = 0;
@@ -604,7 +939,7 @@ public class StlCameraPlugin extends Plugin {
             "void main(){ vUv = vec2(aPos.x * 0.5 + 0.5, 0.5 - aPos.y * 0.5); gl_Position = vec4(aPos, 0.0, 1.0); }";
         // Chép đúng công thức của js/gl.js (lượt 1): sRGB → P3 · giữ màu da · phơi sáng · nhiệt độ · vùng sáng/tối · tương phản ·
         // độ đậm · trộn bộ màu theo cường độ · P3 → sRGB. Sửa bên đó thì sửa cả ở đây cho khung xem khớp ảnh chụp.
-        private static final String FS =
+        static final String FS =
             "#extension GL_OES_EGL_image_external : require\n" +
             "precision highp float;\n" +
             "varying vec2 vUv; uniform samplerExternalOES uCam; uniform sampler2D uLut;\n" +

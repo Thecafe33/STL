@@ -574,6 +574,7 @@ export function createCamera(deps) {
     if ((!track && !ncOn) || shooting) return;
     shooting = true;
     root.classList.add('flash'); setTimeout(() => root.classList.remove('flash'), 180);
+    if (ncOn && NC.shoot) return shootNative();
     try {
       let src = video, sw = video.videoWidth, sh = video.videoHeight;
       if (ncOn) {
@@ -628,6 +629,23 @@ export function createCamera(deps) {
       deps.toast(`Đã lưu ảnh vào ${deps.savePlace || 'máy'}`, 1800);
     } catch (e) { deps.toast('Chụp lỗi: ' + e.message, 3000); }
     finally { shooting = false; }
+  }
+
+  /** Bản Android: máy tự cắt, áp màu (GPU) và lưu vào Thư viện; web chỉ nhận bản gốc cho trình sửa + ảnh nhỏ. */
+  async function shootNative() {
+    const d = new Date(), z = (n) => String(n).padStart(2, '0');
+    const stamp = `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`;
+    const name = `STL_${stamp}${lookId ? '_' + lookId.replace(/[^\w.-]/g, '') : ''}.jpg`;
+    // chụp liên tiếp được ngay: Android xếp hàng xử lý, không cần chờ ảnh trước lưu xong
+    setTimeout(() => { shooting = false; }, 350);
+    try {
+      const r = await NC.shoot({ aspect: frame.clientWidth / frame.clientHeight, mirror: facing === 'user', name, apply: tuned() });
+      shots.push(new File([r.orig], `STL_${stamp}_goc.jpg`, { type: 'image/jpeg', lastModified: Date.now() }));
+      if (!r.saved && r.out) deps.save(r.out, name);
+      if (r.thumb) thumb.style.backgroundImage = `url(${r.thumb})`;
+      syncBtns();
+      deps.toast(`Đã lưu ảnh vào ${deps.savePlace || 'máy'}`, 1800);
+    } catch (e) { deps.toast('Chụp lỗi: ' + (e?.message || e), 3000); }
   }
 
   // ---------- dải dáng ----------

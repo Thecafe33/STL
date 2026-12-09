@@ -101,6 +101,14 @@ export const nativeCam = isNative ? {
   focus: (x, y, lock) => cam('focus', { x, y, lock }).catch(() => {}),
   /** Chụp ảnh đủ độ phân giải → Blob JPEG */
   async capture() { const { url } = await cam('capture'); return (await fetch(url)).blob(); },
+  /**
+   * Chụp + áp màu + lưu Thư viện hoàn toàn phía Android (nhanh, không chuyển ảnh lớn qua cầu nối).
+   * o: { aspect, mirror, name, apply } → { orig: Blob (bản gốc đã cắt khung), out: Blob|null (Android ≤9: web tự lưu), saved, thumb }
+   */
+  async shoot(o) {
+    const r = await cam('shoot', o), get = async (u) => (await fetch(u)).blob();
+    return { orig: await get(r.orig), out: r.out ? await get(r.out) : null, saved: !!r.saved, thumb: r.thumb };
+  },
   /** Khung hình nhỏ mới nhất (đã xoay đứng) → ImageBitmap | null */
   async snap(max = 384) {
     const r = await cam('snap', { max }).catch(() => null);
