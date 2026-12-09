@@ -1,5 +1,5 @@
 // Service worker: lưu sẵn toàn bộ app để chạy offline.
-const VERSION = 'stl-v0.38.1';
+const VERSION = 'stl-v0.39.0';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'poses/poses.json', 'css/app.css',
   'js/app.js', 'js/colormatch.js', 'js/compose.js', 'js/camera.js', 'js/camera-ui.js', 'js/pose.js', 'js/silhouette.js', 'js/gl.js', 'js/geom.js', 'js/image-io.js', 'js/ui/dial.js', 'js/ui/dots.js', 'js/ui/xypad.js', 'js/ui/lensruler.js', 'js/ui/feedback.js', 'js/ai/segment.js', 'js/ai/depth.js', 'js/ai/light.js', 'js/ai/depthmap.js', 'js/ai/worker.js', 'js/ai/upscale.js', 'js/ai/pose.js', 'js/video.js', 'js/export-image.js', 'js/lib/pica.min.js', 'js/lib/jsquash-jpeg/encode.js', 'js/lib/jsquash-jpeg/meta.js', 'js/lib/jsquash-jpeg/utils.js', 'js/lib/jsquash-jpeg/codec/enc/mozjpeg_enc.js', 'js/lib/jsquash-jpeg/codec/enc/mozjpeg_enc.wasm', 'js/lib/mp4-muxer.mjs', 'js/lib/mp4box.all.min.js',
@@ -9,7 +9,8 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // bản mới: tải thẳng từ máy chủ (bỏ qua bộ nhớ đệm HTTP 10 phút của GitHub Pages) để không lưu nhầm bản cũ
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -18,7 +19,7 @@ self.addEventListener('activate', (e) => {
     .then(() => self.clients.claim()));
 });
 
-// Có mạng thì lấy bản mới (và cập nhật cache), mất mạng thì dùng cache.
+// Dùng bản lưu trong máy trước, cập nhật lặng lẽ ở nền.
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
@@ -28,19 +29,28 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(caches.open('stl-ai-v1').then((c) => c.match(e.request)).then((r) => r || fetch(e.request)));
     return;
   }
-  // luôn hỏi lại máy chủ (no-cache: dùng ETag, nhẹ) – tránh bộ nhớ đệm HTTP 10 phút của GitHub Pages giữ bản cũ
-  // mạng chậm (quá 2,5 giây) mà máy đã có bản lưu: dùng bản lưu ngay, bản mới vẫn tải tiếp và cập nhật cache cho lần sau
-  const net = fetch(url.href, { cache: 'no-cache', credentials: 'same-origin' }).then((res) => {
-    if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(e.request, copy)); }
-    return res;
-  });
-  e.respondWith(new Promise((resolve) => {
-    let done = false;
-    const fromCache = () => caches.match(e.request, { ignoreSearch: true });
-    const t = setTimeout(() => fromCache().then((r) => { if (r && !done) { done = true; resolve(r); } }), 2500);
-    net.then((r) => { if (!done) { done = true; clearTimeout(t); resolve(r); } })
-      .catch(() => fromCache().then((r) => { if (!done) { done = true; clearTimeout(t); resolve(r || Response.error()); } }));
+  // Lấy bản đã lưu trong máy NGAY (mở app không phải chờ mạng). Song song hỏi máy chủ nhẹ (ETag) ở nền:
+  // chỉ ghi lại vào máy khi file thật sự đổi – không ghi lại ~10MB mỗi lần mở app.
+  // Mỗi lần phát hành đã đổi VERSION nên bản mới được tải trọn ở bước cài đặt; bước nền này chỉ để vá file lẻ.
+  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then((hit) => {
+    const net = revalidate(e.request, hit);
+    if (hit) { e.waitUntil(net.catch(() => {})); return hit; }
+    return net.then((r) => r || Response.error());
   }));
-  e.waitUntil(net.catch(() => {}));
 });
+
+const tag = (r) => r && (r.headers.get('etag') || r.headers.get('last-modified') || '') + '|' + (r.headers.get('content-length') || '');
+const checked = new Set();   // mỗi file chỉ hỏi máy chủ một lần mỗi phiên của service worker
+async function revalidate(req, hit) {
+  const key = new URL(req.url); key.search = '';
+  if (hit && checked.has(key.href)) return hit;
+  checked.add(key.href);
+  try {
+    const res = await fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' });
+    if (!res.ok || res.type !== 'basic') return hit || res;
+    // chưa có trong máy, hoặc máy chủ báo file đã khác (ETag/ngày sửa/cỡ) thì mới ghi
+    if (!hit || (tag(res) !== '|' && tag(res) !== tag(hit))) { const c = await caches.open(VERSION); await c.put(key.href, res.clone()); }
+    return res;
+  } catch { return hit || null; }
+}
 

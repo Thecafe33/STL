@@ -24,7 +24,7 @@
     var dark = t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
     el.className = dark ? 'dark' : 'light';
     f.src = 'intro/index.html?t=' + (dark ? 'astro' : 'sky') + '&app&solo';
-    function close() { if (done) return; done = true; el.classList.add('out'); setTimeout(function () { el.remove(); }, 450); }
+    function close() { if (done) return; done = true; el.classList.add('out'); setTimeout(function () { el.remove(); window.__introDone = true; dispatchEvent(new Event('intro-done')); }, 450); }
     var to = setTimeout(close, 10000);   // không chạy được thì tự vào app
     addEventListener('message', function (e) {
       if (!f || e.source !== f.contentWindow) return;

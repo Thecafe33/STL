@@ -188,19 +188,31 @@ async function lutData(l) {
  * xong thẻ nào vẽ lại thẻ đó – mạng chậm không làm trống cả danh sách.
  */
 let lutsReady = Promise.resolve(), p3Ready = Promise.resolve(), sampleThumb = null;
+/** Đợi màn mở đầu đóng (tối đa 15 giây cho chắc). */
+function introGone() {
+  if (window.__introDone || !document.getElementById('intro')) return Promise.resolve();
+  return new Promise((ok) => { addEventListener('intro-done', ok, { once: true }); setTimeout(ok, 15000); });
+}
 async function loadLooks() {
   const meta = await (await fetch('looks/looks.json', { cache: 'no-cache' })).json();
   state.looks = meta.bo_mau; LUT_N = meta.kich_thuoc_lut;
   for (const l of state.looks) state.intensity[l.id] = l.cuong_do_mac_dinh ?? 100;
   const builtin = [...state.looks];
   try { await loadMatches(); } catch (e) { console.warn('nạp màu ghép lỗi', e); }
-  fetch('intro/sky/sky-poster.jpg').then((r) => r.blob()).then((b) => createImageBitmap(b, { resizeWidth: 180, resizeHeight: 320, resizeQuality: 'high' }))
-    .then((bmp) => { sampleThumb = bmp; if (!state.thumb) renderThumbs(); }).catch(() => {});
   p3Ready = fetch('assets/p3.icc').then((r) => r.arrayBuffer()).then((b) => { p3Icc = new Uint8Array(b); }).catch((e) => console.warn('p3.icc', e));
-  lutsReady = Promise.all(builtin.map(async (l) => {
+  // màn mở đầu đang chạy: đợi nó đóng rồi mới giải mã ~30 bộ màu (không tranh CPU/GPU với hoạt ảnh).
+  // Danh sách thẻ vẫn dựng ngay; ai cần LUT thì chờ lutsReady.
+  lutsReady = introGone().then(() => {
+    fetch('intro/sky/sky-poster.jpg').then((r) => r.blob()).then((b) => createImageBitmap(b, { resizeWidth: 180, resizeHeight: 320, resizeQuality: 'high' }))
+      .then((bmp) => { sampleThumb = bmp; if (!state.thumb) renderThumbs(); }).catch(() => {});
+    return loadBuiltinLuts(builtin);
+  });
+}
+function loadBuiltinLuts(builtin) {
+  return Promise.all(builtin.map(async (l) => {
     try {
       const rgba = await lutData(l);
-      view.addLut(l.id, rgba, LUT_N); thumbR.addLut(l.id, rgba, LUT_N);
+      view.addLut(l.id, rgba, LUT_N);
       if (l.vung) {
         view.addLut(l.id + '#vung', await lutData({ id: l.id + '#vung', file: l.vung.lut }), LUT_N);
         view.addCurves(l.id, await curvesData(l));
@@ -545,6 +557,8 @@ function renderThumbs(delay = 0) {
         if (first ? ranked[0][0] === 0 : performance.now() - t0 > 8) break;   // khung đầu: card đang chọn + đang thấy
         const [, card] = ranked.shift(), cv = card.querySelector('canvas'), id = card.dataset.id || null;
         if (!cv) continue;
+        // bộ vẽ thẻ chỉ nhận LUT khi cần vẽ thẻ đó (không đẩy cả ~30 bộ màu lên 2 bộ vẽ ngay từ đầu)
+        if (id && !thumbR.luts.has(id)) { if (lutCache.has(id)) thumbR.addLut(id, lutCache.get(id), LUT_N); else continue; }
         thumbR.render({ lutId: id, intensity: 1, adjust: demo ? { ...DEFAULT_ADJUST } : { ...effectiveAdjust(id, 1), sharpen: 0 }, view: v, outSRGB: true });
         const ctx = cv.getContext('2d');
         const s = Math.max(cv.width / ori[0], cv.height / ori[1]), w = ori[0] * s, h = ori[1] * s;

@@ -747,7 +747,15 @@ void main(){
     // ---------- loop ----------
     let lastT = performance.now(), raf = 0, told = false;
     const nextFrame = /[?&]tick/.test(location.search) ? (f) => setTimeout(() => f(performance.now()), 16) : requestAnimationFrame;
+    // không ai chạm ~12 giây: dừng vẽ (giữ khung cuối trên màn hình), chạm lại là chạy tiếp – đỡ tốn pin, nhường máy cho app
+    let lastInput = performance.now(), sleeping = false;
+    const wake = () => {
+      lastInput = performance.now();
+      if (sleeping && !document.hidden) { sleeping = false; lastT = performance.now(); raf = nextFrame(frame); if (video) video.play().catch(() => {}); }
+    };
+    for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel']) addEventListener(ev, wake, { capture: true, passive: true });
     function frame(now) {
+      if (now - lastInput > 12000 && told && !/[?&]tick/.test(location.search)) { sleeping = true; raf = 0; if (video) video.pause(); return; }
       raf = nextFrame(frame);
       const dtRaw = Math.max(1, now - lastT) / 1000, dt = Math.min(0.05, dtRaw); lastT = now;
       demoStep(now);
@@ -762,7 +770,7 @@ void main(){
     addEventListener('resize', () => { layout(); });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) { cancelAnimationFrame(raf); raf = 0; if (video) video.pause(); }
-      else if (!raf) { lastT = performance.now(); raf = nextFrame(frame); if (video) video.play().catch(() => {}); }
+      else if (!raf && !sleeping) { lastT = performance.now(); raf = nextFrame(frame); if (video) video.play().catch(() => {}); }
     });
     root.classList.add('ready');
     raf = nextFrame(frame);
