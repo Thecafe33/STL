@@ -94,14 +94,16 @@ export function createCamera(deps) {
         </div>
       </div>
       <div class="cam-adv" hidden>
-        <div class="cam-adv-pad xy-pad" aria-label="Ô chỉnh 2 chiều"><span class="xy-tag cam-adv-tag"></span>
-          <span class="cq cq-l">Lạnh</span><span class="cq cq-r">Ấm</span><span class="cq cq-t">Đậm</span><span class="cq cq-b">Nhạt</span></div>
+        <div class="cam-adv-pad xy-pad" aria-label="Ô chỉnh 2 chiều"><span class="xy-tag cam-adv-tag" hidden></span></div>
         <div class="cam-adv-side">
           <div class="cam-seg"><button data-a="padmode" data-m="sang">Sáng</button><button data-a="padmode" data-m="tong">Tông</button></div>
           <div class="cam-adv-k"></div>
-          <button class="cam-chip cam-guard" data-a="guard" aria-pressed="true" title="Vùng có màu da không bị đổi nhiệt độ / độ đậm">Giữ màu da</button>
+
           <div class="xy-temp cam-adv-tw"><span class="xy-lab">Nhiệt độ</span><div class="glow-slider cam-adv-temp" aria-label="Nhiệt độ màu"></div><span class="xy-num cam-adv-tv"></span></div>
-          <button class="cam-chip" data-a="adv-reset">Đặt lại</button>
+          <div class="cam-adv-btns">
+            <button class="cam-mini cam-guard" data-a="guard" aria-pressed="true" aria-label="Giữ màu da" title="Giữ màu da: vùng da không bị đổi tông"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M9 10h.01M15 10h.01M8.8 14.5c1.8 1.6 4.6 1.6 6.4 0"/></svg></button>
+            <button class="cam-mini" data-a="adv-reset" aria-label="Đặt lại" title="Đặt lại"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"/></svg></button>
+          </div>
         </div>
       </div>
       <div class="cam-sheet" hidden></div>
@@ -675,7 +677,8 @@ export function createCamera(deps) {
     const tong = padMode === 'tong';
     root.querySelector('.cam-adv-tag').textContent = 'Sáng ' + sg(tune.exp);
     root.querySelector('.cam-adv-tv').textContent = sg(tune.temp);
-    root.querySelector('.cam-adv-k').textContent = tong ? `${tune.temp > 0 ? 'Ấm ' + tune.temp : tune.temp < 0 ? 'Lạnh ' + -tune.temp : 'Trung tính'} · ${tune.sat > 0 ? 'Đậm ' + tune.sat : tune.sat < 0 ? 'Nhạt ' + -tune.sat : 'độ đậm gốc'}` : lookId ? `Màu ${deps.looks().find((l) => l.id === lookId)?.ten || lookId} · ${tune.k}%` : 'Gốc – chọn bộ màu để chỉnh cường độ';
+    const name = lookId ? (deps.looks().find((l) => l.id === lookId)?.ten || lookId) + ' ' + tune.k + '%' : 'Gốc';
+    root.querySelector('.cam-adv-k').textContent = tong ? `${tune.temp > 0 ? 'Ấm ' + tune.temp : tune.temp < 0 ? 'Lạnh ' + -tune.temp : 'Trung tính'}${tune.sat ? ' · ' + (tune.sat > 0 ? 'Đậm ' : 'Nhạt ') + Math.abs(tune.sat) : ''}` : `${name}${tune.exp ? ' · Sáng ' + sg(tune.exp) : ''}`;
   }
   function syncAdv() {
     syncBtns();
