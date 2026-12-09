@@ -186,7 +186,8 @@ export function createCamera(deps) {
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: { facingMode: { ideal: facing }, width: { ideal: 4032 }, height: { ideal: 3024 }, aspectRatio: { ideal: 4 / 3 } },
+        // khung xem vừa đủ nét cho màn hình (luồng 12MP làm hình trễ, nhất là khi áp màu) – ảnh chụp vẫn lấy tối đa qua takePhoto
+        video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 }, frameRate: { ideal: 30 } },
       });
     } catch (e) {
       deps.toast(e?.name === 'NotAllowedError' ? 'Chưa cho phép dùng camera – bật quyền camera cho trang này' : 'Không mở được camera: ' + (e?.message || e), 4000);
@@ -195,9 +196,10 @@ export function createCamera(deps) {
     track = stream.getVideoTracks()[0];
     video.srcObject = stream;
     await video.play().catch(() => {});
+    watchFrames();
     caps = {};
     try { caps = track.getCapabilities?.() || {}; } catch { caps = {}; }
-    af = { ev: 0, lock: false, t: 0 }; focusEl.hidden = true;
+    af = { ev: 0, lock: false, t: 0 }; focusEl.hidden = true; photoMax = null; glDirty = true;
     root.querySelector('[data-a="torch"]').hidden = !caps.torch;
     zoomCaps = caps.zoom || null; zoom = track.getSettings?.().zoom || 1;
     renderZoom(); torch = false; syncBtns(); layout();
@@ -464,7 +466,7 @@ export function createCamera(deps) {
     if (vw / vh > R) { const w = vh * R; return { x: (vw - w) / 2, y: 0, w, h: vh }; }
     const h = vw / R; return { x: 0, y: (vh - h) / 2, w: vw, h };
   }
-  let shooting = false;
+  let shooting = false, photoMax = null;
   async function shoot() {
     if (!track || shooting) return;
     shooting = true;
@@ -475,7 +477,10 @@ export function createCamera(deps) {
       // ảnh tĩnh độ phân giải cao nếu máy hỗ trợ – có máy treo ở bước này nên chỉ chờ tối đa 3 giây
       if (typeof ImageCapture === 'function' && facing === 'environment') {
         try {
-          const blob = await Promise.race([new ImageCapture(track).takePhoto(torch ? { fillLightMode: 'flash' } : {}), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 3000))]);
+          const ic = new ImageCapture(track), opt = torch ? { fillLightMode: 'flash' } : {};
+          if (!photoMax) photoMax = await Promise.race([ic.getPhotoCapabilities().catch(() => ({})), new Promise((ok) => setTimeout(() => ok({}), 1000))]);
+          if (photoMax.imageWidth?.max) { opt.imageWidth = photoMax.imageWidth.max; if (photoMax.imageHeight?.max) opt.imageHeight = photoMax.imageHeight.max; }
+          const blob = await Promise.race([ic.takePhoto(opt), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 3000))]);
           const bmp = await createImageBitmap(blob);
           if (Math.abs(bmp.width / bmp.height - sw / sh) < 0.05) { src = bmp; sw = bmp.width; sh = bmp.height; } else bmp.close?.();
         } catch { /* dùng khung hình video */ }
@@ -554,7 +559,7 @@ export function createCamera(deps) {
   // ---------- bộ màu: xem trước trực tiếp bằng WebGL ----------
   function ensureGl() {
     if (gl) return gl;
-    try { gl = new deps.Renderer(glCv, { preserve: true }); } catch (e) { console.warn('camera gl', e); gl = null; }
+    try { gl = new deps.Renderer(glCv, { preserve: false }); } catch (e) { console.warn('camera gl', e); gl = null; }
     return gl;
   }
   async function loadLut(id) {
@@ -573,7 +578,7 @@ export function createCamera(deps) {
     lookId = id; save();
     for (const c of root.querySelectorAll('.cam-look')) c.classList.toggle('on', (c.dataset.id || null) === id);
     if (id) { try { await loadLut(id); } catch (e) { deps.toast('Không nạp được bộ màu', 2500); lookId = null; } }
-    const on = tuned() && !!ensureGl();
+    const on = tuned() && !!ensureGl(); glDirty = true;
     glCv.hidden = !on; video.classList.toggle('under', on);
     syncAdv();
   }
@@ -581,8 +586,17 @@ export function createCamera(deps) {
   function glView(vw, vh, r = cropRect(vw, vh), flipH = facing === 'user') {
     return { origin: [r.x - vw / 2, r.y - vh / 2], size: [r.w, r.h], ori: [vw, vh], theta: 0, k: 0, flip: flipH };
   }
+  // chỉ vẽ lại khi camera có khung hình mới hoặc thông số màu đổi (không đẩy cùng một khung lên GPU nhiều lần)
+  let newFrame = true, glDirty = true;
+  function watchFrames() {
+    if (!video.requestVideoFrameCallback) return;
+    const cb = () => { newFrame = true; if (stream) video.requestVideoFrameCallback(cb); };
+    video.requestVideoFrameCallback(cb);
+  }
   function drawGl() {
     if (!gl || glCv.hidden || video.readyState < 2) return;
+    if (video.requestVideoFrameCallback && !newFrame && !glDirty) return;
+    newFrame = false; glDirty = false;
     const vw = video.videoWidth, vh = video.videoHeight;
     if (!vw) return;
     const dpr = Math.min(2, devicePixelRatio || 1), W = frame.clientWidth, H = frame.clientHeight;
@@ -593,7 +607,7 @@ export function createCamera(deps) {
     gl.render({ ...renderOpts(), view: glView(vw, vh) });
     // màu cho ô Nâng cao lấy từ khung xem (vài lần mỗi giây là đủ)
     const now = performance.now();
-    if (pad && adv && now - padT > 500) { padT = now; pad.setSource(glCv); }
+    if (pad && adv && now - padT > 1000) { padT = now; pad.setSource(glCv); }
   }
   /** Bộ màu: chỉ hiện tên (nhẹ máy, không vẽ lại khung hình cho từng màu). */
   function renderLooks() {
@@ -631,7 +645,8 @@ export function createCamera(deps) {
     pad?.setDisabled?.(false);
     tempS?.set(tune.temp);
     syncAdvText();
-    if (glCv.width) pad?.setSource(glCv);
+    padT = 0; glDirty = true;
+    if (glCv.hidden && pad && video.videoWidth) { const c = document.createElement('canvas'); c.width = 96; c.height = 72; c.getContext('2d').drawImage(video, 0, 0, 96, 72); pad.setSource(c); }
   }
   /** Bộ vẽ dùng chung để xuất ảnh chụp (giữ một ngữ cảnh WebGL, không tạo mới mỗi lần). */
   async function capRenderer(w, h) {
