@@ -92,6 +92,7 @@
           <div class="crop-box">
             <i class="grid g1"></i><i class="grid g2"></i><i class="grid g3"></i><i class="grid g4"></i>
             <svg id="comp-ov" class="comp-ov" aria-hidden="true"></svg>
+            <svg id="pose-ov" class="comp-ov pose-ov" aria-hidden="true"></svg>
             <b class="h" data-h="-1,-1"></b><b class="h" data-h="1,-1"></b><b class="h" data-h="1,1"></b><b class="h" data-h="-1,1"></b>
             <b class="h e" data-h="0,-1"></b><b class="h e" data-h="1,0"></b><b class="h e" data-h="0,1"></b><b class="h e" data-h="-1,0"></b>
           </div>
@@ -230,15 +231,26 @@
       </div>
       <div id="ratio-chips" class="chips"></div>
       <div class="row-head">
-        <span class="row-title">Bố cục</span>
+        <div id="crop-mode" class="seg seg-sm" role="tablist">
+          <button class="seg-btn" data-m="comp" aria-selected="true">Bố cục</button>
+          <button class="seg-btn" data-m="pose" aria-selected="false">Dáng</button>
+        </div>
         <span id="comp-note" class="note one-line"></span>
         <button id="btn-comp-fit" class="adv-btn" type="button" hidden title="Dò người + chân trời trong ảnh, làm thẳng và đặt khung cắt theo mẫu">
           <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 2.5c.4 4.6 4 8.2 8.6 8.6-4.6.4-8.2 4-8.6 8.6-.4-4.6-4-8.2-8.6-8.6 4.6-.4 8.2-4 8.6-8.6Z" fill="currentColor"/></svg>
           <span>Tự khớp</span>
         </button>
+        <button id="btn-pose-flip" class="adv-btn" type="button" hidden aria-pressed="false" title="Lật dáng (đổi tay trái ↔ phải)">⇋ Lật</button>
+        <button id="btn-pose-check" class="adv-btn" type="button" hidden title="Đọc dáng người trong ảnh đang chỉnh, so với dáng mẫu và đặt khung cắt cho khớp">
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 2.5c.4 4.6 4 8.2 8.6 8.6-4.6.4-8.2 4-8.6 8.6-.4-4.6-4-8.2-8.6-8.6 4.6-.4 8.2-4 8.6-8.6Z" fill="currentColor"/></svg>
+          <span>So dáng</span>
+        </button>
       </div>
       <div id="comp-list" class="comp-list"></div>
+      <div id="pose-list" class="comp-list pose-list" hidden></div>
+      <div id="pose-cues" class="pose-cues" hidden></div>
       <input id="comp-file" type="file" accept="image/*" hidden>
+      <input id="pose-file" type="file" accept="image/*" hidden>
       <div class="row-head">
         <span class="row-title">Làm thẳng</span>
         <span class="note">Chạm đúp thanh để về 0°</span>

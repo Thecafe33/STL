@@ -536,3 +536,36 @@ body:not(.has-image) #btn-split, .cropping #btn-split { display: none; }
 @media (orientation: landscape) and (min-width: 820px) {
   .comp-list { flex-wrap: wrap; overflow: visible; }
 }
+
+/* ---------- dáng (tab Cắt) ---------- */
+.seg-sm { flex: none; padding: 2px; }
+.seg-sm .seg-btn { padding: 4px 11px; font-size: 13px; }
+.pose-list .comp-mini { height: 56px; background: #15171a; border-color: rgba(255, 255, 255, 0.12); }
+.pose-list .comp-add .comp-mini { background: var(--glass-2); }
+.comp-mini .sil-mini .so, .comp-mini .sil-mini .si { stroke: rgba(255, 255, 255, 0.92); }
+.pose-ov { filter: drop-shadow(0 0 2.5px rgba(255, 255, 255, 0.85)) drop-shadow(0 0 1px rgba(0, 0, 0, 0.55)); }
+.pose-ov .so, .pose-ov .si { stroke: #fff; vector-effect: non-scaling-stroke; }
+.pose-ov .si { stroke: rgba(255, 255, 255, 0.9); }
+.pose-ov .ch { stroke: #3fd6c6; stroke-dasharray: none; vector-effect: non-scaling-stroke; }
+.pose-ov .pose-skel { filter: none; opacity: 0.9; }
+.pose-ov .pl { font-weight: 700; paint-order: stroke; stroke: rgba(0, 0, 0, 0.55); stroke-width: 3px; }
+.pose-cues { padding: 6px 8px 2px; font-size: 12.5px; line-height: 1.35; }
+.pc-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.pc-title, .pc-score { font-weight: 700; }
+.pc-score { color: #3fd6c6; }
+.pc-sub { color: var(--muted); font-size: 11.5px; flex: 1; min-width: 0; }
+.pc-link { margin-left: auto; border: 0; background: none; color: var(--text); font-size: 12px; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; padding: 0; flex: none; }
+.pc-rows { display: grid; grid-template-columns: 1fr; gap: 2px 14px; }
+.pc-row { display: flex; gap: 6px; align-items: baseline; }
+.pc-row b { flex: none; min-width: 62px; font-weight: 600; }
+.pc-row span { color: var(--muted); }
+.pc-row.ok span { color: #6fdc8c; }
+.pc-row.bad span { color: #ffb36b; }
+.pc-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; transform: translateY(-1px); background: #fff; }
+.pc-dot.l { background: #4fc3f7; }
+.pc-dot.r { background: #ff8a4c; }
+@media (min-width: 560px) { .pc-rows { grid-template-columns: 1fr 1fr; } }
+.comp-list[hidden], .pose-cues[hidden], .adv-btn[hidden] { display: none !important; }
+.pose-cues { max-height: 26vh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.pose-cues::-webkit-scrollbar { display: none; }
+.pc-row { font-size: 12px; line-height: 1.3; }

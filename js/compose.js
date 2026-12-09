@@ -376,7 +376,7 @@ export function solveCrop(t, info, ratio, ok, start, maxR) {
   return { rect: best ? best.rect : start, used };
 }
 /** Dời khung (ít nhất có thể) về phía tâm ảnh cho tới khi nằm trọn trong ảnh. */
-function shove(r, ok) {
+export function shove(r, ok) {
   if (ok(r)) return r;
   const bs = (f) => { if (!f(1)) return -1; let lo = 0, hi = 1; for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (f(m)) hi = m; else lo = m; } return hi; };
   // thử từng trục trước (giữ được trục kia), rồi cả hai

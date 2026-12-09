@@ -8,6 +8,9 @@ import { XYPad, TempSlider } from './ui/xypad.js';
 import { LensRuler, depthHist } from './ui/lensruler.js';
 import * as AI from './ai/segment.js';
 import * as Comp from './compose.js';
+import * as Pose from './pose.js';
+import * as Sil from './silhouette.js';
+import * as AIPose from './ai/pose.js';
 import * as Depth from './ai/depth.js';
 import { lightMap } from './ai/light.js';
 import { dotText } from './ui/dots.js';
@@ -982,6 +985,7 @@ function layoutCropBox() {
   box.style.width = (c.w / v.size[0] * fw) + 'px';
   box.style.height = (c.h / v.size[1] * fh) + 'px';
   drawCompOverlay(c.w / v.size[0] * fw, c.h / v.size[1] * fh);
+  drawPoseOverlay(c.w / v.size[0] * fw, c.h / v.size[1] * fh);
 }
 
 // ---------- bố cục (tab Cắt) ----------
@@ -1040,13 +1044,12 @@ function selectComp(id) {
   compId = compOf(id) ? id : null;
   const t = compOf();
   for (const c of $$('#comp-list .comp-card[data-id]')) c.classList.toggle('active', c.dataset.id === (compId ?? ''));
+  if (t && poseId) { poseId = null; renderPoseList(); }   // một lúc chỉ một lớp phủ
   if (t?.ratio && state.full) {
     // mẫu ghép: khoá đúng tỉ lệ khung của ảnh mẫu
     TPL_RATIO.r = t.ratio; state.geo.ratio = 'tpl'; resetCrop(); fitCanvas(); draw(); commit(true);
   } else if (state.geo.ratio === 'tpl') { state.geo.ratio = 'free'; }
-  $('#comp-note').textContent = t ? (t.note || (t.user ? 'Kéo khung cho ảnh trùng với nét vẽ của ảnh mẫu' : '')) : 'Đặt người, chân trời theo mẫu';
-  $('#btn-comp-fit').hidden = !(t && (t.subject || t.horizon != null));
-  $('.crop-box').classList.toggle('has-comp', !!t);
+  syncCropMode();
   refreshCropUI();
 }
 function drawCompOverlay(W, H) {
@@ -1181,6 +1184,254 @@ function initComp() {
   renderCompList(); selectComp(null);
   $('#comp-file')?.addEventListener('change', (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) createComp(f); });
   $('#btn-comp-fit')?.addEventListener('click', compAutoFit);
+}
+
+// ---------- dáng (tab Cắt) ----------
+// Viền người sáng đặt lên khung cắt + lời hướng dẫn từng bộ phận (thân, đầu, mắt, tay trái, tay phải, chân).
+// Dáng có sẵn dựng từ bộ xương; "Thêm" = lấy dáng từ ảnh mẫu (AI tách người vẽ viền, AI đọc khớp ra lời hướng dẫn).
+// "So dáng" đọc người trong ảnh đang chỉnh, chấm điểm từng bộ phận và đặt khung cắt cho người khớp viền mẫu.
+const POSE_KEY = 'stl-pose', MODE_KEY = 'stl-crop-mode';
+let userPoses = [], poseId = null, poseFlip = false, poseSkel = false, poseCheck = null, cropMode = 'comp';
+try { userPoses = JSON.parse(localStorage.getItem(POSE_KEY) || '[]'); } catch { userPoses = []; }
+try { cropMode = localStorage.getItem(MODE_KEY) === 'pose' ? 'pose' : 'comp'; } catch { /* bỏ qua */ }
+const silCache = new Map();
+const poseOf = (id = poseId) => Pose.POSES.find((t) => t.id === id) || userPoses.find((t) => t.id === id) || null;
+const silOf = (t) => {
+  if (t.sil) return t.sil;
+  if (!t.pts) return null;
+  if (!silCache.has(t.id)) silCache.set(t.id, Sil.fromPose(t));
+  return silCache.get(t.id);
+};
+const flipSil = (s) => s && { outer: s.outer.map((p) => p.map((v, i) => i % 2 ? v : Math.round((1 - v) * 1e4) / 1e4)), inner: s.inner.map((p) => p.map((v, i) => i % 2 ? v : Math.round((1 - v) * 1e4) / 1e4)) };
+/** Dáng đang chọn (đã lật nếu bật Lật): { t, pose, sil, ratio, horizon, angle }. */
+function poseEff() {
+  const t = poseOf();
+  if (!t) return null;
+  const pose = t.pts ? t : t.pose || null, sil = silOf(t), ratio = t.ratio || 3 / 4;
+  if (!poseFlip) return { t, pose, sil, ratio, horizon: t.horizon, angle: t.angle };
+  return { t, pose: pose && Pose.mirror(pose), sil: flipSil(sil), ratio, horizon: t.horizon, angle: t.angle != null ? -t.angle : t.angle };
+}
+function savePoses() {
+  try { localStorage.setItem(POSE_KEY, JSON.stringify(userPoses)); return true; }
+  catch { toast('Bộ nhớ máy đầy – không lưu được dáng', 3500); return false; }
+}
+function poseCard(t) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'comp-card pose-card'; b.dataset.id = t?.id ?? '';
+  const r = t?.ratio || 3 / 4, H = 56, W = Math.max(30, Math.round(H * Math.min(1, r)));
+  b.innerHTML = `<svg class="comp-mini" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">${t ? Sil.silhouetteSVG(silOf(t), W, H, { mini: true }) : '<line x1="6" y1="6" x2="' + (W - 6) + '" y2="' + (H - 6) + '" class="cg"/>'}</svg><span class="comp-name"></span>`;
+  b.querySelector('.comp-name').textContent = t ? t.ten : 'Không';
+  b.title = t ? (t.user ? 'Dáng lấy từ ảnh của bạn – giữ để xoá' : t.ten) : 'Tắt lớp dáng';
+  b.addEventListener('click', () => selectPose(t?.id ?? null));
+  if (t?.user) {
+    let hold = 0;
+    const del = () => {
+      if (!confirm(`Xoá dáng "${t.ten}"?`)) return;
+      userPoses = userPoses.filter((x) => x.id !== t.id); savePoses();
+      if (poseId === t.id) selectPose(null);
+      renderPoseList();
+    };
+    b.addEventListener('pointerdown', () => { hold = setTimeout(() => { hold = -1; del(); }, 600); });
+    for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => { if (hold > 0) clearTimeout(hold); });
+    b.addEventListener('contextmenu', (e) => { e.preventDefault(); del(); });
+    b.addEventListener('click', (e) => { if (hold === -1) { e.stopImmediatePropagation(); hold = 0; } }, true);
+  }
+  return b;
+}
+function renderPoseList() {
+  const wrap = $('#pose-list');
+  if (!wrap) return;
+  wrap.textContent = '';
+  const add = document.createElement('button');
+  add.type = 'button'; add.className = 'comp-card comp-add pose-card';
+  add.innerHTML = '<span class="comp-mini add-thumb" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="5" r="2.2"/><path d="M11 8v6l-3 6M11 14l3 6M7 10.5l4-1.5 4 1.5"/><path d="M19 3v4M17 5h4"/></svg></span><span class="comp-name">Thêm</span>';
+  add.title = 'Chọn ảnh mẫu – app vẽ lại viền dáng người và đọc ra cách đặt tay, chân, hướng nhìn';
+  add.addEventListener('click', () => $('#pose-file').click());
+  wrap.append(add, poseCard(null));
+  for (const t of userPoses) wrap.append(poseCard(t));
+  for (const t of Pose.POSES) wrap.append(poseCard(t));
+  for (const c of $$('.comp-card[data-id]', wrap)) c.classList.toggle('active', c.dataset.id === (poseId ?? ''));
+}
+function selectPose(id) {
+  poseId = poseOf(id) ? id : null;
+  poseCheck = null;
+  const t = poseOf();
+  for (const c of $$('#pose-list .comp-card[data-id]')) c.classList.toggle('active', c.dataset.id === (poseId ?? ''));
+  if (t && compId) { compId = null; for (const c of $$('#comp-list .comp-card[data-id]')) c.classList.toggle('active', c.dataset.id === ''); }
+  if (t?.user && t.ratio && state.full) {
+    // dáng từ ảnh mẫu: khoá đúng tỉ lệ khung của ảnh mẫu (vị trí người trong khung là một phần của dáng)
+    TPL_RATIO.r = t.ratio; state.geo.ratio = 'tpl'; resetCrop(); fitCanvas(); draw(); commit(true);
+  } else if (state.geo.ratio === 'tpl' && !compOf()?.ratio) { state.geo.ratio = 'free'; }
+  syncCropMode(); renderPoseCues(); refreshCropUI();
+}
+function syncCropMode() {
+  const pose = cropMode === 'pose';
+  for (const b of $$('#crop-mode .seg-btn')) b.setAttribute('aria-selected', String(b.dataset.m === cropMode));
+  $('#comp-list').hidden = pose; $('#pose-list').hidden = !pose;
+  const t = compOf(), pt = poseOf();
+  $('#btn-comp-fit').hidden = pose || !(t && (t.subject || t.horizon != null));
+  $('#btn-pose-flip').hidden = !pose || !pt;
+  $('#btn-pose-flip').setAttribute('aria-pressed', String(poseFlip));
+  $('#btn-pose-check').hidden = !pose || !pt?.pts && !pt?.pose;
+  $('#comp-note').textContent = pose
+    ? (pt ? (pt.user ? 'Dáng từ ảnh mẫu' : 'Làm theo viền sáng') : 'Chọn dáng – xem cách đặt tay, chân, mắt')
+    : (t ? (t.note || (t.user ? 'Kéo khung cho ảnh trùng với nét vẽ của ảnh mẫu' : '')) : 'Đặt người, chân trời theo mẫu');
+  $('.crop-box').classList.toggle('has-comp', !!t || !!pt);
+  renderPoseCues();
+}
+function renderPoseCues() {
+  const box = $('#pose-cues'), e = poseEff();
+  if (!box) return;
+  box.hidden = cropMode !== 'pose' || !e;
+  if (box.hidden) { box.textContent = ''; return; }
+  const dot = (s) => `<i class="pc-dot ${s === 'L' ? 'l' : s === 'R' ? 'r' : 'c'}"></i>`;
+  const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  let head = '', rows = '';
+  if (poseCheck) {
+    head = `<span class="pc-score">Khớp ${poseCheck.score}%</span><button type="button" class="pc-link" data-act="cues">Xem hướng dẫn</button>`;
+    rows = poseCheck.items.map((it) => `<div class="pc-row ${it.ok === true ? 'ok' : it.ok === false ? 'bad' : ''}">${dot(it.side)}<b>${esc(it.part)}</b><span>${it.ok === true ? '✓ ' : it.ok === false ? '→ ' : ''}${esc(it.text)}</span></div>`).join('');
+  } else if (e.pose) {
+    head = `<span class="pc-title">Cách tạo dáng</span><span class="pc-sub">trái / phải = của người được chụp</span>`;
+    rows = Pose.describe(e.pose).map((it) => `<div class="pc-row">${dot(it.side)}<b>${esc(it.part)}</b><span>${esc(it.text)}</span></div>`).join('');
+  } else {
+    head = '<span class="pc-sub">Không đọc được khớp của ảnh mẫu – chỉ có viền dáng</span>';
+  }
+  const skel = e.pose ? `<button type="button" class="pc-link" data-act="skel" aria-pressed="${poseSkel}">${poseSkel ? 'Ẩn khớp' : 'Hiện khớp'}</button>` : '';
+  box.innerHTML = `<div class="pc-head">${head}${skel}</div><div class="pc-rows">${rows}</div>`;
+}
+function drawPoseOverlay(W, H) {
+  const ov = $('#pose-ov'), e = poseEff();
+  if (!ov) return;
+  if (!e || !(W > 4 && H > 4)) { ov.innerHTML = ''; ov.dataset.key = ''; return; }
+  const key = [e.t.id, poseFlip, poseSkel, Math.round(W), Math.round(H)].join('|');
+  if (ov.dataset.key === key) return;
+  ov.dataset.key = key;
+  // dáng có sẵn: giữ đúng tỉ lệ người (đặt giữa khung, khung tỉ lệ nào cũng được); dáng từ ảnh: trải đúng khung (đã khoá tỉ lệ)
+  const VH = 1000, VW = Math.round(VH * e.ratio);
+  ov.setAttribute('viewBox', `0 0 ${VW} ${VH}`);
+  ov.setAttribute('preserveAspectRatio', e.t.user ? 'none' : 'xMidYMid meet');
+  const k = VH / Math.max(1, Math.min(H, W / e.ratio));   // đơn vị SVG trên 1px màn hình
+  let html = '';
+  if (e.horizon != null) {
+    const y = e.horizon * VH, tilt = Math.tan((e.angle || 0) * Math.PI / 180) * VW / 2;
+    html += `<line x1="0" y1="${y - tilt}" x2="${VW}" y2="${y + tilt}" class="ch" stroke-width="1.6"/>`;
+  }
+  // nét không co giãn theo khung (vector-effect): độ dày tính bằng px màn hình
+  html += Sil.silhouetteSVG(e.sil, VW, VH).replace(/class="(so|si)" stroke-width="[\d.]+"/g, (_, c) => `class="${c}" stroke-width="${c === 'so' ? 2.6 : 1.7}"`);
+  if (poseSkel && e.pose) html += `<g class="pose-skel">${Pose.poseSVG(e.pose, VW, VH, { labels: true }).replace(/font-size="([\d.]+)"/g, (_, f) => `font-size="${Math.round(12 * k)}"`)}</g>`;
+  ov.innerHTML = html;
+}
+
+async function needPoseAi(withSeg) {
+  let pose = false;
+  try { pose = await AIPose.isInstalled(); } catch { pose = false; }
+  const seg = !withSeg || state.ai.installed;
+  if (pose && seg) return true;
+  const mb = (pose ? 0 : AIPose.sizeMB) + (seg ? 0 : AI.sizeMB);
+  const what = [!pose ? 'đọc dáng' : null, !seg ? 'tách người' : null].filter(Boolean).join(' + ');
+  if (!confirm(`Cần tải mô-đun AI ${what} (~${Math.round(mb)}MB, chỉ tải 1 lần, sau đó dùng offline). Tải ngay?`)) return false;
+  busy(true, 'Đang tải mô-đun AI… 0%');
+  try {
+    const steps = [!seg && AI.install, !pose && AIPose.install].filter(Boolean);
+    for (let i = 0; i < steps.length; i++) await steps[i]((f) => { $('#busy-text').textContent = `Đang tải mô-đun AI… ${Math.round((i + f) / steps.length * 100)}%`; });
+    if (!seg) state.ai.installed = true;
+    return true;
+  } catch (e) { toast('Tải mô-đun AI thất bại: ' + e.message, 4000); return false; }
+  finally { busy(false); }
+}
+
+/** Thêm dáng từ ảnh mẫu: chỉ lưu viền + toạ độ khớp + chân trời (không lưu ảnh). */
+async function createPose(file) {
+  if (state.busy || !(await needPoseAi(true))) return;
+  busy(true, 'Đang vẽ lại dáng người…');
+  try {
+    const { preview } = await decode(file, 1024);
+    const s = Math.min(1, 640 / Math.max(preview.width, preview.height)), w = Math.round(preview.width * s), h = Math.round(preview.height * s);
+    const cv = new OffscreenCanvas(w, h), cx = cv.getContext('2d', { willReadFrequently: true });
+    cx.drawImage(preview, 0, 0, w, h);
+    const seg = await AI.segment(cv, 640);
+    let pose = null;
+    try {
+      const det = await AIPose.detect(cv, 768);
+      if (det.people.length) pose = Pose.pack(Pose.fromDetection(det.people[0], w, h));
+    } catch (e) { console.warn('pose', e); }
+    const sil = seg ? Sil.fromSeg(seg, pose) : null;   // có khớp: thêm nét từng tay / chân
+    if (!sil && !pose) { toast('Không thấy người trong ảnh mẫu', 3000); return; }
+    let pm = null;
+    if (seg && seg.w === w && seg.h === h) pm = Float32Array.from({ length: w * h }, (_, i) => seg.data[4 * i] / 255);
+    const hz = Comp.detectHorizon(cx.getImageData(0, 0, w, h), pm);
+    const n = userPoses.length + 1;
+    const t = { id: 'u-' + Date.now().toString(36), ten: 'Dáng ' + n, user: true, ratio: w / h, sil: sil || (pose ? Sil.fromPose(pose, w / h) : null) };
+    if (pose) t.pose = pose;
+    if (hz && hz.strength >= 0.6) { t.horizon = Math.round(hz.y * 1e4) / 1e4; t.angle = hz.angle; }
+    userPoses.unshift(t);
+    if (userPoses.length > 24) userPoses.length = 24;
+    if (!savePoses()) userPoses.shift();
+    poseFlip = false;
+    renderPoseList(); selectPose(t.id);
+    $(`#pose-list .comp-card[data-id="${t.id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+    toast(pose ? 'Đã vẽ lại dáng – xem cách đặt tay, chân, mắt bên dưới' : 'Đã vẽ viền dáng (không đọc được khớp tay chân)', 3200);
+  } catch (e) { console.error(e); toast('Không đọc được ảnh mẫu: ' + e.message, 3500); }
+  finally { busy(false); }
+}
+
+/** So dáng: đọc người trong ảnh đang chỉnh → chấm từng bộ phận + đặt khung cắt cho người trùng viền mẫu. */
+async function poseCompare() {
+  const e = poseEff();
+  if (!e?.pose || !state.full || state.busy) return;
+  if (!(await needPoseAi(false))) return;
+  busy(true, 'Đang đọc dáng trong ảnh…');
+  try {
+    await new Promise((r) => setTimeout(r, 30));
+    const a = await compAnalyze(false);
+    const det = await AIPose.detect(a.canvas, 768);
+    if (!det.people.length) { toast('Không thấy người trong ảnh', 2800); return; }
+    const cur = Pose.fromDetection(det.people[0], a.w, a.h);
+    poseCheck = Pose.compare(e.pose, cur);
+    // đặt khung: toạ độ khớp mẫu theo khung cắt hiện tại (dáng có sẵn được đặt giữa khung, giữ tỉ lệ)
+    const ori = geoOri(), th = rad(state.geo.theta), co = Math.cos(th), si = Math.sin(th);
+    const fixed = RATIOS.find((x) => x.id === state.geo.ratio)?.r, c0 = state.geo.crop, R = fixed || c0.w / c0.h;
+    const map = e.t.user ? (q) => q : R > e.ratio
+      ? ([u, v]) => [0.5 + (u - 0.5) * e.ratio / R, v]
+      : ([u, v]) => [u, 0.5 + (v - 0.5) * R / e.ratio];
+    const tpl = { ...e.pose, pts: e.pose.pts.map(map) };
+    const toF = (u, v) => { const px = (u - 0.5) * a.ori[0], py = (v - 0.5) * a.ori[1]; return [co * px - si * py, si * px + co * py]; };
+    const fr = Pose.fitRect(tpl, (k) => toF(...cur.pts[k]), cur.vis, R);
+    let moved = false;
+    if (fr && fr.w > 8) {
+      const ok = (r) => inside(r, ori, th);
+      let r = { cx: fr.cx, cy: fr.cy, w: fr.w, h: fr.h };
+      if (!ok(r)) {
+        const big = maxRect(R, ori, th);
+        if (r.w > big.w) r = { ...r, w: big.w, h: big.h };
+        r = Comp.shove(r, ok) || fit(r, ori, th);
+      }
+      if (r && r.w > 8) { state.geo.crop = r; state.geo.auto = false; moved = true; }
+    }
+    refreshCropUI(); fitCanvas(); draw(); renderThumbs(); if (moved) commit(true);
+    renderPoseCues();
+    toast(`Khớp dáng ${poseCheck.score}%${moved ? ' · đã đặt khung theo dáng' : ''}`, 2400);
+  } catch (err) { console.error(err); toast('So dáng lỗi: ' + err.message, 3500); }
+  finally { busy(false); }
+}
+
+function initPose() {
+  renderPoseList();
+  for (const b of $$('#crop-mode .seg-btn')) b.addEventListener('click', () => {
+    cropMode = b.dataset.m; try { localStorage.setItem(MODE_KEY, cropMode); } catch { /* bỏ qua */ }
+    syncCropMode();
+  });
+  $('#pose-file')?.addEventListener('change', (ev) => { const f = ev.target.files?.[0]; ev.target.value = ''; if (f) createPose(f); });
+  $('#btn-pose-flip')?.addEventListener('click', () => { poseFlip = !poseFlip; poseCheck = null; syncCropMode(); refreshCropUI(); });
+  $('#btn-pose-check')?.addEventListener('click', poseCompare);
+  $('#pose-cues')?.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-act]');
+    if (!b) return;
+    if (b.dataset.act === 'skel') poseSkel = !poseSkel;
+    if (b.dataset.act === 'cues') poseCheck = null;
+    renderPoseCues(); refreshCropUI();
+  });
+  syncCropMode();
 }
 
 function initCropDrag() {
@@ -2353,7 +2604,7 @@ async function main() {
   });
   dialB.onEnd = () => commit();
   initAdv();
-  initTabs(); initGestures(); initSplit(); initCropDrag(); buildAdjust(); buildRatios(); initComp(); initBokeh(); refreshBokehUI(); buildSkin(); refreshSkinUI();
+  initTabs(); initGestures(); initSplit(); initCropDrag(); buildAdjust(); buildRatios(); initComp(); initPose(); initBokeh(); refreshBokehUI(); buildSkin(); refreshSkinUI();
   const input = $('#file');
   for (const b of $$('[data-open]')) b.addEventListener('click', () => { input.dataset.append = ''; input.click(); });
   $('#batch-add').addEventListener('click', () => { input.dataset.append = '1'; input.click(); });
