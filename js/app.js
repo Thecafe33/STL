@@ -1003,13 +1003,33 @@ function initCropDrag() {
       }
       return { cx: hx ? ox + hx * w / 2 : s0.cx, cy: hy ? oy + hy * h / 2 : s0.cy, w, h };
     };
-    let next = make(1);
-    if (!inside(next, ori, th)) { // đi được bao nhiêu thì đi
-      let lo = 0, hi = 1;
-      for (let i = 0; i < 20; i++) { const m = (lo + hi) / 2; if (inside(make(m), ori, th)) lo = m; else hi = m; }
-      next = make(lo);
-      if (!inside(next, ori, th)) return;
+    // đi được bao nhiêu thì đi (tìm nhị phân phần t ∈ [0,1] hợp lệ)
+    const reach = (f) => { if (f(1)) return 1; let lo = 0, hi = 1; for (let i = 0; i < 22; i++) { const m = (lo + hi) / 2; if (f(m)) lo = m; else hi = m; } return lo; };
+    const ok = (r) => inside(r, ori, th);
+    let next;
+    if (!drag.handle) {
+      // dời khung: xét từng trục riêng – khung theo tỉ lệ thường chạm sát 2 mép, ngón tay lệch vài px theo chiều đó
+      // không được làm kẹt luôn chiều còn lại
+      const tx = reach((t) => ok({ ...s0, cx: s0.cx + dx * t }));
+      const cx = s0.cx + dx * tx;
+      const ty = reach((t) => ok({ ...s0, cx, cy: s0.cy + dy * t }));
+      next = { ...s0, cx, cy: s0.cy + dy * ty };
+    } else {
+      // kéo cạnh theo tỉ lệ: chiều kia nở quanh tâm – chạm mép thì đẩy tâm vào trong thay vì chặn lại
+      const nudge = (r) => {
+        if (ok(r)) return r;
+        const [hx, hy] = drag.handle;
+        if (hx && hy) return r;
+        const key = hx ? 'cy' : 'cx', far = { ...r, [key]: 0 };
+        if (!ok(far)) return r;
+        // dời tâm về phía giữa ảnh vừa đủ để lọt vào trong
+        let lo = 0, hi = 1; for (let i = 0; i < 22; i++) { const m = (lo + hi) / 2; if (ok({ ...r, [key]: r[key] * (1 - m) })) hi = m; else lo = m; }
+        return { ...r, [key]: r[key] * (1 - hi) };
+      };
+      const t = reach((m) => ok(nudge(make(m))));
+      next = nudge(make(t));
     }
+    if (!ok(next)) return;
     state.geo.crop = next; state.geo.auto = false;
     layoutCropBox();
   });
