@@ -1458,13 +1458,20 @@ function initCamera() {
     createPose: async (f) => { const t = await createPose(f); renderPoseList(); return t; },
     needPoseAi: () => needPoseAi(false),
     detect: (cv) => AIPose.detect(cv, 384),
-    // mở ảnh gốc trong trình sửa, chọn sẵn bộ màu đã dùng khi chụp (đổi lại được)
-    onPhotos: async (files, look) => { await openFile(files); if (look && state.looks.some((l) => l.id === look)) selectLook(look); },
+    // mở ảnh gốc trong trình sửa với đúng bộ màu + cường độ + sáng + nhiệt độ đã dùng khi chụp (chỉnh lại được)
+    onPhotos: async (files, t = {}) => {
+      await openFile(files);
+      const look = t.lookId && state.looks.some((l) => l.id === t.lookId) ? t.lookId : null;
+      if (look) state.intensity[look] = t.k ?? 100;
+      state.adjust.exposure = t.exp || 0; state.adjust.temperature = t.temp || 0;
+      state.lookId = look; refreshAll(); commit(true);
+    },
     looks: () => state.looks.filter((l) => !l.adaptive && !l.temp),
     lut: async (id) => { await lutsReady; return lutData(state.looks.find((l) => l.id === id)); },
     get LUT_N() { return LUT_N; },
-    adjust: (id) => ({ ...effectiveAdjust(id, (state.intensity[id] ?? 100) / 100, DEFAULT_ADJUST), sharpen: 0 }),
-    Renderer, DEFAULT_ADJUST,
+    adjust: (id, k, base) => ({ ...effectiveAdjust(id, k, { ...DEFAULT_ADJUST, ...base }), sharpen: 0 }),
+    Renderer, DEFAULT_ADJUST, XYPad, TempSlider,
+    save: (blob, name) => download(blob, name),
     toast,
   });
   for (const b of $$('[data-camera]')) b.addEventListener('click', () => camera.open());

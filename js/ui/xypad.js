@@ -80,7 +80,7 @@ export class XYPad {
     if (this.raf) return;
     let last = performance.now();
     const f = (now) => {
-      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
       const a = 1 - Math.exp(-dt / 0.035);
       this.gx += (this.x - this.gx) * a; this.gy += (this.y - this.gy) * a;
       this.glow += ((this.touch ? 1 : 0) - this.glow) * (1 - Math.pow(0.002, dt));

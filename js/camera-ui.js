@@ -10,7 +10,8 @@
 //   detect(canvas)         → Promise<{people, w, h}>
 //   onPhotos(files)        → mở ảnh vừa chụp trong trình sửa
 //   toast(msg, ms)
-//   looks()                → bộ màu [{id, ten}] ; lut(id) → Promise<rgba> ; LUT_N ; adjust(id) → thông số chỉnh đi kèm
+//   looks()                → bộ màu [{id, ten}] ; lut(id) → Promise<rgba> ; LUT_N ; adjust(id, k, base) → thông số chỉnh (kèm phần của bộ màu)
+//   XYPad, TempSlider      → ô Nâng cao như tab Màu ; save(blob, name) → lưu ảnh vào máy
 //   Renderer, DEFAULT_ADJUST (bộ vẽ WebGL của app – xem trước màu trực tiếp)
 import * as Pose from './pose.js';
 import * as Sil from './silhouette.js';
@@ -37,9 +38,10 @@ export function createCamera(deps) {
   let stream = null, track = null, facing = 'environment', ratioI = 0, grid = true, torch = false, aiOn = false;
   let poseId = null, flip = false, shots = [], zoom = 1, zoomCaps = null;
   let sens = { pitch: null, roll: null, ok: false }, sensSign = 1, raf = 0, aiBusy = false, aiTimer = 0, lastLive = null, guideTab = 'mau';
-  let lookId = null, gl = null, glCv = null, lutsIn = new Set(), tab = 'mau', hintAt = 0, hintTxt = '', looksDrawn = false;
-  try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); ratioI = s.ratioI || 0; grid = s.grid ?? true; poseId = s.poseId || null; lookId = s.lookId || null; tab = s.tab === 'dang' ? 'dang' : 'mau'; } catch { /* bỏ qua */ }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ratioI, grid, poseId, lookId, tab })); } catch { /* bỏ qua */ } };
+  let lookId = null, gl = null, glCv = null, lutsIn = new Set(), tab = 'mau', hintAt = 0, hintTxt = '';
+  let tune = { k: 100, exp: 0, temp: 0 }, adv = false, pad = null, tempS = null, capR = null, padT = 0;
+  try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); ratioI = s.ratioI || 0; grid = s.grid ?? true; poseId = s.poseId || null; lookId = s.lookId || null; tab = s.tab === 'dang' ? 'dang' : 'mau'; adv = !!s.adv; if (s.tune) tune = { ...tune, ...s.tune }; } catch { /* bỏ qua */ }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ratioI, grid, poseId, lookId, tab, adv, tune })); } catch { /* bỏ qua */ } };
 
   const poses = () => deps.listPoses();
   const cur = () => poses().find((t) => t.id === poseId) || null;
@@ -74,6 +76,7 @@ export function createCamera(deps) {
         <div class="cam-strip cam-poses"></div>
         <div class="cam-tools">
           <div class="cam-tabs"><button data-a="tab-b" data-t="mau">Màu</button><button data-a="tab-b" data-t="dang">Dáng</button></div>
+          <button class="cam-chip" data-a="adv" aria-pressed="false" title="Nâng cao: cường độ màu, độ sáng, nhiệt độ"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="14.5" cy="9.5" r="2" fill="currentColor"/></svg><span>Nâng cao</span></button>
           <button class="cam-chip" data-a="flip" aria-pressed="false">⇋ Lật</button>
           <button class="cam-chip" data-a="guide">${ICON.guide}<span>Cách tạo dáng</span></button>
         </div>
@@ -81,6 +84,14 @@ export function createCamera(deps) {
           <button class="cam-thumb" data-a="thumb" aria-label="Mở ảnh vừa chụp để chỉnh"><span></span></button>
           <button class="cam-shutter" data-a="shot" aria-label="Chụp"><i></i></button>
           <button class="cam-ic cam-big" data-a="switch" aria-label="Đổi camera trước / sau">${ICON.flipCam}</button>
+        </div>
+      </div>
+      <div class="cam-adv" hidden>
+        <div class="cam-adv-pad xy-pad" aria-label="Ngang: cường độ màu · Dọc: độ sáng"><span class="xy-tag cam-adv-tag"></span></div>
+        <div class="cam-adv-side">
+          <div class="cam-adv-k"></div>
+          <div class="xy-temp"><span class="xy-lab">Nhiệt độ</span><div class="glow-slider cam-adv-temp" aria-label="Nhiệt độ màu"></div><span class="xy-num cam-adv-tv"></span></div>
+          <button class="cam-chip" data-a="adv-reset">Đặt lại</button>
         </div>
       </div>
       <div class="cam-sheet" hidden></div>
@@ -119,8 +130,10 @@ export function createCamera(deps) {
     else if (a === 'zoom') setZoom(+b.dataset.z);
     else if (a === 'sheet-close') sheet.hidden = true;
     else if (a === 'tab') { guideTab = b.dataset.t; openSheet(); }
-    else if (a === 'tab-b') { tab = b.dataset.t; save(); syncBtns(); if (tab === 'mau') drawLookThumbs(); }
+    else if (a === 'tab-b') { tab = b.dataset.t; save(); syncBtns(); syncAdv(); }
     else if (a === 'look') { setLook(b.dataset.id || null); }
+    else if (a === 'adv') { adv = !adv; save(); syncAdv(); }
+    else if (a === 'adv-reset') { tune = { k: 100, exp: 0, temp: 0 }; save(); syncAdv(); setLook(lookId); }
   }
 
   function syncBtns() {
@@ -135,6 +148,8 @@ export function createCamera(deps) {
     root.querySelector('.cam-looks').hidden = tab !== 'mau';
     root.querySelector('.cam-poses').hidden = tab !== 'dang';
     for (const t of root.querySelectorAll('[data-a="tab-b"]')) t.classList.toggle('on', t.dataset.t === tab);
+    root.querySelector('[data-a="adv"]').hidden = tab !== 'mau';
+    root.querySelector('.cam-adv').hidden = !(adv && tab === 'mau');
     frame.classList.toggle('no-grid', !grid);
     video.classList.toggle('mirror', facing === 'user');
     const n = shots.length;
@@ -336,31 +351,58 @@ export function createCamera(deps) {
     if (vw / vh > R) { const w = vh * R; return { x: (vw - w) / 2, y: 0, w, h: vh }; }
     const h = vw / R; return { x: 0, y: (vh - h) / 2, w: vw, h };
   }
+  let shooting = false;
   async function shoot() {
-    if (!track) return;
+    if (!track || shooting) return;
+    shooting = true;
     root.classList.add('flash'); setTimeout(() => root.classList.remove('flash'), 180);
     try {
       let src = video, sw = video.videoWidth, sh = video.videoHeight;
-      // ảnh tĩnh độ phân giải cao nếu máy hỗ trợ
+      if (!sw) throw new Error('camera chưa sẵn sàng');
+      // ảnh tĩnh độ phân giải cao nếu máy hỗ trợ – có máy treo ở bước này nên chỉ chờ tối đa 3 giây
       if (typeof ImageCapture === 'function' && facing === 'environment') {
         try {
-          const blob = await new ImageCapture(track).takePhoto(torch ? { fillLightMode: 'flash' } : {});
+          const blob = await Promise.race([new ImageCapture(track).takePhoto(torch ? { fillLightMode: 'flash' } : {}), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 3000))]);
           const bmp = await createImageBitmap(blob);
-          if (Math.abs(bmp.width / bmp.height - sw / sh) < 0.05 || Math.abs(bmp.height / bmp.width - sw / sh) < 0.05) { src = bmp; sw = bmp.width; sh = bmp.height; }
+          if (Math.abs(bmp.width / bmp.height - sw / sh) < 0.05) { src = bmp; sw = bmp.width; sh = bmp.height; } else bmp.close?.();
         } catch { /* dùng khung hình video */ }
       }
-      const r = cropRect(sw, sh), cv = document.createElement('canvas');
-      cv.width = Math.round(r.w); cv.height = Math.round(r.h);
-      const cx = cv.getContext('2d');
-      if (facing === 'user') { cx.translate(cv.width, 0); cx.scale(-1, 1); }
-      cx.drawImage(src, r.x, r.y, r.w, r.h, 0, 0, cv.width, cv.height);
-      const blob = await new Promise((ok) => cv.toBlob(ok, 'image/jpeg', 0.95));
-      const d = new Date(), z = (n) => String(n).padStart(2, '0');
-      const name = `STL_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.jpg`;
-      shots.push(new File([blob], name, { type: 'image/jpeg', lastModified: Date.now() }));
-      thumb.style.backgroundImage = `url(${await thumbUrl(blob)})`;
+      const r = cropRect(sw, sh), d = new Date(), z = (n) => String(n).padStart(2, '0');
+      const stamp = `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`;
+      // 1) bản gốc (cắt đúng khung) – để mở trong trình sửa, chỉnh tiếp không mất chất lượng
+      const ocv = document.createElement('canvas');
+      ocv.width = Math.round(r.w); ocv.height = Math.round(r.h);
+      const ocx = ocv.getContext('2d');
+      if (facing === 'user') { ocx.translate(ocv.width, 0); ocx.scale(-1, 1); }
+      ocx.drawImage(src, r.x, r.y, r.w, r.h, 0, 0, ocv.width, ocv.height);
+      const orig = await new Promise((ok) => ocv.toBlob(ok, 'image/jpeg', 0.95));
+      if (!orig) throw new Error('không tạo được ảnh');
+      shots.push(new File([orig], `STL_${stamp}_goc.jpg`, { type: 'image/jpeg', lastModified: Date.now() }));
+      // 2) bản đã áp màu + chỉnh như đang thấy → lưu ngay vào máy
+      let out = orig;
+      if (tuned()) {
+        try {
+          const bmp = await createImageBitmap(orig);
+          const rr = await capRenderer(bmp.width, bmp.height);
+          if (Math.max(bmp.width, bmp.height) <= rr.maxTex) {
+            rr.setImage(bmp, true);
+            rr.render({ ...renderOpts(), view: glView(bmp.width, bmp.height, { x: 0, y: 0, w: bmp.width, h: bmp.height }, false) });
+            out = await capR.cv.convertToBlob({ type: 'image/jpeg', quality: 0.95 });
+          }
+          bmp.close?.();
+        } catch (e) { console.warn('áp màu ảnh chụp', e); }
+      }
+      deps.save(out, `STL_${stamp}${lookId ? '_' + lookId.replace(/[^\w.-]/g, '') : ''}.jpg`);
+      try {
+        const tb = await createImageBitmap(out, { resizeWidth: 120, resizeQuality: 'medium' });
+        const c = document.createElement('canvas'); c.width = tb.width; c.height = tb.height; c.getContext('2d').drawImage(tb, 0, 0); tb.close?.();
+        thumb.style.backgroundImage = `url(${c.toDataURL('image/jpeg', 0.8)})`;
+      } catch { /* bỏ qua ảnh nhỏ */ }
+      if (src !== video) src.close?.();
       syncBtns();
+      deps.toast('Đã lưu ảnh vào máy (Download)', 1800);
     } catch (e) { deps.toast('Chụp lỗi: ' + e.message, 3000); }
+    finally { shooting = false; }
   }
 
   // ---------- dải dáng ----------
@@ -406,71 +448,85 @@ export function createCamera(deps) {
     if (!id || lutsIn.has(id) || !ensureGl()) return;
     gl.addLut(id, await deps.lut(id), deps.LUT_N); lutsIn.add(id);
   }
+  /** Đang có chỉnh màu (bộ màu / sáng / nhiệt độ)? Có thì vẽ bằng WebGL, không thì hiện thẳng video cho nhẹ máy. */
+  const tuned = () => !!lookId || tune.exp !== 0 || tune.temp !== 0;
+  const renderOpts = () => ({
+    lutId: lookId, intensity: lookId ? tune.k / 100 : 0,
+    adjust: deps.adjust(lookId, lookId ? tune.k / 100 : 0, { exposure: tune.exp, temperature: tune.temp }),
+    outSRGB: true,
+  });
   async function setLook(id) {
+    if (id !== lookId) tune.k = 100;
     lookId = id; save();
     for (const c of root.querySelectorAll('.cam-look')) c.classList.toggle('on', (c.dataset.id || null) === id);
     if (id) { try { await loadLut(id); } catch (e) { deps.toast('Không nạp được bộ màu', 2500); lookId = null; } }
-    const on = !!(lookId && gl);
+    const on = tuned() && !!ensureGl();
     glCv.hidden = !on; video.classList.toggle('under', on);
+    syncAdv();
   }
   /** Vùng video đang thấy, theo hệ toạ độ của bộ vẽ (gốc ở giữa ảnh). */
-  function glView(vw, vh) {
-    const r = cropRect(vw, vh);
-    return { origin: [r.x - vw / 2, r.y - vh / 2], size: [r.w, r.h], ori: [vw, vh], theta: 0, k: 0, flip: facing === 'user' };
+  function glView(vw, vh, r = cropRect(vw, vh), flipH = facing === 'user') {
+    return { origin: [r.x - vw / 2, r.y - vh / 2], size: [r.w, r.h], ori: [vw, vh], theta: 0, k: 0, flip: flipH };
   }
   function drawGl() {
-    if (!lookId || !gl || glCv.hidden || video.readyState < 2) return;
+    if (!gl || glCv.hidden || video.readyState < 2) return;
     const vw = video.videoWidth, vh = video.videoHeight;
     if (!vw) return;
     const dpr = Math.min(2, devicePixelRatio || 1), W = frame.clientWidth, H = frame.clientHeight;
     const s = Math.min(dpr, 1280 / Math.max(W, H));
     const cw = Math.round(W * s), ch = Math.round(H * s);
-    if (glCv.width !== cw || glCv.height !== ch) { glCv.width = cw; glCv.height = ch; gl.resize?.(cw, ch); }
+    if (glCv.width !== cw || glCv.height !== ch) { glCv.width = cw; glCv.height = ch; }
     gl.setFrame(video, true);
-    gl.render({ lutId: lookId, intensity: 1, adjust: deps.adjust(lookId), view: glView(vw, vh), outSRGB: true });
+    gl.render({ ...renderOpts(), view: glView(vw, vh) });
+    // màu cho ô Nâng cao lấy từ khung xem (vài lần mỗi giây là đủ)
+    const now = performance.now();
+    if (pad && adv && now - padT > 500) { padT = now; pad.setSource(glCv); }
   }
+  /** Bộ màu: chỉ hiện tên (nhẹ máy, không vẽ lại khung hình cho từng màu). */
   function renderLooks() {
     const el = root.querySelector('.cam-looks'), list = deps.looks();
-    const card = (l) => `<button class="cam-look ${(l?.id ?? null) === lookId ? 'on' : ''}" data-a="look" data-id="${l?.id ?? ''}"><canvas width="96" height="128"></canvas><span>${esc(l ? l.ten : 'Gốc')}</span></button>`;
+    const card = (l) => `<button class="cam-look ${(l?.id ?? null) === lookId ? 'on' : ''}" data-a="look" data-id="${esc(l?.id ?? '')}">${esc(l ? l.ten : 'Gốc')}</button>`;
     el.innerHTML = card(null) + list.map(card).join('');
-    looksDrawn = false;
+    el.querySelector('.cam-look.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   }
-  /** Ảnh nhỏ cho từng thẻ màu: chụp 1 khung hình hiện tại, vẽ qua từng bộ màu (một lần mỗi lần mở tab). */
-  async function drawLookThumbs() {
-    if (looksDrawn || !ensureGl() || video.readyState < 2 || !video.videoWidth) return;
-    looksDrawn = true;
-    const vw = video.videoWidth, vh = video.videoHeight;
-    const snap = await createImageBitmap(video);
-    const tcv = new OffscreenCanvas(96, 128), tr = new deps.Renderer(tcv, { preserve: true });
-    tr.setImage(snap, true);
-    const r = 96 / 128, vr = vw / vh;
-    const cr = vr > r ? { x: (vw - vh * r) / 2, y: 0, w: vh * r, h: vh } : { x: 0, y: (vh - vw / r) / 2, w: vw, h: vw / r };
-    const view = { origin: [cr.x - vw / 2, cr.y - vh / 2], size: [cr.w, cr.h], ori: [vw, vh], theta: 0, k: 0, flip: facing === 'user' };
-    for (const c of root.querySelectorAll('.cam-look')) {
-      const id = c.dataset.id || null;
-      try {
-        if (id && !tr.luts.has(id)) tr.addLut(id, await deps.lut(id), deps.LUT_N);
-        tr.render({ lutId: id, intensity: 1, adjust: id ? deps.adjust(id) : deps.DEFAULT_ADJUST, view, outSRGB: true });
-        c.querySelector('canvas').getContext('2d').drawImage(tcv, 0, 0);
-      } catch { /* bỏ qua thẻ lỗi */ }
-      await new Promise((ok) => setTimeout(ok, 0));
-    }
-    snap.close?.();
-    tr.gl.getExtension('WEBGL_lose_context')?.loseContext();
+  // ---------- Nâng cao: ô XY (ngang = cường độ màu, dọc = độ sáng) + nhiệt độ ----------
+  function buildAdv() {
+    if (pad || !deps.XYPad) return;
+    pad = new deps.XYPad(root.querySelector('.cam-adv-pad'), {
+      def: [1, 0.5],
+      onInput: (x, y) => { if (lookId) tune.k = Math.round(x * 100); tune.exp = Math.round(y * 200 - 100); syncAdvText(); setLook(lookId); },
+      onEnd: () => save(),
+      onReset: () => { tune.k = 100; tune.exp = 0; save(); syncAdv(); setLook(lookId); },
+    });
+    tempS = new deps.TempSlider(root.querySelector('.cam-adv-temp'), {
+      onInput: (v) => { tune.temp = v; syncAdvText(); setLook(lookId); },
+      onEnd: () => save(),
+    });
   }
-  /** Ảnh nhỏ góc dưới: ảnh vừa chụp đã qua bộ màu đang chọn (ảnh lưu vẫn là ảnh gốc, màu áp trong trình sửa). */
-  async function thumbUrl(blob) {
-    const bmp = await createImageBitmap(blob, { resizeWidth: 120, resizeQuality: 'medium' });
-    const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
-    if (lookId && ensureGl()) {
-      const oc = new OffscreenCanvas(bmp.width, bmp.height), tr = new deps.Renderer(oc, { preserve: true });
-      tr.setImage(bmp, true); tr.addLut(lookId, await deps.lut(lookId), deps.LUT_N);
-      tr.render({ lutId: lookId, intensity: 1, adjust: deps.adjust(lookId), view: { origin: [-bmp.width / 2, -bmp.height / 2], size: [bmp.width, bmp.height], ori: [bmp.width, bmp.height], theta: 0, k: 0, flip: false }, outSRGB: true });
-      c.getContext('2d').drawImage(oc, 0, 0);
-      tr.gl.getExtension('WEBGL_lose_context')?.loseContext();
-    } else c.getContext('2d').drawImage(bmp, 0, 0);
-    bmp.close?.();
-    return c.toDataURL('image/jpeg', 0.8);
+  function syncAdvText() {
+    const sg = (v) => (v > 0 ? '+' : '') + v;
+    root.querySelector('.cam-adv-tag').textContent = 'Sáng ' + sg(tune.exp);
+    root.querySelector('.cam-adv-tv').textContent = sg(tune.temp);
+    root.querySelector('.cam-adv-k').textContent = lookId ? `Màu ${deps.looks().find((l) => l.id === lookId)?.ten || lookId} · ${tune.k}%` : 'Gốc – chọn bộ màu để chỉnh cường độ';
+  }
+  function syncAdv() {
+    syncBtns();
+    root.querySelector('[data-a="adv"]').setAttribute('aria-pressed', String(adv));
+    if (!(adv && tab === 'mau')) return;
+    buildAdv();
+    pad?.set(lookId ? tune.k / 100 : 0, (tune.exp + 100) / 200);
+    pad?.setDisabled?.(false);
+    tempS?.set(tune.temp);
+    syncAdvText();
+    if (glCv.width) pad?.setSource(glCv);
+  }
+  /** Bộ vẽ dùng chung để xuất ảnh chụp (giữ một ngữ cảnh WebGL, không tạo mới mỗi lần). */
+  async function capRenderer(w, h) {
+    if (!capR) capR = { cv: new OffscreenCanvas(8, 8) };
+    if (!capR.r) { capR.r = new deps.Renderer(capR.cv, { preserve: true }); capR.luts = new Set(); }
+    capR.cv.width = w; capR.cv.height = h;
+    if (lookId && !capR.luts.has(lookId)) { capR.r.addLut(lookId, await deps.lut(lookId), deps.LUT_N); capR.luts.add(lookId); }
+    return capR.r;
   }
 
   // ---------- mở / đóng ----------
@@ -483,14 +539,14 @@ export function createCamera(deps) {
     sensors(true); cancelAnimationFrame(raf); raf = requestAnimationFrame(tick);
     await start();
     if (lookId) await setLook(lookId);
-    setTimeout(() => { if (tab === 'mau') drawLookThumbs(); }, 600);
+    syncAdv();
   }
   function close() {
     aiOn = false; clearTimeout(aiTimer); lastLive = null;
     stopStream(); sensors(false); cancelAnimationFrame(raf);
     if (root) root.hidden = true;
     document.body.classList.remove('cam-open');
-    if (shots.length) { const f = shots; shots = []; deps.onPhotos(f, lookId); }
+    if (shots.length) { const f = shots; shots = []; deps.onPhotos(f, { lookId, ...tune }); }
   }
   function finish() { if (shots.length) close(); }
   return { open, close, get isOpen() { return !!root && !root.hidden; } };

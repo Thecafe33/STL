@@ -1,5 +1,5 @@
 // Service worker: lưu sẵn toàn bộ app để chạy offline.
-const VERSION = 'stl-v0.34.0';
+const VERSION = 'stl-v0.35.0';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'poses/poses.json', 'css/app.css',
   'js/app.js', 'js/colormatch.js', 'js/compose.js', 'js/camera.js', 'js/camera-ui.js', 'js/pose.js', 'js/silhouette.js', 'js/gl.js', 'js/geom.js', 'js/image-io.js', 'js/ui/dial.js', 'js/ui/dots.js', 'js/ui/xypad.js', 'js/ui/lensruler.js', 'js/ui/feedback.js', 'js/ai/segment.js', 'js/ai/depth.js', 'js/ai/light.js', 'js/ai/depthmap.js', 'js/ai/worker.js', 'js/ai/upscale.js', 'js/ai/pose.js', 'js/video.js', 'js/export-image.js', 'js/lib/pica.min.js', 'js/lib/jsquash-jpeg/encode.js', 'js/lib/jsquash-jpeg/meta.js', 'js/lib/jsquash-jpeg/utils.js', 'js/lib/jsquash-jpeg/codec/enc/mozjpeg_enc.js', 'js/lib/jsquash-jpeg/codec/enc/mozjpeg_enc.wasm', 'js/lib/mp4-muxer.mjs', 'js/lib/mp4box.all.min.js',

@@ -655,10 +655,17 @@ body.cam-open { overflow: hidden; }
 .cam-gl { position: absolute; inset: 0; width: 100%; height: 100%; }
 .cam-frame video.under { visibility: hidden; }
 .cam-strip[hidden] { display: none; }
-.cam-look { flex: none; border: 0; background: none; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; color: rgba(255, 255, 255, 0.75); }
-.cam-look canvas { width: 48px; height: 64px; border-radius: 10px; background: #222; border: 1px solid rgba(255, 255, 255, 0.12); }
-.cam-look.on { color: #fff; }
-.cam-look.on canvas { border: 2px solid #fff; }
+.cam-look { flex: none; height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(30, 30, 32, 0.45);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); color: rgba(255, 255, 255, 0.8); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.cam-look.on { background: #fff; color: #111; border-color: #fff; }
+.cam-adv { position: absolute; left: 10px; right: 10px; bottom: calc(env(safe-area-inset-bottom, 0px) + 190px); z-index: 4; display: flex; gap: 12px; align-items: stretch;
+  padding: 10px; border-radius: 18px; background: rgba(24, 24, 26, 0.5); border: 1px solid rgba(255, 255, 255, 0.12);
+  -webkit-backdrop-filter: blur(20px) saturate(1.3); backdrop-filter: blur(20px) saturate(1.3); }
+.cam-adv[hidden] { display: none !important; }
+.cam-adv-pad { width: 132px; height: 132px; flex: none; }
+.cam-adv-side { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; }
+.cam-adv-k { font-size: 12px; font-weight: 600; color: rgba(255, 255, 255, 0.85); }
+.cam-adv-side .cam-chip { align-self: flex-start; }
 .cam-tools { align-items: center; }
 .cam-tabs { display: flex; gap: 2px; padding: 2px; border-radius: 999px; background: rgba(40, 40, 44, 0.5); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); border: 1px solid rgba(255, 255, 255, 0.14); }
 .cam-tabs button { border: 0; background: none; height: 28px; padding: 0 14px; border-radius: 999px; font-size: 12.5px; font-weight: 700; color: rgba(255, 255, 255, 0.7); }
