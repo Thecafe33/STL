@@ -413,6 +413,7 @@ export class Renderer {
   setImage(bitmap, srcIsSRGB, { mipmap = false } = {}) {
     const gl = this.gl;
     if (this.imageTex) gl.deleteTexture(this.imageTex);
+    this.frameW = this.frameH = 0;
     this.imageTex = gl.createTexture();
     this.#tex2d(this.imageTex, gl.LINEAR);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
@@ -423,6 +424,18 @@ export class Renderer {
       gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     }
+    this.srcIsSRGB = srcIsSRGB;
+  }
+
+  /** Nạp khung hình video / camera mới vào texture sẵn có (không tạo lại texture mỗi khung). */
+  setFrame(source, srcIsSRGB = true) {
+    const gl = this.gl, w = source.videoWidth || source.width, h = source.videoHeight || source.height;
+    if (!this.imageTex || this.frameW !== w || this.frameH !== h) { this.setImage(source, srcIsSRGB); this.frameW = w; this.frameH = h; return; }
+    gl.bindTexture(gl.TEXTURE_2D, this.imageTex);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
     this.srcIsSRGB = srcIsSRGB;
   }
 

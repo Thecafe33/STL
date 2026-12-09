@@ -1197,7 +1197,16 @@ let userPoses = [], poseId = null, poseFlip = false, poseSkel = false, poseCheck
 try { userPoses = JSON.parse(localStorage.getItem(POSE_KEY) || '[]'); } catch { userPoses = []; }
 try { cropMode = localStorage.getItem(MODE_KEY) === 'pose' ? 'pose' : 'comp'; } catch { /* bỏ qua */ }
 const silCache = new Map();
-const poseOf = (id = poseId) => Pose.POSES.find((t) => t.id === id) || userPoses.find((t) => t.id === id) || null;
+let builtinPoses = [...Pose.POSES];   // dáng có sẵn: nạp thêm từ poses/poses.json
+const poseOf = (id = poseId) => builtinPoses.find((t) => t.id === id) || userPoses.find((t) => t.id === id) || null;
+async function loadBuiltinPoses() {
+  try {
+    const r = await fetch('poses/poses.json', { cache: 'no-cache' });
+    if (!r.ok) return;
+    const list = await r.json();
+    if (Array.isArray(list) && list.length) { builtinPoses = [...Pose.POSES, ...list]; renderPoseList(); }
+  } catch { /* chưa có dáng có sẵn */ }
+}
 const silOf = (t) => {
   if (t.sil) return t.sil;
   if (!t.pts) return null;
@@ -1210,10 +1219,10 @@ function poseEff() { return poseEffOf(poseOf(), poseFlip); }
 function poseEffOf(t, poseFlip) {
   if (!t) return null;
   const pose = t.pts ? t : t.pose || null, sil = silOf(t), ratio = t.ratio || 3 / 4;
-  const g = Pose.GUIDE[t.id];
+  const g = Pose.GUIDE[t.id] || (t.steps ? { steps: t.steps, tip: t.tip || null, cam: t.camHint || null } : null);
   // góc máy: dáng có sẵn = gợi ý soạn sẵn; dáng từ ảnh = đo từ ảnh mẫu (chân trời thật hoặc ước theo dáng 3D)
   let cam = t.cam || null;
-  if (!cam && pose) cam = g ? Cam.presetCam(pose, g.cam.at, g.cam.pitch) : Cam.estimate(pose, null);
+  if (!cam && pose) cam = g?.cam ? Cam.presetCam(pose, g.cam.at, g.cam.pitch) : Cam.estimate(pose, null);
   const steps = g ? g.steps : pose ? Pose.steps(pose) : [];
   const e = { t, pose, sil, ratio, cam, steps, tip: g?.tip || null, horizon: cam?.hy ?? t.horizon, angle: t.angle || 0 };
   if (!poseFlip) return e;
@@ -1260,7 +1269,7 @@ function renderPoseList() {
   add.addEventListener('click', () => $('#pose-file').click());
   wrap.append(add, poseCard(null));
   for (const t of userPoses) wrap.append(poseCard(t));
-  for (const t of Pose.POSES) wrap.append(poseCard(t));
+  for (const t of builtinPoses) wrap.append(poseCard(t));
   for (const c of $$('.comp-card[data-id]', wrap)) c.classList.toggle('active', c.dataset.id === (poseId ?? ''));
 }
 function selectPose(id) {
@@ -1443,13 +1452,19 @@ let camera = null;
 function initCamera() {
   if (!navigator.mediaDevices?.getUserMedia) { for (const b of $$('[data-camera]')) b.hidden = true; return; }
   camera = createCamera({
-    listPoses: () => [...userPoses, ...Pose.POSES],
+    listPoses: () => [...userPoses, ...builtinPoses],
     effOf: (t, flip) => poseEffOf(t, flip),
     miniSVG: (t, W, H) => Sil.silhouetteSVG(silOf(t), W, H, { mini: true }),
     createPose: async (f) => { const t = await createPose(f); renderPoseList(); return t; },
     needPoseAi: () => needPoseAi(false),
     detect: (cv) => AIPose.detect(cv, 384),
-    onPhotos: (files) => openFile(files),
+    // mở ảnh gốc trong trình sửa, chọn sẵn bộ màu đã dùng khi chụp (đổi lại được)
+    onPhotos: async (files, look) => { await openFile(files); if (look && state.looks.some((l) => l.id === look)) selectLook(look); },
+    looks: () => state.looks.filter((l) => !l.adaptive && !l.temp),
+    lut: async (id) => { await lutsReady; return lutData(state.looks.find((l) => l.id === id)); },
+    get LUT_N() { return LUT_N; },
+    adjust: (id) => ({ ...effectiveAdjust(id, (state.intensity[id] ?? 100) / 100, DEFAULT_ADJUST), sharpen: 0 }),
+    Renderer, DEFAULT_ADJUST,
     toast,
   });
   for (const b of $$('[data-camera]')) b.addEventListener('click', () => camera.open());
@@ -2646,7 +2661,7 @@ async function main() {
   });
   dialB.onEnd = () => commit();
   initAdv();
-  initTabs(); initGestures(); initSplit(); initCropDrag(); buildAdjust(); buildRatios(); initComp(); initPose(); initCamera(); initBokeh(); refreshBokehUI(); buildSkin(); refreshSkinUI();
+  initTabs(); initGestures(); initSplit(); initCropDrag(); buildAdjust(); buildRatios(); initComp(); initPose(); initCamera(); loadBuiltinPoses(); initBokeh(); refreshBokehUI(); buildSkin(); refreshSkinUI();
   const input = $('#file');
   for (const b of $$('[data-open]')) b.addEventListener('click', () => { input.dataset.append = ''; input.click(); });
   $('#batch-add').addEventListener('click', () => { input.dataset.append = '1'; input.click(); });

@@ -606,10 +606,6 @@ body.cam-open { overflow: hidden; }
 .cam-lab { fill: #3fd6c6; font-size: 11px; font-weight: 700; paint-order: stroke; stroke: rgba(0, 0, 0, 0.6); stroke-width: 3px; }
 .cam-hz { stroke: #3fd6c6; stroke-width: 2; filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.6)); }
 .cam-skel { opacity: 0.85; }
-.cam-level { position: absolute; left: 50%; top: 50%; width: 90px; height: 0; pointer-events: none; display: none; }
-.cam-level i { position: absolute; left: 0; right: 0; top: -1px; height: 2px; background: rgba(255, 255, 255, 0.85); border-radius: 2px; box-shadow: 0 0 3px rgba(0, 0, 0, 0.6); }
-.cam-level b { position: absolute; left: 50%; top: 6px; transform: translateX(-50%); font-size: 11px; font-weight: 700; text-shadow: 0 0 3px #000; }
-.cam-level.ok i { background: #ffd54a; }
 .cam-meter { position: absolute; right: 8px; top: 18%; bottom: 18%; width: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.22); pointer-events: none; }
 .cam-meter span { position: absolute; left: 50%; width: 16px; height: 16px; border-radius: 50%; transform: translate(-50%, -50%); }
 .cam-meter .cm-t { border: 2px dashed #3fd6c6; }
@@ -655,3 +651,15 @@ body.cam-open { overflow: hidden; }
 .cam-sheet .seg-btn { color: rgba(255, 255, 255, 0.7); }
 .cam-sheet .seg-btn[aria-selected="true"] { background: #fff; color: #111; }
 .cam-sheet .pc-row em { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.2); }
+
+.cam-gl { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cam-frame video.under { visibility: hidden; }
+.cam-strip[hidden] { display: none; }
+.cam-look { flex: none; border: 0; background: none; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; color: rgba(255, 255, 255, 0.75); }
+.cam-look canvas { width: 48px; height: 64px; border-radius: 10px; background: #222; border: 1px solid rgba(255, 255, 255, 0.12); }
+.cam-look.on { color: #fff; }
+.cam-look.on canvas { border: 2px solid #fff; }
+.cam-tools { align-items: center; }
+.cam-tabs { display: flex; gap: 2px; padding: 2px; border-radius: 999px; background: rgba(40, 40, 44, 0.5); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); border: 1px solid rgba(255, 255, 255, 0.14); }
+.cam-tabs button { border: 0; background: none; height: 28px; padding: 0 14px; border-radius: 999px; font-size: 12.5px; font-weight: 700; color: rgba(255, 255, 255, 0.7); }
+.cam-tabs button.on { background: #fff; color: #111; }

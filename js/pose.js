@@ -24,105 +24,10 @@ const mid = (a, b) => a.map((v, i) => (v + b[i]) / 2);
 const deg = (r) => r * 180 / Math.PI;
 const angleAt = (a, b, c) => { const u = sub(a, b), v = sub(c, b); return deg(Math.acos(Math.max(-1, Math.min(1, dot(u, v) / (len(u) * len(v) || 1))))); };
 
-// ---------- dựng dáng mẫu từ mô tả gọn ----------
-/**
- * Mô tả dáng theo "đơn vị người": cao 1 (đỉnh đầu 0 → bàn chân 1), x = 0 ở giữa, +x = bên TRÁI của người mẫu
- * khi họ quay mặt về máy (tức bên phải ảnh). Chỉ cần các khớp chính; mặt (mũi, mắt, tai) tự dựng từ hướng đầu.
- * d: { head:[x,y], yaw (độ, + = quay mặt sang trái người mẫu), pitch (+ = cúi), tilt (+ = nghiêng đầu sang trái người mẫu),
- *      body (độ xoay thân, + = xoay về bên trái người mẫu → vai trái lùi ra xa), shL, shR, elL, elR, wrL, wrR, hipL, hipR, knL, knR, anL, anR, ftL, ftR }
- *  các khớp: [x, y] hoặc [x, y, z] (z + = xa máy)
- */
-function build(d) {
-  const P = Array.from({ length: 33 }, () => [0, 0, 0]);
-  const set = (k, v) => { P[k] = [v[0], v[1], v[2] ?? 0]; };
-  for (const [name, k] of Object.entries(J)) if (d[name]) set(k, d[name]);
-  // mặt
-  const [hx, hy] = d.head, rh = 0.05, yaw = (d.yaw || 0) * Math.PI / 180, pitch = (d.pitch || 0) * Math.PI / 180, tilt = (d.tilt || 0) * Math.PI / 180;
-  const rot = (x, y, z) => {   // quay quanh trục dọc (yaw), rồi cúi (pitch), rồi nghiêng (tilt)
-    let X = x * Math.cos(yaw) - z * Math.sin(yaw), Z = x * Math.sin(yaw) + z * Math.cos(yaw), Y = y;
-    const Y2 = Y * Math.cos(pitch) - Z * Math.sin(pitch); Z = Y * Math.sin(pitch) + Z * Math.cos(pitch); Y = Y2;
-    const X2 = X * Math.cos(tilt) - Y * Math.sin(tilt); Y = X * Math.sin(tilt) + Y * Math.cos(tilt); X = X2;
-    return [hx + X, hy + Y, Z];
-  };
-  P[J.nose] = rot(0, 0.012, -rh);
-  P[J.eyeL] = rot(0.022, -0.008, -rh * 0.8); P[J.eyeR] = rot(-0.022, -0.008, -rh * 0.8);
-  P[1] = rot(0.012, -0.008, -rh * 0.85); P[4] = rot(-0.012, -0.008, -rh * 0.85);
-  P[3] = rot(0.032, -0.008, -rh * 0.7); P[6] = rot(-0.032, -0.008, -rh * 0.7);
-  P[J.earL] = rot(rh * 0.95, 0, 0); P[J.earR] = rot(-rh * 0.95, 0, 0);
-  P[J.mouthL] = rot(0.014, 0.03, -rh * 0.85); P[J.mouthR] = rot(-0.014, 0.03, -rh * 0.85);
-  // bàn tay: theo hướng cẳng tay
-  for (const [e, w, a, b, c] of [[J.elL, J.wrL, 17, 19, 21], [J.elR, J.wrR, 18, 20, 22]]) {
-    const dir = sub(P[w], P[e]), l = len(dir) || 1, u = mul(dir, 0.07 / l);
-    P[a] = add(P[w], u); P[b] = add(P[w], mul(u, 1.1)); P[c] = add(P[w], mul(u, 0.6));
-  }
-  // gót chân
-  for (const [an, he, ft] of [[J.anL, J.heelL, J.ftL], [J.anR, J.heelR, J.ftR]]) {
-    if (!d[Object.keys(J).find((k) => J[k] === ft)]) P[ft] = add(P[an], [0, 0.03, -0.05]);
-    P[he] = add(P[an], [0, 0.02, 0.02]);
-  }
-  return P;
-}
-/** Đặt dáng (đơn vị người, +x = trái người mẫu) vào khung tỉ lệ r: người cao ~86% khung, đứng ở cx. */
-function place(P, r = 3 / 4, cx = 0.5, top = 0.07, hgt = 0.86) {
-  const pts = P.map(([x, y]) => [cx + x * hgt / r, top + y * hgt]);
-  // ảnh: người quay mặt về máy thì bên trái của họ nằm bên PHẢI ảnh → x ảnh = +x
-  const w3 = P.map(([x, y, z]) => [x, y, z]);
-  return { pts, w3, vis: P.map(() => 1), ratio: r };
-}
-
-// Thân chuẩn (quay mặt về máy). Bên trái người mẫu = +x.
-const S = { shY: 0.19, shW: 0.115, hipY: 0.52, hipW: 0.08, knY: 0.73, anY: 0.95 };
-const base = (o = {}) => ({
-  head: [0, 0.07], shL: [S.shW, S.shY], shR: [-S.shW, S.shY], hipL: [S.hipW, S.hipY], hipR: [-S.hipW, S.hipY],
-  elL: [S.shW + 0.03, 0.36], elR: [-S.shW - 0.03, 0.36], wrL: [S.shW + 0.04, 0.5], wrR: [-S.shW - 0.04, 0.5],
-  knL: [S.hipW, S.knY], knR: [-S.hipW, S.knY], anL: [S.hipW, S.anY], anR: [-S.hipW, S.anY], ...o,
-});
-/** Xoay thân quanh trục dọc β độ (+ = vai trái lùi ra xa): co bề ngang vai / hông, đẩy z. */
-function turn(d, beta) {
-  const b = beta * Math.PI / 180, c = Math.cos(b), s = Math.sin(b);
-  for (const k of ['shL', 'shR', 'hipL', 'hipR']) if (d[k]) { const [x, y] = d[k]; d[k] = [x * c, y, x * s]; }
-  d.body = beta;
-  return d;
-}
-
-export const POSES = [
-  { id: 'd-thang', ten: 'Đứng thả lỏng', d: base({ yaw: 0, elL: [0.15, 0.36], elR: [-0.15, 0.36], wrL: [0.16, 0.51], wrR: [-0.16, 0.51] }) },
-  { id: 'd-tui', ten: 'Đút túi', d: base({ yaw: 25, tilt: 4,
-    elR: [-0.19, 0.38], wrR: [-0.1, 0.5], hipL: [0.09, 0.53], hipR: [-0.07, 0.51],
-    knL: [0.05, 0.73, -0.03], anL: [0.02, 0.95], knR: [-0.08, 0.73], anR: [-0.1, 0.95] }) },
-  { id: 'd-hong', ten: 'Chống hông', d: turn(base({ yaw: -15, tilt: -6,
-    elL: [0.25, 0.37], wrL: [0.1, 0.5], hipL: [0.1, 0.53], hipR: [-0.06, 0.51],
-    knL: [0.07, 0.73], anL: [0.12, 0.95], knR: [-0.03, 0.72, -0.04], anR: [-0.01, 0.95] }), 25) },
-  { id: 'd-khoanh', ten: 'Khoanh tay', d: base({ yaw: 0, pitch: -6,
-    elL: [0.16, 0.36], wrL: [-0.08, 0.33, -0.08], elR: [-0.16, 0.36], wrR: [0.08, 0.32, -0.09],
-    anL: [0.13, 0.95], anR: [-0.13, 0.95], knL: [0.11, 0.73], knR: [-0.11, 0.73] }) },
-  { id: 'd-toc', ten: 'Vuốt tóc', d: base({ yaw: -30, tilt: -8, pitch: 6,
-    elR: [-0.23, 0.07, 0.02], wrR: [-0.06, 0.03, 0.02], elL: [0.15, 0.36], wrL: [0.15, 0.5],
-    knL: [0.04, 0.73, -0.03], anL: [0.03, 0.95], knR: [-0.09, 0.73], anR: [-0.1, 0.95] }) },
-  { id: 'd-34', ten: 'Nghiêng 3/4', d: turn(base({ yaw: 15, head: [0.01, 0.07],
-    elL: [0.09, 0.36, 0.05], wrL: [0.08, 0.5, 0.06], elR: [-0.12, 0.36, -0.04], wrR: [-0.1, 0.5, -0.05],
-    knL: [0.03, 0.73, 0.03], anL: [0.05, 0.95, 0.04], knR: [-0.01, 0.73, -0.05], anR: [0.03, 0.95, -0.05] }), 45) },
-  { id: 'd-buoc', ten: 'Bước đi', d: base({ yaw: 40,
-    elL: [0.13, 0.35, 0.06], wrL: [0.12, 0.47, 0.1], elR: [-0.13, 0.35, -0.06], wrR: [-0.09, 0.45, -0.12],
-    knR: [-0.06, 0.72, -0.08], anR: [-0.07, 0.95, -0.06], knL: [0.07, 0.75, 0.06], anL: [0.08, 0.93, 0.12], ftL: [0.09, 0.97, 0.09] }) },
-  { id: 'd-ngoai', ten: 'Ngoái lại', d: turn(base({ yaw: 120, tilt: 4, head: [0.02, 0.07],
-    elL: [0.11, 0.36], wrL: [0.1, 0.5], elR: [-0.11, 0.36], wrR: [-0.11, 0.5],
-    knL: [0.07, 0.73], anL: [0.07, 0.95], knR: [-0.05, 0.73, -0.02], anR: [-0.06, 0.95] }), 165) },
-  { id: 'd-cam', ten: 'Chạm cằm', d: base({ yaw: -10, pitch: 4,
-    elR: [-0.07, 0.38, -0.08], wrR: [-0.02, 0.15, -0.1], elL: [0.12, 0.38, -0.05], wrL: [-0.06, 0.39, -0.1],
-    knL: [0.05, 0.73, -0.03], anL: [0.03, 0.95], knR: [-0.08, 0.73], anR: [-0.1, 0.95] }) },
-  { id: 'd-sauDau', ten: 'Tay sau đầu', d: base({ yaw: 0, pitch: -8,
-    elL: [0.24, 0.03, 0.02], wrL: [0.04, 0.02, 0.06], elR: [-0.24, 0.03, 0.02], wrR: [-0.04, 0.02, 0.06],
-    hipL: [0.1, 0.53], hipR: [-0.06, 0.51], knL: [0.06, 0.73], anL: [0.1, 0.95], knR: [-0.03, 0.72, -0.04], anR: [-0.02, 0.95] }) },
-  { id: 'd-ngoi', ten: 'Ngồi bó gối', d: { head: [0, 0.3], yaw: 20, tilt: 6, pitch: 8,
-    shL: [0.1, 0.41], shR: [-0.1, 0.41], hipL: [0.07, 0.8], hipR: [-0.07, 0.8],
-    knL: [0.08, 0.53, -0.18], knR: [-0.08, 0.53, -0.18], anL: [0.07, 0.86, -0.25], anR: [-0.07, 0.86, -0.25],
-    elL: [0.16, 0.56, -0.12], wrL: [0.01, 0.6, -0.26], elR: [-0.16, 0.56, -0.12], wrR: [-0.01, 0.61, -0.26] } },
-  { id: 'd-cheo', ten: 'Bắt chéo chân', d: base({ yaw: 20, tilt: 5,
-    elL: [0.17, 0.38], wrL: [0.09, 0.51], elR: [-0.17, 0.38], wrR: [-0.09, 0.51],
-    hipL: [0.07, 0.52], hipR: [-0.09, 0.53],
-    knL: [-0.02, 0.73, -0.04], anL: [-0.09, 0.95, -0.02], knR: [-0.07, 0.73], anR: [-0.04, 0.95] }) },
-].map((p) => ({ ...p, ...place(build(p.d)), preset: true }));
+// ---------- dáng có sẵn ----------
+// Chưa có dáng soạn sẵn: dáng có sẵn được nạp từ poses/poses.json (cùng dạng dáng lấy từ ảnh mẫu: viền + khớp + góc máy),
+// có thể kèm steps / tip soạn tay. Người dùng tự thêm dáng bằng nút "Thêm".
+export const POSES = [];
 
 // ---------- đọc dáng: lời hướng dẫn từng bộ phận ----------
 const vis = (p, k) => !p.vis || p.vis[k];
@@ -431,56 +336,7 @@ function solve3(A, b) {
 
 // ---------- hướng dẫn soạn sẵn cho dáng có sẵn ----------
 // steps: làm theo thứ tự (chân → thân → tay → đầu → mắt), side: L/R/C để tô màu. cam: tầm máy (at: 0 đỉnh đầu … 1 bàn chân) + độ chúc (+ xuống).
-export const GUIDE = {
-  'd-thang': { cam: { at: 0.5, pitch: -3 }, tip: 'Thả lỏng vai, hít nhẹ rồi thở ra ngay trước khi bấm – vai sẽ hạ tự nhiên.', steps: [
-    ['C', 'Hai chân', 'đứng rộng bằng hông, mũi chân hơi chĩa ra'], ['L', 'Chân trái', 'chùng gối rất nhẹ, không khoá thẳng gối'],
-    ['C', 'Thân', 'thẳng mặt về máy, ưỡn ngực nhẹ, hạ vai'], ['L', 'Tay trái', 'thả xuôi, cách người một nắm tay'], ['R', 'Tay phải', 'thả xuôi, ngón tay khép mềm'],
-    ['C', 'Đầu', 'đưa cằm ra trước rồi hạ nhẹ (cổ không bị ngắn)'], ['C', 'Mắt', 'nhìn thẳng ống kính']] },
-  'd-tui': { cam: { at: 0.55, pitch: -4 }, tip: 'Chỉ đút ngón cái hoặc nửa bàn tay vào túi, để khuỷu tay mở – nhìn tự nhiên hơn đút cả bàn.', steps: [
-    ['R', 'Chân phải', 'trụ, dồn trọng tâm'], ['L', 'Chân trái', 'chùng gối, mũi chân chĩa ra ngoài, gối hướng vào trong'],
-    ['C', 'Thân', 'xoay nhẹ ~20° sang phải, hông đẩy về chân trụ'], ['L', 'Tay trái', 'đút túi quần (nửa bàn tay), khuỷu mở ra'], ['R', 'Tay phải', 'thả lỏng hoặc cầm điện thoại / túi'],
-    ['C', 'Đầu', 'quay mặt sang trái ~25°, hơi nghiêng'], ['C', 'Mắt', 'nhìn theo hướng mặt, ra xa']] },
-  'd-hong': { cam: { at: 0.5, pitch: -3 }, tip: 'Tay chống hông đặt cao ở eo (không phải ở hông) để eo trông nhỏ, khuỷu kéo hơi ra sau.', steps: [
-    ['R', 'Chân phải', 'trụ, dồn trọng tâm'], ['L', 'Chân trái', 'bước ra trước nửa bước, mũi chân hướng máy'],
-    ['C', 'Thân', 'xoay 3/4 (~30°), vai phải gần máy'], ['L', 'Tay trái', 'chống eo, khuỷu mở ra ngoài, kéo nhẹ ra sau'], ['R', 'Tay phải', 'thả lỏng xuôi theo người'],
-    ['C', 'Đầu', 'quay về phía máy, nghiêng nhẹ về vai phải'], ['C', 'Mắt', 'nhìn thẳng ống kính']] },
-  'd-khoanh': { cam: { at: 0.4, pitch: -2 }, tip: 'Khoanh lỏng, để lộ ngón tay trên bắp tay; đừng siết chặt kẻo vai nhô lên.', steps: [
-    ['C', 'Hai chân', 'đứng rộng bằng vai, trọng tâm đều'], ['C', 'Thân', 'thẳng mặt về máy, lưng thẳng'],
-    ['L', 'Tay trái', 'vắt ngang trước ngực, bàn tay đặt lên bắp tay phải'], ['R', 'Tay phải', 'vắt ngang dưới tay trái, bàn tay kẹp nhẹ bắp tay trái'],
-    ['C', 'Đầu', 'ngẩng cằm nhẹ'], ['C', 'Mắt', 'nhìn thẳng ống kính, tự tin']] },
-  'd-toc': { cam: { at: 0.35, pitch: -2 }, tip: 'Vuốt chậm và bấm liên tục (chụp liên tiếp) – chọn khung tóc bay đẹp nhất.', steps: [
-    ['L', 'Chân trái', 'trụ'], ['R', 'Chân phải', 'chùng gối, đặt chéo nhẹ trước chân trái'],
-    ['C', 'Thân', 'xoay nhẹ sang phải'], ['R', 'Tay phải', 'đưa lên vuốt tóc ra sau, khuỷu chĩa lên cao'], ['L', 'Tay trái', 'thả lỏng'],
-    ['C', 'Đầu', 'nghiêng về vai phải, cằm hơi cúi'], ['C', 'Mắt', 'nhìn xuống hoặc liếc ra xa']] },
-  'd-34': { cam: { at: 0.5, pitch: -3 }, tip: 'Góc 3/4 làm người trông thon hơn đứng thẳng mặt – xoay hông trước, vai theo sau.', steps: [
-    ['R', 'Chân phải', 'ở sau, trụ'], ['L', 'Chân trái', 'ở trước, mũi chân chĩa về máy'],
-    ['C', 'Thân', 'xoay ~45°, vai trái gần máy'], ['L', 'Tay trái', 'thả xuôi, sát người'], ['R', 'Tay phải', 'thả xuôi phía sau'],
-    ['C', 'Đầu', 'quay mặt về máy nhiều hơn thân'], ['C', 'Mắt', 'nhìn ống kính']] },
-  'd-buoc': { cam: { at: 0.7, pitch: -6 }, tip: 'Đi thật chậm qua lại 3–4 lần, chụp liên tiếp; chọn khung chân trước vừa chạm đất.', steps: [
-    ['L', 'Chân trái', 'bước dài về trước, gót chạm đất'], ['R', 'Chân phải', 'ở sau, nhấc gót'],
-    ['C', 'Thân', 'thẳng, hơi xoay theo bước'], ['L', 'Tay trái', 'vung nhẹ ra sau'], ['R', 'Tay phải', 'vung nhẹ ra trước'],
-    ['C', 'Đầu', 'quay sang trái ~40°'], ['C', 'Mắt', 'nhìn về hướng đi, không nhìn máy']] },
-  'd-ngoai': { cam: { at: 0.45, pitch: -3 }, tip: 'Quay lưng trước, rồi chỉ xoay đầu + vai lại – đừng xoay cả người.', steps: [
-    ['C', 'Hai chân', 'quay lưng về máy, đứng tự nhiên'], ['C', 'Thân', 'quay lưng, vai trái xoay nhẹ về máy'],
-    ['L', 'Tay trái', 'thả lỏng'], ['R', 'Tay phải', 'thả lỏng'],
-    ['C', 'Đầu', 'ngoái qua vai trái nhìn lại'], ['C', 'Mắt', 'liếc về ống kính']] },
-  'd-cam': { cam: { at: 0.25, pitch: 0 }, tip: 'Tay chạm cằm thật nhẹ, không tì mặt lên tay (mặt sẽ bị đẩy lệch).', steps: [
-    ['C', 'Hai chân', 'đứng thả lỏng, trọng tâm chân phải'], ['C', 'Thân', 'xoay nhẹ, hơi đổ về trước'],
-    ['L', 'Tay trái', 'vắt ngang bụng, đỡ khuỷu tay phải'], ['R', 'Tay phải', 'gập khuỷu, đầu ngón tay chạm nhẹ cằm'],
-    ['C', 'Đầu', 'cúi nhẹ, quay sang phải ~10°'], ['C', 'Mắt', 'nhìn thẳng ống kính']] },
-  'd-sauDau': { cam: { at: 0.45, pitch: -4 }, tip: 'Khuỷu mở rộng ra hai bên, không khép vào mặt; ưỡn ngực nhẹ.', steps: [
-    ['R', 'Chân phải', 'trụ'], ['L', 'Chân trái', 'chùng gối, mũi chân ra ngoài'],
-    ['C', 'Thân', 'thẳng mặt về máy, ưỡn ngực'], ['L', 'Tay trái', 'đặt sau gáy, khuỷu mở rộng'], ['R', 'Tay phải', 'đặt sau gáy, khuỷu mở rộng'],
-    ['C', 'Đầu', 'ngẩng cằm nhẹ'], ['C', 'Mắt', 'nhìn lên hoặc nhắm hờ']] },
-  'd-ngoi': { cam: { at: 0.55, pitch: 2 }, tip: 'Ngồi sát mép, lưng thẳng; người chụp hạ thấp xuống ngang vai người ngồi.', steps: [
-    ['C', 'Hai chân', 'ngồi co hai gối lên trước ngực, bàn chân sát nhau'], ['C', 'Thân', 'lưng thẳng, xoay nhẹ ~20°'],
-    ['L', 'Tay trái', 'ôm vòng trước gối'], ['R', 'Tay phải', 'ôm vòng trước gối, nắm cổ tay trái'],
-    ['C', 'Đầu', 'tựa nhẹ lên gối hoặc nghiêng về vai trái'], ['C', 'Mắt', 'nhìn ống kính']] },
-  'd-cheo': { cam: { at: 0.6, pitch: -4 }, tip: 'Bắt chéo ở cổ chân chứ không ở đầu gối – chân trông dài và thon hơn.', steps: [
-    ['R', 'Chân phải', 'trụ, dồn trọng tâm'], ['L', 'Chân trái', 'bắt chéo qua trước chân phải, mũi chân chạm đất'],
-    ['C', 'Thân', 'xoay nhẹ ~20°, hông đẩy về chân trụ'], ['L', 'Tay trái', 'thả lỏng hoặc cầm túi'], ['R', 'Tay phải', 'thả lỏng'],
-    ['C', 'Đầu', 'nghiêng nhẹ về vai trái'], ['C', 'Mắt', 'nhìn thẳng ống kính']] },
-};
+export const GUIDE = {};
 /** Thứ tự làm theo cho người mẫu (chân → thân → tay → đầu → mắt) từ describe(). */
 export function steps(p) {
   const rows = describe(p), rank = (r) => r.part.startsWith('Chân') ? 0 : r.part === 'Thân' ? 1 : r.part.startsWith('Tay') ? 2 : r.part === 'Đầu' ? 3 : 4;
