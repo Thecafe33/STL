@@ -856,7 +856,9 @@ let refPanel = 0;
 const sidePanel = () => matchMedia('(orientation: landscape) and (min-width: 820px)').matches;
 function updateDock() {
   const vw = $('#viewer');
-  const dock = sidePanel() ? 0 : Math.max(0, vw.getBoundingClientRect().bottom - $('.panel').getBoundingClientRect().top);
+  // bảng đang chạy hiệu ứng co/giãn: lấy luôn vị trí đích để ảnh chuyển một lần, không giật theo từng khung hình
+  const pb = $('.panel-body'), grow = pb._h1 != null ? pb._h1 - pb.getBoundingClientRect().height : 0;
+  const dock = sidePanel() ? 0 : Math.max(0, vw.getBoundingClientRect().bottom - $('.panel').getBoundingClientRect().top + grow);
   vw.style.setProperty('--dock', dock + 'px');
   return dock;
 }
@@ -872,17 +874,13 @@ function viewArea() {
 }
 /**
  * Khung ảnh cho vùng W×H (hệ F) ở mức zoom z.
- * Lớp nền (máy dọc): vừa cả màn hình, căn giữa; phóng to thì khung lớn tới khi phủ kín màn hình.
+ * Máy dọc: không hộp bo góc, vừa phần trống giữa header và bảng (sát mép trái/phải); phóng to thì
+ * khung lớn ra tới khi phủ kín vùng phía trên bảng. Thu nhỏ bảng → vùng đó rộng ra.
  * Bảng bên (máy ngang) / tab Cắt: nằm gọn dưới header, phía trên bảng.
  */
 function frameRect(W, H, z = 1, crop = false) {
   const a = viewArea();
-  if (a.bg && !crop) {
-    const sc = Math.min(a.sw / W, a.full / H) * z;
-    const fw = Math.min(a.sw, W * sc), fh = Math.min(a.full, H * sc);
-    return { ...a, fw, fh, sc, left: (a.sw - fw) / 2, top: (a.full - fh) / 2, w: fw / sc, h: fh / sc };
-  }
-  const mx = crop ? 26 : 12, my = crop ? 14 : 0;
+  const mx = crop ? 26 : a.bg ? 0 : 12, my = crop ? 14 : 0;
   const sc = Math.min((a.sw - 2 * mx) / W, (a.avail - 2 * my) / H) * z;
   const fw = Math.min(a.sw, W * sc), fh = Math.min(a.sh, H * sc);
   const left = (a.sw - fw) / 2, top = fh <= a.avail ? a.hdr + (a.avail - fh) / 2 : a.sh - fh;
@@ -1632,16 +1630,17 @@ function showHint(key, text) {
 // ---------- tab ----------
 /** Bảng công cụ đổi chiều cao từ từ (ảnh phía trên co giãn theo, vẽ lại mỗi khung hình qua ResizeObserver). */
 function animatePanel(pb, h0) {
-  pb.style.transition = 'none'; pb.style.height = '';
+  pb.style.transition = 'none'; pb.style.height = ''; pb._h1 = null;
   const h1 = pb.getBoundingClientRect().height;
   if (Math.abs(h1 - h0) < 1 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  pb._h1 = h1;
   pb.style.height = h0 + 'px'; pb.style.overflow = 'hidden';
   void pb.offsetHeight;
   pb.style.transition = 'height 0.32s cubic-bezier(0.2, 0.8, 0.2, 1)'; pb.style.height = h1 + 'px';
   const done = (e) => {
     if (e && e.target !== pb) return;
     pb.removeEventListener('transitionend', done); clearTimeout(tm);
-    pb.style.transition = ''; pb.style.height = ''; pb.style.overflow = '';
+    pb.style.transition = ''; pb.style.height = ''; pb.style.overflow = ''; pb._h1 = null;
   };
   const tm = setTimeout(done, 450);
   pb.addEventListener('transitionend', done);
@@ -1651,9 +1650,10 @@ function animatePanel(pb, h0) {
 function initTabs() {
   for (const t of $$('.tab-btn')) {
     t.addEventListener('click', () => {
+      if (document.body.classList.contains('panel-min')) { if (t.dataset.tab === state.tab) { setCollapsed(false); return; } document.body.classList.remove('panel-min'); syncCollapseBtn(); }
       if (t.dataset.tab === state.tab) return;
       if (state.tab === 'tab-crop' && t.dataset.tab !== 'tab-crop' && state.full) resetZoom();
-      const pb = $('.panel-body'), h0 = pb.getBoundingClientRect().height, fr0 = $('#frame').getBoundingClientRect();
+      const pb = $('.panel-body'), h0 = pb.getBoundingClientRect().height;
       state.tab = t.dataset.tab;
       for (const b of $$('.tab-btn')) b.setAttribute('aria-selected', String(b === t));
       for (const p of $$('.tab-panel')) p.hidden = p.id !== state.tab;
@@ -1664,10 +1664,31 @@ function initTabs() {
       layoutSplit(); layoutFocus(state.tab === 'tab-bokeh');
       requestAnimationFrame(() => {
         [dialI, dialA, dialS, dialB, dialSkin].forEach((d) => d?.draw()); tiltCards();
-        fitCanvas(); draw(); morphFrame(fr0);
+        refit(); draw();
       });
     });
   }
+}
+/** Thu nhỏ bảng công cụ (chỉ còn thanh tab) để xem ảnh rộng hơn. */
+function setCollapsed(on) {
+  const pb = $('.panel-body');
+  if (on === document.body.classList.contains('panel-min')) return;
+  const h0 = pb.getBoundingClientRect().height;
+  document.body.classList.toggle('panel-min', on);
+  syncCollapseBtn(); animatePanel(pb, h0);
+}
+function syncCollapseBtn() {
+  const b = $('#btn-collapse'), on = document.body.classList.contains('panel-min');
+  if (!b) return;
+  b.setAttribute('aria-expanded', String(!on)); b.title = on ? 'Mở bảng công cụ' : 'Thu nhỏ bảng công cụ';
+  b.setAttribute('aria-label', b.title);
+}
+/** Bảng đổi chiều cao → khung ảnh vừa lại phần trống phía trên, trượt mượt. */
+function refit() {
+  if (!state.preview) return;
+  const fr = $('#frame'), r0 = fr.getBoundingClientRect(), k0 = fr.style.cssText;
+  fitCanvas();
+  if (fr.style.cssText !== k0) { draw(); morphFrame(r0); } else syncUpLoupe();
 }
 /** Khung ảnh đổi cỡ/vị trí (vào/ra tab Cắt): trượt mượt từ chỗ cũ sang chỗ mới thay vì nhảy. */
 function morphFrame(r0) {
@@ -2094,7 +2115,9 @@ async function main() {
   $('#look-note').addEventListener('click', (e) => e.currentTarget.classList.toggle('expanded'));
   new ResizeObserver(() => { fitCanvas(); draw(); }).observe($('#viewer'));
   // bảng co giãn khi đổi tab: chỉ dời các thanh nổi theo mép bảng; ảnh nền không đổi (trừ tab Cắt)
-  new ResizeObserver(() => { if (!state.preview) return; if (state.tab === 'tab-crop' && !sidePanel()) fitCanvas(); else { updateDock(); syncUpLoupe(); } }).observe($('.panel'));
+  new ResizeObserver(refit).observe($('.panel'));
+  $('#btn-collapse')?.addEventListener('click', () => setCollapsed(!document.body.classList.contains('panel-min')));
+  syncCollapseBtn();
   addEventListener('resize', () => { refPanel = 0; });   // xoay máy / đổi cỡ cửa sổ: đo lại
 
   // danh sách màu dựng trước mọi thứ khác có thể lỗi / chờ lâu (kiểm tra mô-đun AI…)
