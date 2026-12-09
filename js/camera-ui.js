@@ -26,6 +26,7 @@ const r1 = (v) => Math.round(v * 10) / 10;
 const ICON = {
   close: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   grid: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><path d="M9.2 3.5v17M14.8 3.5v17M3.5 9.2h17M3.5 14.8h17"/></svg>',
+  timer: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 2M9.5 2.5h5"/></svg>',
   torch: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M13 2 5 13.5h6L10 22l8-11.5h-6L13 2Z"/></svg>',
   ai: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="5" r="2.2"/><path d="M12 8v6l-3.2 6M12 14l3.2 6M7 10.5l5-1.8 5 1.8"/></svg>',
   flipCam: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 20v-4h-4"/></svg>',
@@ -40,8 +41,9 @@ export function createCamera(deps) {
   let sens = { pitch: null, roll: null, ok: false }, sensSign = 1, raf = 0, aiBusy = false, aiTimer = 0, lastLive = null, guideTab = 'mau';
   let lookId = null, gl = null, glCv = null, lutsIn = new Set(), tab = 'mau', hintAt = 0, hintTxt = '';
   let tune = { k: 100, exp: 0, temp: 0 }, adv = false, pad = null, tempS = null, capR = null, padT = 0;
-  try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); ratioI = s.ratioI || 0; grid = s.grid ?? true; poseId = s.poseId || null; lookId = s.lookId || null; tab = s.tab === 'dang' ? 'dang' : 'mau'; adv = !!s.adv; if (s.tune) tune = { ...tune, ...s.tune }; } catch { /* bỏ qua */ }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ratioI, grid, poseId, lookId, tab, adv, tune })); } catch { /* bỏ qua */ } };
+  let timer = 0, countT = 0, caps = {}, af = { ev: 0, lock: false, t: 0 }, focusEl = null, countEl = null;
+  try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); ratioI = s.ratioI || 0; grid = s.grid ?? true; poseId = s.poseId || null; lookId = s.lookId || null; tab = s.tab === 'dang' ? 'dang' : 'mau'; adv = !!s.adv; timer = [0, 3, 10].includes(s.timer) ? s.timer : 0; if (s.tune) tune = { ...tune, ...s.tune }; } catch { /* bỏ qua */ }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ratioI, grid, poseId, lookId, tab, adv, tune, timer })); } catch { /* bỏ qua */ } };
 
   const poses = () => deps.listPoses();
   const cur = () => poses().find((t) => t.id === poseId) || null;
@@ -57,6 +59,7 @@ export function createCamera(deps) {
         <div class="cam-top-r">
           <button class="cam-ic cam-txt" data-a="ratio" aria-label="Tỉ lệ khung"></button>
           <button class="cam-ic" data-a="grid" aria-label="Lưới" aria-pressed="false">${ICON.grid}</button>
+          <button class="cam-ic cam-timer" data-a="timer" aria-label="Hẹn giờ chụp" aria-pressed="false">${ICON.timer}<b></b></button>
           <button class="cam-ic" data-a="torch" aria-label="Đèn" aria-pressed="false" hidden>${ICON.torch}</button>
           <button class="cam-ic" data-a="ai" aria-label="AI so dáng trực tiếp" aria-pressed="false" title="AI so dáng trực tiếp">${ICON.ai}</button>
         </div>
@@ -70,6 +73,8 @@ export function createCamera(deps) {
         <div class="cam-meter" aria-hidden="true"><span class="cm-t"></span><span class="cm-c"></span></div>
         <div class="cam-hint" aria-live="polite" hidden></div>
         <div class="cam-zoom"></div>
+        <div class="cam-focus" hidden><i class="cf-ring"></i><span class="cf-sun"><i></i></span><span class="cf-lab"></span></div>
+        <div class="cam-count" hidden></div>
       </div>
       <div class="cam-bottom">
         <div class="cam-strip cam-looks"></div>
@@ -101,7 +106,9 @@ export function createCamera(deps) {
     ov = root.querySelector('.cam-ov'); live = root.querySelector('.cam-live'); hint = root.querySelector('.cam-hint');
     strip = root.querySelector('.cam-poses'); sheet = root.querySelector('.cam-sheet'); thumb = root.querySelector('.cam-thumb');
     meter = root.querySelector('.cam-meter'); glCv = root.querySelector('.cam-gl');
+    focusEl = root.querySelector('.cam-focus'); countEl = root.querySelector('.cam-count');
     root.addEventListener('click', onClick);
+    initFocus();
     root.querySelector('.cam-file').addEventListener('change', async (e) => {
       const f = e.target.files?.[0]; e.target.value = '';
       if (!f) return;
@@ -122,7 +129,8 @@ export function createCamera(deps) {
     else if (a === 'ai') toggleAi();
     else if (a === 'flip') { flip = !flip; syncBtns(); refresh(); }
     else if (a === 'guide') openSheet();
-    else if (a === 'shot') shoot();
+    else if (a === 'shot') shutter();
+    else if (a === 'timer') { timer = timer === 0 ? 3 : timer === 3 ? 10 : 0; save(); syncBtns(); deps.toast(timer ? `Hẹn giờ ${timer} giây` : 'Tắt hẹn giờ', 1200); }
     else if (a === 'switch') { facing = facing === 'environment' ? 'user' : 'environment'; start(); }
     else if (a === 'thumb') finish();
     else if (a === 'pose') { poseId = b.dataset.id || null; flip = false; save(); renderStrip(); refresh(); }
@@ -141,6 +149,7 @@ export function createCamera(deps) {
     root.querySelector('[data-a="ratio"]').textContent = `${w}:${h}`;
     root.querySelector('[data-a="grid"]').setAttribute('aria-pressed', String(grid));
     root.querySelector('[data-a="torch"]').setAttribute('aria-pressed', String(torch));
+    const tb = root.querySelector('[data-a="timer"]'); tb.setAttribute('aria-pressed', String(timer > 0)); tb.querySelector('b').textContent = timer ? timer + 's' : '';
     root.querySelector('[data-a="ai"]').setAttribute('aria-pressed', String(aiOn));
     root.querySelector('[data-a="flip"]').setAttribute('aria-pressed', String(flip));
     root.querySelector('[data-a="flip"]').hidden = tab !== 'dang' || !cur();
@@ -186,8 +195,9 @@ export function createCamera(deps) {
     track = stream.getVideoTracks()[0];
     video.srcObject = stream;
     await video.play().catch(() => {});
-    let caps = {};
+    caps = {};
     try { caps = track.getCapabilities?.() || {}; } catch { caps = {}; }
+    af = { ev: 0, lock: false, t: 0 }; focusEl.hidden = true;
     root.querySelector('[data-a="torch"]').hidden = !caps.torch;
     zoomCaps = caps.zoom || null; zoom = track.getSettings?.().zoom || 1;
     renderZoom(); torch = false; syncBtns(); layout();
@@ -343,6 +353,109 @@ export function createCamera(deps) {
     for (const it of c.items) if (it.ok === false && msgs.length < 3) msgs.push(`${it.part}: ${it.text}`);
     return { msgs, score: c.score };
   }
+
+  // ---------- chạm lấy nét / đo sáng ----------
+  // Chạm: lấy nét + đo sáng tại điểm đó. Giữ ~0,6 giây: khoá nét và sáng (KHOÁ AE/AF). Sau khi chạm, kéo dọc để chỉnh bù sáng (☀).
+  function initFocus() {
+    let p0 = null, longT = 0, drag = false, ev0 = 0;
+    const evCap = () => caps.exposureCompensation && caps.exposureCompensation.max > caps.exposureCompensation.min ? caps.exposureCompensation : null;
+    frame.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button') || !e.isPrimary) return;
+      p0 = { x: e.clientX, y: e.clientY, t: performance.now() }; drag = false; ev0 = af.ev;
+      clearTimeout(longT);
+      longT = setTimeout(() => { if (p0 && !drag) { const q = p0; p0 = null; focusAt(q.x, q.y, true); } }, 600);
+    });
+    frame.addEventListener('pointermove', (e) => {
+      if (!p0) return;
+      const dx = e.clientX - p0.x, dy = e.clientY - p0.y;
+      // kéo dọc khi đang có vòng lấy nét = chỉnh bù sáng
+      if (!drag && Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx) && !focusEl.hidden && evCap()) { drag = true; clearTimeout(longT); frame.setPointerCapture?.(e.pointerId); }
+      else if (!drag && Math.hypot(dx, dy) > 12) { clearTimeout(longT); p0 = null; return; }
+      if (drag) {
+        const c = evCap(), span = c.max - c.min, step = c.step || 0.1;
+        const v = Math.max(c.min, Math.min(c.max, Math.round((ev0 - (dy / frame.clientHeight) * span * 1.2) / step) * step));
+        if (v !== af.ev) { af.ev = v; setEv(v); }
+        showFocus();
+      }
+    });
+    const up = () => {
+      clearTimeout(longT);
+      if (p0 && !drag && performance.now() - p0.t < 600) focusAt(p0.x, p0.y, false);
+      p0 = null; drag = false;
+    };
+    frame.addEventListener('pointerup', up);
+    frame.addEventListener('pointercancel', () => { clearTimeout(longT); p0 = null; drag = false; });
+  }
+  let evBusy = false, evNext = null;
+  async function setEv(v) {
+    if (evBusy) { evNext = v; return; }
+    evBusy = true;
+    try { await track?.applyConstraints({ advanced: [{ exposureCompensation: v }] }); } catch { /* bỏ qua */ }
+    evBusy = false;
+    if (evNext != null) { const n = evNext; evNext = null; setEv(n); }
+  }
+  /** Điểm trên màn hình → toạ độ 0..1 trong khung hình camera (tính phần cắt khi phủ khung và ảnh lật của camera trước). */
+  function toVideo(cx, cy) {
+    const b = frame.getBoundingClientRect(), vw = video.videoWidth || 1, vh = video.videoHeight || 1, r = cropRect(vw, vh);
+    let fx = (cx - b.left) / b.width; const fy = (cy - b.top) / b.height;
+    if (facing === 'user') fx = 1 - fx;
+    return { x: Math.min(1, Math.max(0, (r.x + fx * r.w) / vw)), y: Math.min(1, Math.max(0, (r.y + fy * r.h) / vh)) };
+  }
+  async function focusAt(cx, cy, lock) {
+    if (!track) return;
+    const b = frame.getBoundingClientRect();
+    focusEl.style.left = (cx - b.left) + 'px'; focusEl.style.top = (cy - b.top) + 'px';
+    af.lock = lock; af.ev = 0;
+    focusEl.classList.remove('go'); void focusEl.offsetWidth; focusEl.classList.add('go');
+    showFocus();
+    navigator.vibrate?.(lock ? 25 : 8);
+    const fm = caps.focusMode || [], em = caps.exposureMode || [], pt = toVideo(cx, cy);
+    const c = {};
+    if (navigator.mediaDevices.getSupportedConstraints?.().pointsOfInterest) c.pointsOfInterest = [pt];
+    if (fm.includes('single-shot')) c.focusMode = 'single-shot'; else if (fm.includes('continuous')) c.focusMode = 'continuous';
+    if (em.includes('continuous')) c.exposureMode = 'continuous';
+    if (caps.exposureCompensation) c.exposureCompensation = 0;
+    try { await track.applyConstraints({ advanced: [c] }); } catch { try { if (c.pointsOfInterest) await track.applyConstraints({ advanced: [{ pointsOfInterest: [pt] }] }); } catch { /* máy không hỗ trợ */ } }
+    if (!lock) return;
+    // khoá: đợi máy lấy nét / đo sáng xong rồi giữ nguyên thông số hiện tại
+    await new Promise((ok) => setTimeout(ok, 700));
+    if (!af.lock || !track) return;
+    const st = track.getSettings?.() || {}, k = {};
+    if (fm.includes('manual') && st.focusDistance != null) { k.focusMode = 'manual'; k.focusDistance = st.focusDistance; }
+    if (em.includes('manual') && st.exposureTime) { k.exposureMode = 'manual'; k.exposureTime = st.exposureTime; if (st.iso) k.iso = st.iso; }
+    if (!Object.keys(k).length) { deps.toast('Máy không cho khoá nét/sáng từ trình duyệt – chỉ lấy nét tại điểm chạm', 2500); af.lock = false; showFocus(); return; }
+    try { await track.applyConstraints({ advanced: [k] }); } catch { af.lock = false; showFocus(); }
+  }
+  function showFocus() {
+    focusEl.hidden = false;
+    focusEl.classList.toggle('lock', af.lock);
+    const c = caps.exposureCompensation;
+    focusEl.querySelector('.cf-sun').hidden = !(c && c.max > c.min);
+    if (c && c.max > c.min) focusEl.querySelector('.cf-sun i').style.top = (100 - ((af.ev - c.min) / (c.max - c.min)) * 100) + '%';
+    focusEl.querySelector('.cf-lab').textContent = af.lock ? 'KHOÁ AE/AF' : af.ev ? (af.ev > 0 ? '+' : '') + af.ev.toFixed(1) : '';
+    af.t = performance.now();
+    clearTimeout(showFocus.t);
+    // không khoá: mờ dần sau 3 giây; khoá: giữ (mờ nhẹ)
+    showFocus.t = setTimeout(() => { if (af.lock) focusEl.classList.add('dim'); else focusEl.hidden = true; }, 3000);
+    focusEl.classList.remove('dim');
+  }
+
+  // ---------- hẹn giờ ----------
+  function shutter() {
+    if (countT) { clearInterval(countT); countT = 0; countEl.hidden = true; deps.toast('Đã huỷ hẹn giờ', 1200); syncCount(); return; }
+    if (!timer) { shoot(); return; }
+    let n = timer;
+    countEl.hidden = false; countEl.textContent = n;
+    navigator.vibrate?.(10);
+    countT = setInterval(() => {
+      n--;
+      if (n <= 0) { clearInterval(countT); countT = 0; countEl.hidden = true; syncCount(); shoot(); return; }
+      countEl.textContent = n; countEl.classList.remove('tick'); void countEl.offsetWidth; countEl.classList.add('tick');
+      if (n <= 3) navigator.vibrate?.(10);
+    }, 1000);
+    syncCount();
+  }
+  function syncCount() { root.querySelector('.cam-shutter').classList.toggle('counting', !!countT); }
 
   // ---------- chụp ----------
   /** Vùng video (px) đúng phần đang thấy trong khung (video phủ kín khung, cắt giữa). */
@@ -542,6 +655,7 @@ export function createCamera(deps) {
     syncAdv();
   }
   function close() {
+    if (countT) { clearInterval(countT); countT = 0; countEl.hidden = true; syncCount(); }
     aiOn = false; clearTimeout(aiTimer); lastLive = null;
     stopStream(); sensors(false); cancelAnimationFrame(raf);
     if (root) root.hidden = true;
