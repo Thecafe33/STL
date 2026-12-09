@@ -1642,7 +1642,7 @@ function initTabs() {
     t.addEventListener('click', () => {
       if (t.dataset.tab === state.tab) return;
       if (state.tab === 'tab-crop' && t.dataset.tab !== 'tab-crop' && state.full) resetZoom();
-      const pb = $('.panel-body'), h0 = pb.getBoundingClientRect().height;
+      const pb = $('.panel-body'), h0 = pb.getBoundingClientRect().height, fr0 = $('#frame').getBoundingClientRect();
       state.tab = t.dataset.tab;
       for (const b of $$('.tab-btn')) b.setAttribute('aria-selected', String(b === t));
       for (const p of $$('.tab-panel')) p.hidden = p.id !== state.tab;
@@ -1653,10 +1653,22 @@ function initTabs() {
       layoutSplit(); layoutFocus(state.tab === 'tab-bokeh');
       requestAnimationFrame(() => {
         [dialI, dialA, dialS, dialB, dialSkin].forEach((d) => d?.draw()); tiltCards();
-        fitCanvas(); draw();
+        fitCanvas(); draw(); morphFrame(fr0);
       });
     });
   }
+}
+/** Khung ảnh đổi cỡ/vị trí (vào/ra tab Cắt): trượt mượt từ chỗ cũ sang chỗ mới thay vì nhảy. */
+function morphFrame(r0) {
+  const fr = $('#frame'), r1 = fr.getBoundingClientRect();
+  if (!r0.width || !r1.width || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (Math.abs(r0.left - r1.left) + Math.abs(r0.top - r1.top) + Math.abs(r0.width - r1.width) + Math.abs(r0.height - r1.height) < 2) return;
+  fr.style.transition = 'none'; fr.style.transformOrigin = '0 0';
+  fr.style.transform = `translate(${r0.left - r1.left}px, ${r0.top - r1.top}px) scale(${r0.width / r1.width}, ${r0.height / r1.height})`;
+  void fr.offsetWidth;
+  fr.style.transition = 'transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1)'; fr.style.transform = '';
+  clearTimeout(morphFrame.t);
+  morphFrame.t = setTimeout(() => { fr.style.transition = ''; fr.style.transformOrigin = ''; }, 360);
 }
 
 // ---------- cử chỉ trên ảnh: giữ để xem gốc, chụm để zoom, kéo để di chuyển, chạm đúp ----------
