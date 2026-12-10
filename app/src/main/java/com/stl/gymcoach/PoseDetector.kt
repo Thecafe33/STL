@@ -8,6 +8,7 @@ import androidx.camera.core.ImageProxy
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.framework.image.MPImage
 import com.google.mediapipe.tasks.core.BaseOptions
+import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarkerResult
@@ -35,9 +36,24 @@ class PoseDetector(
     private val landmarker: PoseLandmarker
     private var lastTimestamp = 0L
 
+    /** true nếu đang chạy trên GPU (tiết kiệm pin hơn CPU), false nếu máy không hỗ trợ và phải dùng CPU. */
+    val usingGpu: Boolean
+
     init {
+        // Ưu tiên GPU: nhanh và đỡ tốn pin hơn. Máy không hỗ trợ thì quay về CPU.
+        var gpu = true
+        landmarker = try {
+            create(context, Delegate.GPU)
+        } catch (e: Exception) {
+            gpu = false
+            create(context, Delegate.CPU)
+        }
+        usingGpu = gpu
+    }
+
+    private fun create(context: Context, delegate: Delegate): PoseLandmarker {
         val options = PoseLandmarker.PoseLandmarkerOptions.builder()
-            .setBaseOptions(BaseOptions.builder().setModelAssetPath(MODEL_ASSET).build())
+            .setBaseOptions(BaseOptions.builder().setModelAssetPath(MODEL_ASSET).setDelegate(delegate).build())
             .setRunningMode(RunningMode.LIVE_STREAM)
             .setNumPoses(1)
             .setMinPoseDetectionConfidence(0.5f)
@@ -46,7 +62,7 @@ class PoseDetector(
             .setResultListener(this::handleResult)
             .setErrorListener { e -> onError(e.message ?: e.toString()) }
             .build()
-        landmarker = PoseLandmarker.createFromOptions(context, options)
+        return PoseLandmarker.createFromOptions(context, options)
     }
 
     /** Gọi từ luồng phân tích ảnh của CameraX. Luôn đóng [image]. */
@@ -86,6 +102,8 @@ class PoseDetector(
                         visibility = lm.visibility().orElse(0f),
                     )
                 },
+                frameWidth = w.toFloat(),
+                frameHeight = h.toFloat(),
             )
         }
         onResult(PoseFrame(pose, w, h, result.timestampMs()))

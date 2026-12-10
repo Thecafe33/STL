@@ -3,6 +3,8 @@ package com.stl.gymcoach
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.SystemClock
+import android.util.Size
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -11,6 +13,7 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -34,6 +37,10 @@ class WorkoutActivity : AppCompatActivity() {
 
     private var useFrontCamera = true
     private var lastIssueState = false
+
+    // Tiết kiệm pin: chỉ phân tích ~15 khung/giây, và giảm còn ~3 khung/giây khi lâu không thấy người.
+    @Volatile private var lastPersonSeenMs = SystemClock.uptimeMillis()
+    private var lastAnalyzedMs = 0L
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -114,15 +121,30 @@ class WorkoutActivity : AppCompatActivity() {
                 .also { it.setSurfaceProvider(binding.preview.surfaceProvider) }
 
             val mirror = useFrontCamera
+            // Ảnh phân tích nhỏ (khoảng 640x480) là đủ cho nhận diện tư thế và đỡ tốn pin hơn nhiều so với độ phân giải cao.
+            val analysisSize = ResolutionSelector.Builder()
+                .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                .setResolutionStrategy(
+                    ResolutionStrategy(Size(640, 480), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER),
+                )
+                .build()
             val analysis = ImageAnalysis.Builder()
-                .setResolutionSelector(ratio)
+                .setResolutionSelector(analysisSize)
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                 .build()
                 .also { a ->
                     a.setAnalyzer(analysisExecutor) { image ->
                         val d = detector
-                        if (d == null) image.close() else d.detect(image, mirror)
+                        val now = SystemClock.uptimeMillis()
+                        val idle = now - lastPersonSeenMs > IDLE_AFTER_MS
+                        val interval = if (idle) IDLE_INTERVAL_MS else ACTIVE_INTERVAL_MS
+                        if (d == null || now - lastAnalyzedMs < interval) {
+                            image.close()
+                        } else {
+                            lastAnalyzedMs = now
+                            d.detect(image, mirror)
+                        }
                     }
                 }
 
@@ -138,6 +160,7 @@ class WorkoutActivity : AppCompatActivity() {
 
     /** Chạy trên luồng kết quả của MediaPipe. */
     private fun onPoseFrame(frame: PoseFrame) {
+        if (frame.pose != null) lastPersonSeenMs = SystemClock.uptimeMillis()
         val update = synchronized(coach) { coach.update(frame.pose, frame.timestampMs) }
         update.announcement?.let { voice.say(it) }
         runOnUiThread {
@@ -151,7 +174,10 @@ class WorkoutActivity : AppCompatActivity() {
     private fun render(u: CoachUpdate) {
         binding.reps.text = u.reps.toString()
         binding.goodReps.text = getString(R.string.good_reps, u.goodReps)
-        binding.angle.text = u.angle?.let { getString(R.string.angle_value, it.toInt()) } ?: ""
+        binding.angle.text = u.angle
+            ?.takeIf { coach.exercise.primaryIsAngle }
+            ?.let { getString(R.string.angle_value, it.toInt()) }
+            ?: ""
 
         val text = u.status
         if (text == null) {
@@ -189,5 +215,9 @@ class WorkoutActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_EXERCISE_ID = "exercise_id"
+
+        private const val ACTIVE_INTERVAL_MS = 66L     // ~15 khung/giây khi đang tập
+        private const val IDLE_INTERVAL_MS = 333L      // ~3 khung/giây khi vắng người
+        private const val IDLE_AFTER_MS = 15_000L
     }
 }

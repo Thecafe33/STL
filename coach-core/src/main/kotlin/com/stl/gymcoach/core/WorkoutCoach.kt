@@ -31,16 +31,34 @@ class WorkoutCoach(
     private val counter = RepCounter(exercise)
 
     private var lostSinceMs: Long? = null
+    private var cameraIssueSince: Long? = null
     private val issueFirstSeen = HashMap<String, Long>()
     private val lastAnnounced = HashMap<String, Long>()
     private val issuesThisRep = HashSet<String>()
 
     fun update(pose: Pose?, timestampMs: Long): CoachUpdate {
+        val cameraHint = pose?.let { exercise.cameraHint(it) }
         val raw = pose?.let { exercise.measure(it) }
-        if (raw == null) return onNotVisible(timestampMs)
+        if (raw == null) return onNotVisible(timestampMs, cameraHint)
         lostSinceMs = null
 
         val m = smooth(raw)
+
+        // Góc camera sai phải kéo dài một lúc mới báo, tránh báo nhầm khi người chỉ xoay nhẹ.
+        if (cameraHint == null) {
+            cameraIssueSince = null
+        } else {
+            val since = cameraIssueSince ?: timestampMs.also { cameraIssueSince = it }
+            if (timestampMs - since >= CAMERA_PERSIST_MS) {
+                counter.reset()
+                issueFirstSeen.clear()
+                return snapshot(
+                    m,
+                    status = cameraHint,
+                    announcement = announceOnce("camera:$cameraHint", cameraHint, timestampMs, HINT_COOLDOWN_MS),
+                )
+            }
+        }
 
         exercise.positionHint(m)?.let { hint ->
             counter.reset()
@@ -101,9 +119,10 @@ class WorkoutCoach(
         issueFirstSeen.clear()
         issuesThisRep.clear()
         lastAnnounced.clear()
+        cameraIssueSince = null
     }
 
-    private fun onNotVisible(timestampMs: Long): CoachUpdate {
+    private fun onNotVisible(timestampMs: Long, cameraHint: String?): CoachUpdate {
         val since = lostSinceMs ?: timestampMs.also { lostSinceMs = it }
         if (timestampMs - since < LOST_GRACE_MS) {
             // Mất dấu chốc lát (bị che, nhoè): giữ nguyên trạng thái.
@@ -112,8 +131,9 @@ class WorkoutCoach(
         counter.reset()
         smoother.reset()
         issueFirstSeen.clear()
-        val msg = "Không thấy rõ người. ${exercise.setupHint}"
-        val announce = announceOnce("lost", "Không thấy rõ người, hãy chỉnh lại camera", timestampMs, LOST_COOLDOWN_MS)
+        val msg = cameraHint ?: "Không thấy rõ người. ${exercise.setupHint}"
+        val spoken = cameraHint ?: "Không thấy rõ người, hãy chỉnh lại camera"
+        val announce = announceOnce("lost", spoken, timestampMs, LOST_COOLDOWN_MS)
         return CoachUpdate(reps, goodReps, counter.phase, null, msg, announce)
     }
 
@@ -139,5 +159,6 @@ class WorkoutCoach(
         const val HINT_COOLDOWN_MS = 8000L
         const val LOST_GRACE_MS = 1000L
         const val LOST_COOLDOWN_MS = 8000L
+        const val CAMERA_PERSIST_MS = 1000L
     }
 }

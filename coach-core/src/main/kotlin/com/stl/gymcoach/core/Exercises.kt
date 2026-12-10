@@ -9,62 +9,13 @@ import kotlin.math.abs
 
 /** Danh sách bài tập hiện có: chỉ tập trung ngực, vai, lưng. */
 object Exercises {
-    val all: List<Exercise> = listOf(PushUp, ShoulderPress, LateralRaise, BentOverRow, PullUp)
+    val chest: List<Exercise> = listOf(PushUp, KneePushUp, InclinePushUp, DeclinePushUp, ChestDip, DumbbellChestPress, StandingChestFly)
+    val shoulders: List<Exercise> = listOf(ShoulderPress, LateralRaise)
+    val back: List<Exercise> = listOf(BentOverRow, PullUp)
+
+    val all: List<Exercise> = chest + shoulders + back
 
     fun byId(id: String): Exercise? = all.firstOrNull { it.id == id }
-}
-
-// ---------------------------------------------------------------- NGỰC
-
-/** Hít đất, quay nghiêng. Đếm theo góc khuỷu, nhận xét độ thẳng của thân. */
-object PushUp : Exercise() {
-    override val id = "push_up"
-    override val name = "Hít đất (Push-up)"
-    override val group = MuscleGroup.CHEST
-    override val cameraView = CameraView.SIDE
-    override val setupHint = "Đặt điện thoại dưới sàn, cách 2–3 m, quay nghiêng để thấy cả người từ đầu tới chân."
-
-    override val startThreshold = 150.0
-    override val peakThreshold = 95.0
-    override val attemptThreshold = 130.0
-    override val peakIsLower = true
-    override val partialRepMessage = "Xuống sâu hơn, ngực gần chạm sàn"
-
-    override val keyJoints = super.keyJoints + setOf(
-        Landmark.LEFT_HIP, Landmark.RIGHT_HIP, Landmark.LEFT_ANKLE, Landmark.RIGHT_ANKLE,
-    )
-
-    const val BODY = "body"          // góc vai-hông-cổ chân, 180 = thẳng
-    const val HIP_SAG = "hipSag"     // >0: hông võng xuống, <0: hông nhô lên
-    const val TORSO_TILT = "tilt"    // độ lệch của thân so với phương ngang
-
-    override fun measure(pose: Pose): Measurement? {
-        val s = pose.clearerSide()
-        if (!pose.isVisible(s.shoulder, s.elbow, s.wrist, s.hip, s.ankle)) return null
-        val shoulder = pose[s.shoulder]
-        val hip = pose[s.hip]
-        val ankle = pose[s.ankle]
-        return Measurement(
-            primary = angle(shoulder, pose[s.elbow], pose[s.wrist]),
-            extras = mapOf(
-                BODY to angle(shoulder, hip, ankle),
-                HIP_SAG to offsetBelowLine(hip, shoulder, ankle),
-                TORSO_TILT to angleFromHorizontal(shoulder, ankle),
-            ),
-        )
-    }
-
-    override fun positionHint(m: Measurement): String? =
-        if (m.extras.getValue(TORSO_TILT) > 45) "Vào tư thế chống đẩy, người song song mặt sàn" else null
-
-    override fun frameIssues(m: Measurement): List<FormIssue> {
-        if (m.extras.getValue(BODY) >= 160) return emptyList()
-        return if (m.extras.getValue(HIP_SAG) > 0) {
-            listOf(FormIssue("hip_sag", "Hông bị võng, siết bụng và mông"))
-        } else {
-            listOf(FormIssue("hip_pike", "Hông nhô cao, hạ hông cho người thẳng"))
-        }
-    }
 }
 
 // ---------------------------------------------------------------- VAI

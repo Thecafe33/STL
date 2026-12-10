@@ -34,7 +34,7 @@ data class RepStats(
 )
 
 /**
- * Định nghĩa một bài tập theo kiểu dựa trên góc khớp.
+ * Định nghĩa một bài tập dựa trên số đo hình học (thường là góc khớp).
  *
  * Một rep đi từ vùng "bắt đầu" ([startThreshold]) tới vùng "đỉnh" ([peakThreshold]) rồi quay về.
  * [peakIsLower] = true nghĩa là góc nhỏ đi khi tới đỉnh (ví dụ hít đất: khuỷu gập lại).
@@ -61,11 +61,29 @@ abstract class Exercise {
         Landmark.LEFT_WRIST, Landmark.RIGHT_WRIST,
     )
 
+    /** false nếu số đo chính không phải góc (ví dụ tỉ lệ khoảng cách), để app không hiện ký hiệu độ. */
+    open val primaryIsAngle: Boolean = true
+
     /** Thời lượng rep tối thiểu; nhanh hơn sẽ bị nhắc chậm lại. */
     open val minRepDurationMs: Long = 1000L
 
     /** Trả về null nếu không thấy đủ các khớp cần thiết. */
     abstract fun measure(pose: Pose): Measurement?
+
+    /**
+     * Kiểm tra góc đặt camera: người có bị cắt khỏi khung không, và đang quay nghiêng
+     * hay chính diện so với yêu cầu của bài. Trả về câu hướng dẫn nếu đặt sai.
+     */
+    open fun cameraHint(pose: Pose): String? {
+        if (keyJoints.any { pose.isVisible(it, minVisibility = 0.3f) && pose.isNearEdge(it) }) {
+            return "Người bị cắt khỏi khung hình, lùi ra xa hoặc chỉnh lại camera"
+        }
+        val ratio = pose.shoulderToTorsoRatio() ?: return null
+        return when (cameraView) {
+            CameraView.SIDE -> if (ratio > SIDE_MAX_RATIO) "Bài này cần quay nghiêng người với camera" else null
+            CameraView.FRONT -> if (ratio < FRONT_MIN_RATIO) "Bài này cần đứng đối diện camera" else null
+        }
+    }
 
     /** Người tập đã vào đúng tư thế để bắt đầu chưa; trả về câu hướng dẫn nếu chưa. */
     open fun positionHint(m: Measurement): String? = null
@@ -75,6 +93,11 @@ abstract class Exercise {
 
     /** Lỗi form tính trên cả một rep vừa hoàn thành. */
     open fun repIssues(stats: RepStats): List<FormIssue> = emptyList()
+
+    companion object {
+        const val SIDE_MAX_RATIO = 0.5
+        const val FRONT_MIN_RATIO = 0.4
+    }
 
     fun isInStartZone(value: Double) = if (peakIsLower) value >= startThreshold else value <= startThreshold
     fun isInPeakZone(value: Double) = if (peakIsLower) value <= peakThreshold else value >= peakThreshold

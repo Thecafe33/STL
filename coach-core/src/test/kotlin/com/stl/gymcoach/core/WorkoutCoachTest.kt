@@ -14,11 +14,11 @@ private const val ARM = 80f
 
 private fun rad(deg: Double) = deg * PI / 180
 
-/** Tạo pose 33 điểm, các điểm không đặt sẽ ở gốc toạ độ và nhìn thấy được. */
-private fun pose(vararg pts: Pair<Int, Point>): Pose {
-    val list = MutableList(Landmark.COUNT) { Point(0f, 0f, 1f) }
+/** Tạo pose 33 điểm, các điểm không đặt sẽ bị coi là không nhìn thấy. */
+private fun pose(vararg pts: Pair<Int, Point>, width: Float = 0f, height: Float = 0f): Pose {
+    val list = MutableList(Landmark.COUNT) { Point(0f, 0f, 0f) }
     pts.forEach { (i, p) -> list[i] = p }
-    return Pose(list)
+    return Pose(list, width, height)
 }
 
 /** Khuỷu và cổ tay sao cho góc vai-khuỷu-cổ tay đúng bằng [elbowDeg]. */
@@ -78,6 +78,7 @@ private fun pullUpPose(elbowDeg: Double, chinOver: Float): Pose {
         Landmark.NOSE to nose,
         Landmark.LEFT_SHOULDER to ls, Landmark.LEFT_ELBOW to le, Landmark.LEFT_WRIST to lw,
         Landmark.RIGHT_SHOULDER to rs, Landmark.RIGHT_ELBOW to re, Landmark.RIGHT_WRIST to rw,
+        Landmark.LEFT_HIP to Point(290f, 500f), Landmark.RIGHT_HIP to Point(210f, 500f),
     )
 }
 
@@ -286,6 +287,164 @@ class BackExercisesTest {
         assertEquals(2, s.coach.reps)
         assertEquals(1, s.coach.goodReps)
         assertTrue(s.announcements.any { "cằm" in it }, s.announcements.toString())
+    }
+}
+
+private fun kneePushUpPose(elbowDeg: Double): Pose {
+    val shoulder = Point(100f, 200f)
+    val (elbow, wrist) = arm(shoulder, 0.0, elbowDeg)
+    return pose(
+        Landmark.LEFT_SHOULDER to shoulder, Landmark.LEFT_ELBOW to elbow, Landmark.LEFT_WRIST to wrist,
+        Landmark.LEFT_HIP to Point(300f, 200f), Landmark.LEFT_KNEE to Point(450f, 200f),
+    )
+}
+
+private fun dipPose(elbowDeg: Double, leanDeg: Double = 25.0): Pose {
+    val shoulder = Point(300f, 200f)
+    val hip = Point(shoulder.x + 200f * sin(rad(leanDeg)).toFloat(), shoulder.y + 200f * cos(rad(leanDeg)).toFloat())
+    val (elbow, wrist) = arm(shoulder, 0.0, elbowDeg)
+    return pose(
+        Landmark.LEFT_SHOULDER to shoulder, Landmark.LEFT_ELBOW to elbow, Landmark.LEFT_WRIST to wrist,
+        Landmark.LEFT_HIP to hip,
+    )
+}
+
+/** Nằm đẩy ngực nhìn nghiêng: cẳng tay luôn thẳng đứng, góc khuỷu = [elbowDeg]. */
+private fun pressPose(elbowDeg: Double, lying: Boolean = true): Pose {
+    val shoulder = Point(100f, 300f)
+    val hip = if (lying) Point(300f, 300f) else Point(100f, 500f)
+    val phi = rad(180 - elbowDeg)
+    val elbow = Point(shoulder.x + ARM * sin(phi).toFloat(), shoulder.y - ARM * cos(phi).toFloat())
+    val wrist = Point(elbow.x, elbow.y - ARM)
+    return pose(
+        Landmark.LEFT_SHOULDER to shoulder, Landmark.LEFT_ELBOW to elbow, Landmark.LEFT_WRIST to wrist,
+        Landmark.LEFT_HIP to hip,
+    )
+}
+
+/** Ép ngực nhìn chính diện, [spread] = khoảng cách hai cổ tay / bề rộng vai. */
+private fun flyPose(spread: Double): Pose {
+    val ls = Point(300f, 200f); val rs = Point(200f, 200f)
+    val half = (spread * 50).toFloat()
+    val lw = Point(250f + half, 250f); val rw = Point(250f - half, 250f)
+    val le = Point((ls.x + lw.x) / 2, 240f); val re = Point((rs.x + rw.x) / 2, 240f)
+    return pose(
+        Landmark.LEFT_SHOULDER to ls, Landmark.LEFT_ELBOW to le, Landmark.LEFT_WRIST to lw,
+        Landmark.RIGHT_SHOULDER to rs, Landmark.RIGHT_ELBOW to re, Landmark.RIGHT_WRIST to rw,
+        Landmark.LEFT_HIP to Point(290f, 400f), Landmark.RIGHT_HIP to Point(210f, 400f),
+    )
+}
+
+class MoreChestExercisesTest {
+    private fun reps(coach: WorkoutCoach, from: Double, to: Double, n: Int, make: (Double) -> Pose): Session {
+        val s = Session(coach)
+        s.hold(make(from), 10)
+        repeat(n) {
+            s.sweep(from, to, 30, make)
+            s.sweep(to, from, 30, make)
+        }
+        s.hold(make(from), 10)
+        return s
+    }
+
+    @Test
+    fun chestListHasSevenExercises() {
+        assertEquals(7, Exercises.chest.size)
+        assertTrue(Exercises.chest.all { it.group == MuscleGroup.CHEST })
+        assertEquals(Exercises.all.size, Exercises.all.map { it.id }.toSet().size)
+    }
+
+    @Test
+    fun kneePushUpUsesKnees() {
+        val s = reps(WorkoutCoach(KneePushUp), 170.0, 80.0, 2) { kneePushUpPose(it) }
+        assertEquals(2, s.coach.reps)
+        assertNull(PushUp.measure(kneePushUpPose(170.0)), "hít đất thường cần thấy cổ chân")
+    }
+
+    @Test
+    fun dipCountsAndWarnsWhenTooDeep() {
+        val ok = reps(WorkoutCoach(ChestDip), 170.0, 85.0, 2) { dipPose(it) }
+        assertEquals(2, ok.coach.reps)
+        assertEquals(2, ok.coach.goodReps)
+
+        val deep = reps(WorkoutCoach(ChestDip), 170.0, 45.0, 1) { dipPose(it) }
+        assertEquals(1, deep.coach.reps)
+        assertTrue(deep.announcements.any { "quá sâu" in it }, deep.announcements.toString())
+    }
+
+    @Test
+    fun dumbbellPressCountsOnlyWhenLying() {
+        val lying = reps(WorkoutCoach(DumbbellChestPress), 170.0, 85.0, 3) { pressPose(it) }
+        assertEquals(3, lying.coach.reps)
+        assertEquals(3, lying.coach.goodReps)
+
+        val standing = reps(WorkoutCoach(DumbbellChestPress), 170.0, 85.0, 1) { pressPose(it, lying = false) }
+        assertEquals(0, standing.coach.reps)
+        assertTrue(standing.statuses.any { "Nằm ngửa" in it })
+    }
+
+    @Test
+    fun chestFlyCountsBySpread() {
+        val s = reps(WorkoutCoach(StandingChestFly), 2.6, 0.5, 2) { flyPose(it) }
+        assertEquals(2, s.coach.reps)
+        val partial = reps(WorkoutCoach(StandingChestFly), 2.6, 1.4, 1) { flyPose(it) }
+        assertEquals(0, partial.coach.reps)
+        assertTrue(StandingChestFly.partialRepMessage in partial.announcements)
+    }
+}
+
+class CameraCheckTest {
+    @Test
+    fun pushUpFilmedFromFrontAsksToTurnSideways() {
+        val s = Session(WorkoutCoach(PushUp))
+        fun frontish(elbow: Double): Pose {
+            val base = pushUpPose(elbow)
+            val pts = base.points.toMutableList()
+            pts[Landmark.RIGHT_SHOULDER] = Point(100f, 330f)
+            pts[Landmark.RIGHT_HIP] = Point(300f, 330f)
+            return Pose(pts)
+        }
+        s.hold(frontish(170.0), 40)
+        s.sweep(170.0, 75.0, 30) { frontish(it) }
+        s.sweep(75.0, 170.0, 30) { frontish(it) }
+        assertEquals(0, s.coach.reps)
+        assertTrue(s.statuses.any { "quay nghiêng" in it }, s.statuses.toString())
+    }
+
+    @Test
+    fun lateralRaiseFilmedFromSideAsksToFaceCamera() {
+        val s = Session(WorkoutCoach(LateralRaise))
+        fun sideways(abd: Double): Pose {
+            val pts = lateralRaisePose(abd).points.toMutableList()
+            pts[Landmark.RIGHT_SHOULDER] = Point(290f, 200f)
+            pts[Landmark.RIGHT_HIP] = Point(290f, 400f)
+            return Pose(pts)
+        }
+        s.hold(sideways(10.0), 40)
+        assertTrue(s.statuses.any { "đối diện camera" in it }, s.statuses.toString())
+    }
+
+    @Test
+    fun briefCameraGlitchIsIgnored() {
+        val s = Session(WorkoutCoach(LateralRaise))
+        s.hold(lateralRaisePose(10.0), 10)
+        val pts = lateralRaisePose(10.0).points.toMutableList()
+        pts[Landmark.RIGHT_SHOULDER] = Point(290f, 200f)
+        pts[Landmark.RIGHT_HIP] = Point(290f, 400f)
+        s.hold(Pose(pts), 10) // ~0,33 giây
+        assertTrue(s.statuses.none { "đối diện camera" in it })
+    }
+
+    @Test
+    fun personCutOffAtFrameEdge() {
+        val s = Session(WorkoutCoach(PushUp))
+        val cut = Pose(pushUpPose(170.0).points, 505f, 600f) // cổ chân ở x=500, sát mép phải
+        s.hold(cut, 40)
+        assertTrue(s.statuses.any { "cắt khỏi khung" in it }, s.statuses.toString())
+
+        val ok = Session(WorkoutCoach(PushUp))
+        ok.hold(Pose(pushUpPose(170.0).points, 800f, 600f), 40)
+        assertTrue(ok.statuses.none { "cắt khỏi khung" in it })
     }
 }
 

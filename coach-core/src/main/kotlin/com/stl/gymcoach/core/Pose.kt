@@ -51,7 +51,15 @@ data class Side(
     }
 }
 
-class Pose(val points: List<Point>) {
+/**
+ * Một pose 33 điểm. [frameWidth]/[frameHeight] là kích thước ảnh (pixel), 0 nếu không biết;
+ * dùng để phát hiện người bị cắt khỏi khung hình.
+ */
+class Pose(
+    val points: List<Point>,
+    val frameWidth: Float = 0f,
+    val frameHeight: Float = 0f,
+) {
     init {
         require(points.size >= Landmark.COUNT) { "Pose cần ${Landmark.COUNT} điểm, nhận ${points.size}" }
     }
@@ -65,6 +73,27 @@ class Pose(val points: List<Point>) {
     fun clearerSide(): Side {
         fun score(s: Side) = listOf(s.shoulder, s.elbow, s.wrist, s.hip).sumOf { points[it].visibility.toDouble() }
         return if (score(Side.LEFT) >= score(Side.RIGHT)) Side.LEFT else Side.RIGHT
+    }
+
+    /** Điểm [index] nằm sát hoặc ra ngoài mép ảnh. */
+    fun isNearEdge(index: Int, margin: Float = 0.02f): Boolean {
+        if (frameWidth <= 0f || frameHeight <= 0f) return false
+        val p = points[index]
+        return p.x < frameWidth * margin || p.x > frameWidth * (1 - margin) ||
+            p.y < frameHeight * margin || p.y > frameHeight * (1 - margin)
+    }
+
+    /**
+     * Bề rộng vai chia chiều dài thân (giữa vai tới giữa hông).
+     * Nhìn chính diện ≈ 0,6–0,9; quay nghiêng ≈ 0–0,3. Null nếu không thấy vai và hông.
+     */
+    fun shoulderToTorsoRatio(): Double? {
+        if (!isVisible(Landmark.LEFT_SHOULDER, Landmark.RIGHT_SHOULDER, Landmark.LEFT_HIP, Landmark.RIGHT_HIP)) return null
+        val midShoulder = Geometry.midpoint(this[Landmark.LEFT_SHOULDER], this[Landmark.RIGHT_SHOULDER])
+        val midHip = Geometry.midpoint(this[Landmark.LEFT_HIP], this[Landmark.RIGHT_HIP])
+        val torso = distance(midShoulder, midHip)
+        if (torso < 1f) return null
+        return (shoulderWidth() / torso).toDouble()
     }
 
     fun shoulderWidth(): Float = distance(this[Landmark.LEFT_SHOULDER], this[Landmark.RIGHT_SHOULDER])
