@@ -67,6 +67,36 @@ const BLUSHES = [
   { id: 'dao', ten: 'Đào', hex: '#f2a08a' }, { id: 'hong', ten: 'Hồng', hex: '#ee8fa3' },
   { id: 'sanho', ten: 'San hô', hex: '#ee8c70' }, { id: 'tram', ten: 'Hồng trầm', hex: '#c7808a' },
 ];
+/** Pha màu #rrggbb với trắng (k > 0) / đen (k < 0) */
+function shade(hex, k) {
+  const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).map((c) => Math.round(k > 0 ? c + (255 - c) * k : c * (1 + k)));
+  return '#' + v.map((c) => c.toString(16).padStart(2, '0')).join('');
+}
+let swId = 0;
+/** Thỏi son: thân kim loại + đầu son vát chéo theo màu, vệt bóng (son bóng rõ, son lì mờ) */
+function lipstickSvg(hex, gloss) {
+  const id = 'ls' + (++swId);
+  return `<svg viewBox="0 0 32 48" width="32" height="48" aria-hidden="true"><defs>
+<linearGradient id="${id}b" x1="0" x2="1"><stop offset="0" stop-color="${shade(hex, 0.22)}"/><stop offset=".45" stop-color="${hex}"/><stop offset="1" stop-color="${shade(hex, -0.38)}"/></linearGradient>
+<linearGradient id="${id}m" x1="0" x2="1"><stop offset="0" stop-color="#8d7448"/><stop offset=".35" stop-color="#f4e3b5"/><stop offset=".6" stop-color="#c9a86a"/><stop offset="1" stop-color="#7a6238"/></linearGradient>
+<linearGradient id="${id}t" x1="0" x2="1"><stop offset="0" stop-color="#2c2c30"/><stop offset=".4" stop-color="#4a4a50"/><stop offset="1" stop-color="#151517"/></linearGradient></defs>
+<path d="M10 26V11.5Q10 9 12.4 8.1L20 4.6Q22 3.8 22 6V26Z" fill="url(#${id}b)"/>
+<rect x="12" y="9.5" width="2" height="15" rx="1" fill="#fff" opacity="${gloss ? 0.6 : 0.16}"/>
+<rect x="8" y="25.5" width="16" height="7" rx="1" fill="url(#${id}m)"/>
+<rect x="6.5" y="32" width="19" height="15" rx="2.5" fill="url(#${id}t)"/>
+<rect x="6.5" y="32" width="19" height="1.2" fill="#fff" opacity=".18"/></svg>`;
+}
+/** Hộp phấn má: viền kim loại + mặt phấn tròn, sáng giữa, có vân ép nhẹ */
+function blushSvg(hex) {
+  const id = 'bl' + (++swId);
+  return `<svg viewBox="0 0 44 44" width="44" height="44" aria-hidden="true"><defs>
+<radialGradient id="${id}p" cx=".4" cy=".35" r=".75"><stop offset="0" stop-color="${shade(hex, 0.3)}"/><stop offset=".6" stop-color="${hex}"/><stop offset="1" stop-color="${shade(hex, -0.22)}"/></radialGradient>
+<linearGradient id="${id}r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4e3b5"/><stop offset=".5" stop-color="#a88a52"/><stop offset="1" stop-color="#e8d3a0"/></linearGradient></defs>
+<circle cx="22" cy="22" r="20.5" fill="url(#${id}r)"/><circle cx="22" cy="22" r="17.5" fill="#1b1b1e"/>
+<circle cx="22" cy="22" r="16" fill="url(#${id}p)"/>
+<g fill="none" stroke="#fff" stroke-opacity=".16" stroke-width=".8"><circle cx="22" cy="22" r="11"/><circle cx="22" cy="22" r="6"/></g>
+<ellipse cx="16.5" cy="15" rx="5" ry="2.6" fill="#fff" opacity=".22" transform="rotate(-30 16.5 15)"/></svg>`;
+}
 const beautyDef = () => ({ auto: 0, smooth: 0, spot: 0, beard: 0, under: 0, lip: 0, lipC: 'hong', gloss: true, blush: 0, blushC: 'dao', brow: 0, teeth: 0, eyes: 0 });
 const spotsDef = () => ({ add: [], keep: [] });
 /** màu sRGB (#rrggbb) → Oklab (cùng không gian shader dùng) */
@@ -2649,9 +2679,9 @@ function refreshBeautyUI() {
     const key = id === 'lip' ? 'lipC' : 'blushC';
     cw.replaceChildren(...pal.map((c) => {
       const e = document.createElement('button');
-      e.className = 'swatch' + (id === 'lip' ? ' lip' : '') + (b[key] === c.id ? ' active' : ''); e.type = 'button';
-      e.setAttribute('aria-label', c.ten); e.title = c.ten; e.style.setProperty('--c', c.hex);
-      e.innerHTML = `<i></i><span>${c.ten}</span>`;
+      e.className = 'swatch' + (b[key] === c.id ? ' active' : ''); e.type = 'button';
+      e.setAttribute('aria-label', c.ten); e.setAttribute('aria-pressed', String(b[key] === c.id)); e.title = c.ten;
+      e.innerHTML = (id === 'lip' ? lipstickSvg(c.hex, b.gloss) : blushSvg(c.hex)) + `<span>${c.ten}</span>`;
       e.addEventListener('click', () => { b[key] = c.id; if (!b[id]) b[id] = id === 'lip' ? 45 : 40; refreshBeautyUI(); draw(); commit(true); if (!faceOf()) ensureFace(); });
       return e;
     }));

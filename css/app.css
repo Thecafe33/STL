@@ -313,14 +313,15 @@ code { font-size: 0.92em; }
 .spot-ui i { position: absolute; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.92); box-shadow: 0 0 3px rgba(0, 0, 0, 0.55); }
 .spot-ui i.kept { border-style: dashed; border-color: rgba(255, 210, 120, 0.9); }
 #beauty-chips .chip.set::after { content: ''; display: inline-block; width: 5px; height: 5px; margin-left: 5px; border-radius: 50%; background: currentColor; opacity: 0.8; vertical-align: middle; }
-#beauty-colors { align-items: flex-start; }
-#beauty-colors .swatch { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; cursor: pointer; }
-#beauty-colors .swatch i { width: 44px; height: 34px; border-radius: 11px; background: var(--c); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18), 0 2px 6px rgba(0, 0, 0, 0.25); transition: transform 0.15s; }
-#beauty-colors .swatch.lip i { background: radial-gradient(ellipse 60% 35% at 38% 30%, rgba(255, 255, 255, 0.45), transparent 70%), var(--c); }
-#beauty-colors .swatch span { font-size: 10.5px; opacity: 0.7; white-space: nowrap; }
-#beauty-colors .swatch.active i { box-shadow: 0 0 0 2px var(--bg, #000), 0 0 0 4px var(--text); transform: scale(1.04); }
-#beauty-colors .swatch.active span { opacity: 1; font-weight: 600; }
-#beauty-colors .finish { flex: none; display: flex; flex-direction: column; gap: 4px; margin-left: 4px; }
+#beauty-colors { align-items: stretch; gap: 4px; padding: 2px 4px 4px; }
+#beauty-colors .swatch { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; min-width: 56px; padding: 6px 4px 5px;
+  border: 1.5px solid transparent; border-radius: 14px; background: none; color: var(--text); font: inherit; cursor: pointer; transition: background 0.15s, border-color 0.15s; }
+#beauty-colors .swatch svg { display: block; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35)); transition: transform 0.15s; }
+#beauty-colors .swatch span { font-size: 10.5px; opacity: 0.65; white-space: nowrap; }
+#beauty-colors .swatch.active { background: var(--glass-2); border-color: var(--glass-stroke); }
+#beauty-colors .swatch.active svg { transform: translateY(-1px) scale(1.06); }
+#beauty-colors .swatch.active span { opacity: 1; font-weight: 700; }
+#beauty-colors .finish { flex: none; display: flex; flex-direction: column; justify-content: center; gap: 6px; margin-left: 2px; }
 #beauty-colors .finish .chip { padding: 4px 10px; min-height: 0; }
 
 .focus-ui i { position: absolute; border: 1.5px solid rgba(255, 255, 255, 0.9); box-shadow: 0 0 4px rgba(0, 0, 0, 0.5); }
