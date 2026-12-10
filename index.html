@@ -90,6 +90,7 @@
           <div class="veil-pill"><span class="veil-bounce" aria-hidden="true"><i></i><i></i><i></i></span><span id="ai-veil-text">AI đang xử lý…</span></div>
         </div>
         <div id="focus-ui" class="focus-ui" hidden><i class="focus-core"></i><i class="focus-edge"></i></div>
+        <div id="spot-ui" class="spot-ui" hidden></div>
         <div id="crop-ui" class="crop-ui" hidden>
           <div class="crop-box">
             <i class="grid g1"></i><i class="grid g2"></i><i class="grid g3"></i><i class="grid g4"></i>
@@ -177,6 +178,7 @@
         <button class="seg-btn" data-sec="da" aria-selected="true">Tông da</button>
         <button class="seg-btn" data-sec="phong" aria-selected="false">Xoá phông</button>
         <button class="seg-btn" data-sec="up" aria-selected="false">Phóng to</button>
+        <button class="seg-btn" data-sec="dep" aria-selected="false">Làm đẹp</button>
       </div>
       <div id="sec-da" class="pro-sec">
         <div id="skin-tones" class="chips"></div>
@@ -189,6 +191,21 @@
         <span id="skin-value" class="value"></span>
         </div>
         <div id="skin-dial-wrap" class="dial-wrap"><div id="dial-skin" class="dial"></div></div>
+      </div>
+      <div id="sec-dep" class="pro-sec" hidden>
+        <div id="beauty-chips" class="chips"></div>
+        <div id="beauty-colors" class="chips" hidden></div>
+        <div class="row-head">
+          <span id="beauty-title" class="row-title sr-only">Mịn da</span>
+          <span id="beauty-note" class="note one-line"></span>
+          <button id="beauty-tap" class="cmp-one" type="button" hidden aria-pressed="false" aria-label="Chạm ảnh để xoá / giữ từng đốm" title="Chạm ảnh để xoá / giữ từng đốm"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3L8 18.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="18.5" cy="18.5" r="2" fill="currentColor"/></svg></button>
+          <button id="btn-cmp-beauty" class="cmp-one" type="button" aria-label="Giữ để xem khi chưa làm đẹp" title="Giữ để xem khi chưa làm đẹp" disabled>
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 5v14" stroke="currentColor" stroke-width="1.6"/><path d="M12 5h6a2.5 2.5 0 0 1 2.5 2.5v9A2.5 2.5 0 0 1 18 19h-6z" fill="currentColor" opacity=".35"/></svg>
+          </button>
+          <span id="beauty-value" class="value"></span>
+        </div>
+        <div id="beauty-dial-wrap" class="dial-wrap"><div id="dial-beauty" class="dial"></div></div>
+        <button id="beauty-install" class="ai-note cta" hidden></button>
       </div>
       <div id="sec-up" class="pro-sec" hidden>
         <div id="up-modes" class="chips">

@@ -8,6 +8,7 @@ Web app (PWA) chỉnh màu ảnh **chạy offline hoàn toàn** trên Android, t
 - 3 bộ màu: **S1** (film nắng), **S2** (kiểu Classic Chrome – biển, tông xanh), **S3** (kiểu Classic Chrome – da người)
 - Thanh cường độ dạng vạch (kéo ngang, chạm đúp về 100%)
 - Giữ tay trên ảnh để xem ảnh gốc
+- Làm đẹp khuôn mặt tự nhiên (tab ✦ → Làm đẹp, AI điểm mốc mặt chạy trên máy): mịn da giữ lỗ chân lông, xoá mụn / nốt ruồi (tự tìm hoặc chạm từng chỗ), quầng mắt, son môi, má hồng, lông mày, răng, mắt sáng
 - Lưu ảnh chất lượng gốc vào **Download** (`STL_ngày_giờ_bộmàu.jpg`, gắn hồ sơ màu Display P3, không giữ GPS) hoặc **Chia sẻ**
 - Giao diện kính mờ sáng/tối; điện thoại dọc và máy tính bảng xoay ngang
 - Cài lên màn hình chính, chạy không cần mạng

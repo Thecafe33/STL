@@ -21,3 +21,8 @@ Dáng pose (`js/ai/pose.js`, `js/pose.js`): nhận khớp người → mô tả 
 | `upscale_x4v3_t256.tflite` | Real-ESRGAN x4v3 (như trên) dạng TFLite ô cố định 256×256, đầu ra NHWC – chỉ bản Android dùng | BSD-3-Clause |
 
 Bản Android chạy `selfie_multiclass.tflite` + 2 file trên bằng LiteRT trên GPU của máy (`StlAiPlugin.java`), không cần mediapipe/ort.
+| `face_landmarker.task` | MediaPipe Face Landmarker (float16, storage.googleapis.com/mediapipe-models) – 478 điểm mốc mặt | Apache-2.0 |
+
+Làm đẹp (`js/ai/face.js` + shader trong `js/gl.js`, tab ✦ → Làm đẹp): từ điểm mốc dựng mặt nạ da, môi, má, mày, răng, lòng trắng mắt, quầng mắt.
+Mịn da theo tách tần số (bỏ phần loang lổ, giữ lỗ chân lông), xoá mụn/nốt ruồi bằng vá da lành bên cạnh (tự tìm + chạm từng chỗ),
+son (màu, bóng/lì), má hồng, mày, răng, mắt. Không bóp mặt. Chạy trên máy, cả web và APK (mô hình ~4MB, dùng chung mediapipe/).

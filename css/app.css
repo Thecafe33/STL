@@ -308,6 +308,13 @@ code { font-size: 0.92em; }
 .focus-ui { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.3s; }
 .focus-ui.show { opacity: 1; }
 .focus-ui[hidden] { display: none; }
+.spot-ui { position: absolute; inset: 0; pointer-events: none; }
+.spot-ui[hidden] { display: none; }
+.spot-ui i { position: absolute; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.92); box-shadow: 0 0 3px rgba(0, 0, 0, 0.55); }
+.spot-ui i.kept { border-style: dashed; border-color: rgba(255, 210, 120, 0.9); }
+#beauty-chips .chip.set::after { content: ''; display: inline-block; width: 5px; height: 5px; margin-left: 5px; border-radius: 50%; background: currentColor; opacity: 0.8; vertical-align: middle; }
+#beauty-colors .chip.finish { margin-left: 4px; }
+
 .focus-ui i { position: absolute; border: 1.5px solid rgba(255, 255, 255, 0.9); box-shadow: 0 0 4px rgba(0, 0, 0, 0.5); }
 .focus-ui .focus-edge { border-style: dashed; border-color: rgba(255, 255, 255, 0.55); }
 .focus-ui.radial i { border-radius: 50%; }
@@ -444,6 +451,7 @@ body:not(.has-image) #btn-split, .cropping #btn-split { display: none; }
   border: 1px solid var(--line, rgba(127,127,127,.3)); background: transparent; color: var(--text); touch-action: none;
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: pointer; }
 .cmp-one:disabled { opacity: .3; cursor: default; }
+.cmp-one[hidden] { display: none; }
 .cmp-one.on { background: var(--text); color: var(--bg, #000); }
 
 /* màn mở đầu kính lỏng */
@@ -502,7 +510,7 @@ body:not(.has-image) #btn-split, .cropping #btn-split { display: none; }
 .mode-pill::after { content: ' ▾'; opacity: .6; }
 .lens-ruler { height: 58px; position: relative; color: var(--text); }
 .ruler-canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: ew-resize; }
-#lens-eye[aria-pressed="true"] { background: var(--text); color: var(--bg, #000); }
+#lens-eye[aria-pressed="true"], #beauty-tap[aria-pressed="true"] { background: var(--text); color: var(--bg, #000); }
 .chips[hidden] { display: none; }
 
 /* hàng núm tròn (xoá phông): giá trị luôn hiện, núm đang chọn sáng lên */
