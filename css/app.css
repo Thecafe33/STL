@@ -93,8 +93,6 @@ code { font-size: 0.92em; }
 /* header nổi trên ảnh: ảnh dùng cả phần màn hình phía sau các nút */
 .topbar { position: fixed; z-index: 5; top: max(12px, env(safe-area-inset-top)); left: 12px; right: 12px; pointer-events: none; display: flex; align-items: center; justify-content: space-between; }
 .topbar > * { pointer-events: auto; }
-.brand { display: flex; align-items: baseline; gap: 8px; padding: 8px 16px; }
-.logo { font-weight: 700; letter-spacing: 0.08em; }
 .actions { display: flex; gap: 8px; }
 .icon-btn { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; padding: 0; }
 .icon-btn.accent { background: var(--ink); color: var(--ink-text); border-color: transparent; }
@@ -127,9 +125,10 @@ code { font-size: 0.92em; }
 /* bảng công cụ */
 .panel { grid-area: panel; min-width: 0; padding: 10px 12px 10px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .tab-panel { display: flex; flex-direction: column; gap: 10px; }
-.tabs { display: flex; padding: 4px; gap: 4px; align-self: center; }
-.tab-btn { border: 0; background: transparent; padding: 8px 16px; border-radius: 999px; color: var(--muted); font-weight: 600; font-size: 14px; }
-.tab-btn[aria-selected="true"] { background: var(--glass-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--glass-stroke), 0 2px 8px rgba(0, 0, 0, 0.06); }
+.tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 4px; gap: 4px; align-self: center; }
+.tab-btn { border: 0; background: transparent; padding: 8px 16px; border-radius: 999px; color: var(--muted); font-weight: 600; font-size: 14px; transition: background 0.2s, color 0.2s; }
+/* tab đang chọn: nền đặc (trắng ở giao diện tối, đen ở giao diện sáng) */
+.tab-btn[aria-selected="true"] { background: var(--ink); color: var(--ink-text); box-shadow: 0 3px 12px rgba(0, 0, 0, 0.18); }
 .panel-body { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .tab-panel { grid-area: 1 / 1; min-width: 0; }
 .tab-panel[hidden] { display: none; } /* mỗi tab cao vừa nội dung; đổi tab thì chiều cao chạy từ từ */
