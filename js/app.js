@@ -1058,7 +1058,8 @@ const ZMIN = 0.4, ZMAX = 8;
 function clampZoom() {
   const z = state.zoom, c = state.geo.crop;
   z.z = Math.min(ZMAX, Math.max(ZMIN, z.z));
-  if (state.preview && bgMode()) {
+  if (!c) { /* chưa mở ảnh: không có khung để giới hạn kéo */ }
+  else if (state.preview && bgMode()) {
     // giữ ít nhất nửa ảnh trong màn hình; ảnh to hơn màn hình thì kéo được tới tận mép ảnh
     const L = bgLayout(c.w, c.h), Rw = L.R.w, Rh = L.R.h;
     const cx = Math.min(Math.max(L.sw, Rw / 2), Math.max(Math.min(0, L.sw - Rw / 2), L.R.left + Rw / 2));
