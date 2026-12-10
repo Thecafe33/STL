@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Quầng sáng tím xanh mờ phía trên nền tối, giống ảnh tham khảo. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><color android:color="@color/bg" /></item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:type="radial" android:gradientRadius="420dp"
+                android:centerX="0.85" android:centerY="0.0"
+                android:startColor="#552F3BD8" android:endColor="#0007070B" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:type="radial" android:gradientRadius="360dp"
+                android:centerX="0.0" android:centerY="0.35"
+                android:startColor="#33E2457F" android:endColor="#0007070B" />
+        </shape>
+    </item>
+</layer-list>

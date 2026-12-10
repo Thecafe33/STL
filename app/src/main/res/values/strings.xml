@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AI Gym Coach</string>
+    <string name="home_title">Hôm nay\ntập gì?</string>
+    <string name="home_subtitle">Camera theo dõi tư thế, đếm rep và nhắc form như huấn luyện viên riêng.</string>
+    <string name="filter_all">Tất cả</string>
+    <string name="reps_label">rep</string>
+    <string name="good_reps">%1$d đạt chuẩn</string>
+    <string name="angle_value">%1$d°</string>
+    <string name="finish">Kết thúc</string>
+    <string name="camera_permission_needed">Cần quyền camera để theo dõi động tác.</string>
+    <string name="model_error">Không tải được model nhận diện tư thế: %1$s</string>
+    <string name="tts_missing">Máy chưa có giọng đọc tiếng Việt, nhận xét chỉ hiện bằng chữ.</string>
+    <string name="summary_title">Hoàn thành</string>
+    <string name="summary_body">%1$s\n\nTổng: %2$d rep\nĐạt chuẩn: %3$d rep</string>
+    <string name="ok">Xong</string>
+    <string name="back">Quay lại</string>
+    <string name="switch_camera">Đổi camera</string>
+    <string name="toggle_voice">Bật/tắt giọng nói</string>
+    <string name="start">Bắt đầu</string>
+</resources>
