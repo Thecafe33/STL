@@ -3,7 +3,7 @@
 Web app (PWA) chỉnh màu ảnh **chạy offline hoàn toàn** trên Android, tối ưu cho ảnh từ Poco F9 Ultra / Redmi K100 Pro Max.
 Ảnh không bao giờ rời khỏi máy.
 
-## Tính năng hiện có (giai đoạn 0)
+## Tính năng (phiên bản 1.0)
 - Mở ảnh JPG / PNG / WebP, tự nhận Display P3 hay sRGB
 - 3 bộ màu: **S1** (film nắng), **S2** (kiểu Classic Chrome – biển, tông xanh), **S3** (kiểu Classic Chrome – da người)
 - Thanh cường độ dạng vạch (kéo ngang, chạm đúp về 100%)

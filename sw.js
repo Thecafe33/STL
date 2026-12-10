@@ -1,5 +1,5 @@
 // Service worker: lưu sẵn toàn bộ app để chạy offline.
-const VERSION = 'stl-v0.54.2';
+const VERSION = 'stl-v1.0.0';
 // Bản Android (Capacitor, gốc https://localhost): file app đã nằm sẵn trong APK – không lưu bản sao, không hỏi máy chủ;
 // service worker chỉ còn việc phục vụ mô-đun AI đã tải về.
 const NATIVE = self.location.origin === 'https://localhost';
