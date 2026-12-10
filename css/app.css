@@ -102,11 +102,11 @@ code { font-size: 0.92em; }
 .viewer.comparing .compare-badge { opacity: 1; }
 .viewer.comparing .hint { opacity: 0; }
 
-.empty { align-self: center; justify-self: center; width: min(420px, 100%); padding: 32px 24px; text-align: center; }
-.empty h1 { font-size: 22px; margin: 18px 0 6px; font-weight: 650; }
-.empty p { color: var(--muted); margin: 0 0 20px; }
-.empty-art { display: grid; place-items: center; height: 96px; color: var(--muted); }
-.empty-art svg { width: 64px; height: 64px; }
+/* màn trống: chỉ 2 nút, không khung – không gian làm việc mở */
+.empty { align-self: center; justify-self: center; width: min(420px, 100%); padding: 16px; text-align: center; }
+.empty h1 { font-size: 20px; margin: 0 0 16px; font-weight: 650; }
+.empty .btn { padding: 13px 22px; font-size: 15px; }
+.sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* nút */
 .btn { border: 1px solid var(--glass-stroke); background: var(--glass-2); padding: 12px 22px; border-radius: 999px; font-weight: 600; min-height: 46px; }
@@ -179,6 +179,10 @@ code { font-size: 0.92em; }
   .collapse-btn::after { content: ""; position: absolute; inset: -6px -10px; } /* vùng chạm rộng hơn */
   .panel-min .panel-body { height: 0; overflow: hidden; }
   .panel-min .panel { gap: 0; }
+  /* dải cuộn ngang (bộ màu, núm chỉnh, chip, mẫu bố cục) chạy tới sát mép bảng, không bị cắt ở lề trong */
+  .panel { overflow-x: clip; }
+  .panel .looks, .panel .chips, .panel .comp-list { margin-inline: -12px; }
+  .panel .chips, .panel .comp-list { padding-inline: 16px; scroll-padding-inline: 16px; }
 }
 @media (orientation: landscape) and (min-width: 820px) { .collapse-btn { display: none; } }
 @media (orientation: landscape) and (min-width: 820px) {

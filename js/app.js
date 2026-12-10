@@ -2772,7 +2772,7 @@ async function main() {
     view = new Renderer($('#view'), { displayP3: true });
     thumbR = new Renderer(new OffscreenCanvas(THUMB_MAX, THUMB_MAX), { preserve: true });
   } catch {
-    $('#empty-title').textContent = 'Thiết bị không hỗ trợ WebGL2';
+    $('#empty-title').textContent = 'Thiết bị không hỗ trợ WebGL2'; $('#empty-title').classList.remove('sr-only');
     return;
   }
   dialI = new Dial($('#dial-intensity'), {

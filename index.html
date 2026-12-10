@@ -66,10 +66,8 @@
   </header>
 
   <main class="stage">
-    <section class="empty glass card">
-      <div class="empty-art" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17 5-4.5 4 3.5 3-2.5 4 3.5"/></svg></div>
-      <h1 id="empty-title">Chọn ảnh hoặc video để bắt đầu</h1>
-      <p>Ảnh và video được xử lý ngay trên máy, không tải lên đâu cả.</p>
+    <section class="empty">
+      <h1 id="empty-title" class="sr-only">Chọn ảnh hoặc video để bắt đầu</h1>
       <div class="empty-btns"><button class="btn primary" data-open>Chọn ảnh / video</button><button class="btn" data-camera>Chụp ảnh</button><button class="btn" id="btn-install" hidden>Cài app</button></div>
     </section>
     <div id="viewer" class="viewer">
@@ -164,7 +162,7 @@
     <div id="tab-adjust" class="tab-panel" hidden>
       <div id="adjust-chips" class="chips knobs"></div>
       <div class="row-head">
-        <span id="adjust-title" class="row-title">Phơi sáng</span>
+        <span id="adjust-title" class="row-title sr-only">Phơi sáng</span>
         <span class="note">Chạm đúp thanh để về 0</span>
         <button id="btn-cmp-one" class="cmp-one" type="button" aria-label="Giữ để xem khi chưa có thông số này" title="Giữ để xem khi chưa có thông số này" disabled>
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 5v14" stroke="currentColor" stroke-width="1.6"/><path d="M12 5h6a2.5 2.5 0 0 1 2.5 2.5v9A2.5 2.5 0 0 1 18 19h-6z" fill="currentColor" opacity=".35"/></svg>
