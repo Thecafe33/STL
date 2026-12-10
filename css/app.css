@@ -13,6 +13,7 @@
   --stroke-soft: rgba(17, 19, 22, 0.1);
   --shadow: 0 24px 60px rgba(30, 40, 50, 0.16);
   --ink: #111316; --ink-text: #ffffff;
+  --fill: rgba(118, 118, 128, 0.12); --raised: #ffffff; --raised-shadow: 0 3px 8px rgba(0, 0, 0, 0.1), 0 1px 2px rgba(0, 0, 0, 0.06);
   --tick: #2a2d31; --marker: #ff3b30; --dot-off: rgba(17, 19, 22, 0.07);
   --ambient-opacity: 0.6;
   --amb-1: rgba(110, 200, 180, 0.55); --amb-2: rgba(240, 200, 150, 0.45);
@@ -25,6 +26,7 @@
   --text: #f3f4f6; --muted: rgba(243, 244, 246, 0.55); --stroke: rgba(255, 255, 255, 0.08); --stroke-soft: rgba(255, 255, 255, 0.12);
   --shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
   --ink: #f3f4f6; --ink-text: #0a0b0d; --tick: #dcdde0; --dot-off: rgba(255, 255, 255, 0.07);
+  --fill: rgba(118, 118, 128, 0.24); --raised: rgba(255, 255, 255, 0.2); --raised-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
   --ambient-opacity: 0.42; --amb-1: rgba(40, 140, 120, 0.35); --amb-2: rgba(200, 110, 40, 0.28);
 }
 @media (prefers-color-scheme: dark) {
@@ -35,6 +37,7 @@
   --text: #f3f4f6; --muted: rgba(243, 244, 246, 0.55); --stroke: rgba(255, 255, 255, 0.08); --stroke-soft: rgba(255, 255, 255, 0.12);
   --shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
   --ink: #f3f4f6; --ink-text: #0a0b0d; --tick: #dcdde0; --dot-off: rgba(255, 255, 255, 0.07);
+  --fill: rgba(118, 118, 128, 0.24); --raised: rgba(255, 255, 255, 0.2); --raised-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
   --ambient-opacity: 0.42; --amb-1: rgba(40, 140, 120, 0.35); --amb-2: rgba(200, 110, 40, 0.28);
   }
 }
@@ -245,8 +248,9 @@ code { font-size: 0.92em; }
 /* chip chọn thông số / tỷ lệ */
 .chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 4px; }
 .chips::-webkit-scrollbar { display: none; }
-.chip { flex: none; border: 1px solid var(--glass-stroke); background: var(--glass-2); color: var(--muted); border-radius: 999px; padding: 7px 13px; font-size: 13px; font-weight: 600; position: relative; }
-.chip.active { background: var(--ink); color: var(--ink-text); border-color: transparent; }
+.chip { flex: none; border: 1px solid transparent; background: var(--fill); color: var(--muted); border-radius: 999px; padding: 7px 13px; font-size: 13px; font-weight: 600; position: relative; }
+/* lựa chọn đang chọn: nền nổi (kiểu iOS), không tô đặc – nền đặc chỉ dành cho thanh tab dưới */
+.chip.active { background: var(--raised); color: var(--text); border-color: transparent; box-shadow: var(--raised-shadow); }
 /* mẫu bố cục / dáng: chỉ hiện khi bấm nút Bố cục (ảnh phong cảnh không cần, đỡ chiếm chỗ) */
 #crop-guides { display: contents; }
 #crop-guides[hidden] { display: none; }
@@ -768,10 +772,14 @@ body.cam-open .toast { z-index: 1000; bottom: auto; top: calc(max(12px, env(safe
 /* xoá phông: đang có dải chọn thông số thì tên thông số đã nằm ở chip – không nhắc lại */
 #bokeh-params:not([hidden]) ~ .row-head #bokeh-title { display: none; }
 
-/* tab ✦: 5 mục – gọn lại, cuộn ngang nếu màn quá hẹp */
-#pro-sections { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-#pro-sections::-webkit-scrollbar { display: none; }
-#pro-sections .seg-btn { padding: 6px 10px; font-size: 12.5px; white-space: nowrap; flex: none; }
+/* tab ✦: 5 mục bằng nhau, biểu tượng trên chữ; mục đang chọn là ô nổi góc bo liên tục (kiểu iOS) */
+#pro-sections { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-self: stretch; width: 100%; gap: 2px;
+  padding: 0; background: none; border: 0; border-radius: 0; }
+#pro-sections .seg-btn { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; padding: 7px 0 6px;
+  font-size: 11.5px; white-space: nowrap; border-radius: 14px; transition: background 0.2s, color 0.2s, box-shadow 0.2s; }
+#pro-sections .seg-btn svg { width: 22px; height: 22px; flex: none; }
+#pro-sections .seg-btn[aria-selected="true"] { background: var(--raised); color: var(--text); box-shadow: var(--raised-shadow); }
+@supports (corner-shape: squircle) { #pro-sections .seg-btn { corner-shape: squircle; border-radius: 24px; } }
 /* ánh sáng studio: chấm đèn + tia tới người khi kéo */
 .light-ui { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.3s; z-index: 2; }
 .light-ui.show { opacity: 1; }
