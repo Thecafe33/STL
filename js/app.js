@@ -51,7 +51,6 @@ function skinParams() {
 const BEAUTY = [
   { id: 'auto', ten: '✦ Tự động', mo: 'Xoá mụn + mịn da + bớt râu cùng lúc' },
   { id: 'smooth', ten: 'Mịn da', mo: 'Mịn vùng loang lổ (mặt, cổ), giữ lỗ chân lông' },
-  { id: 'body', ten: 'Da cơ thể', mo: 'Mịn da vai, tay, ngực – theo mặt nạ da của AI tách người' },
   { id: 'spot', ten: 'Xoá mụn', mo: 'Xoá mụn, thâm, nốt ruồi (mặt, cổ) · bật ✎ rồi chạm ảnh để xoá / giữ từng chỗ' },
   { id: 'beard', ten: 'Xoá râu', mo: 'Bớt râu lún phún, vùng râu xanh' },
   { id: 'under', ten: 'Quầng mắt', mo: 'Sáng vùng thâm dưới mắt' },
@@ -99,7 +98,7 @@ function blushSvg(hex) {
 <g fill="none" stroke="#fff" stroke-opacity=".16" stroke-width=".8"><circle cx="22" cy="22" r="11"/><circle cx="22" cy="22" r="6"/></g>
 <ellipse cx="16.5" cy="15" rx="5" ry="2.6" fill="#fff" opacity=".22" transform="rotate(-30 16.5 15)"/></svg>`;
 }
-const beautyDef = () => ({ auto: 0, smooth: 0, body: 0, spot: 0, beard: 0, under: 0, lip: 0, lipC: 'hong', gloss: true, blush: 0, blushC: 'dao', brow: 0, teeth: 0, eyes: 0 });
+const beautyDef = () => ({ auto: 0, smooth: 0, spot: 0, beard: 0, under: 0, lip: 0, lipC: 'hong', gloss: true, blush: 0, blushC: 'dao', brow: 0, teeth: 0, eyes: 0 });
 const spotsDef = () => ({ add: [], keep: [] });
 /** màu sRGB (#rrggbb) → Oklab (cùng không gian shader dùng) */
 function hexLab(hex) {
@@ -113,7 +112,7 @@ function hexLab(hex) {
 const faceOf = (it = batch.items[batch.active]) => (it?.face && it.face !== 'none' ? it.face : null);
 const beautyAny = (b = state.beauty, sp = state.spots) => BEAUTY.some((x) => b[x.id] > 0) || sp.add.length > 0;
 /** "Tự động" kéo cùng lúc vài mục (mục nào chỉnh tay mạnh hơn thì theo tay) */
-const AUTO_MIX = { smooth: 0.6, spot: 0.9, beard: 0.75, body: 0.5 };
+const AUTO_MIX = { smooth: 0.6, spot: 0.9, beard: 0.75 };
 const beautyVal = (k, b = state.beauty) => {
   const mix = k === 'beard' && !faceOf()?.beardy ? 0 : AUTO_MIX[k] || 0;   // không thấy râu thì Tự động không đụng vùng râu
   return Math.max(b[k] || 0, (b.auto || 0) * mix);
@@ -125,26 +124,6 @@ function autoSpots(f) {
   const T = spotThr(beautyVal('spot')); if (!T) return [];
   const keep = new Set(state.spots.keep);
   return f.spots.filter((x) => x.s >= T && !keep.has(x.id));
-}
-/** Mịn da cơ thể (0..1) – cần mặt nạ da của AI tách người cho đúng ảnh này */
-function bodyParam() {
-  if (state.media === 'video' || !(state.ai.weights && state.ai.forImage === state.full)) return 0;
-  return beautyVal('body') / 100 * 0.85;
-}
-const bodyWanted = () => state.media !== 'video' && beautyVal('body') > 0;
-// ---------- chỉnh riêng người / nền (tab Chỉnh) ----------
-const SCOPE_IDS = ['exposure', 'contrast', 'highlights', 'shadows', 'saturation', 'temperature'];
-const scopeDef = () => Object.fromEntries(SCOPE_IDS.map((k) => [k, 0]));
-const scopeAny = () => SCOPE_IDS.some((k) => state.adjP[k] || state.adjB[k]);
-const adjObj = () => (state.adjScope === 'p' ? state.adjP : state.adjScope === 'b' ? state.adjB : state.adjust);
-function scopeParams() {
-  if (state.media === 'video' || !scopeAny() || !(state.ai.weights && state.ai.forImage === state.full)) return null;
-  let p = state.adjP, b = state.adjB;
-  if (state.cmpOne === 'adjust' && state.adjScope !== 'all') {   // giữ nút so sánh: chỉ thông số đang chọn của phạm vi đang chọn về 0
-    const k = state.adjustParam;
-    if (state.adjScope === 'p') p = { ...p, [k]: 0 }; else b = { ...b, [k]: 0 };
-  }
-  return { p, b };
 }
 function beautyParams(it = batch.items[batch.active]) {
   const f = faceOf(it);
@@ -198,7 +177,6 @@ const state = {
   bokeh: { mode: 'off', amount: 40, depth: 0.5, nl: 0.04, nr: 0.2, fl: 0.05, fr: 0.3, front: 55, back: 75 }, bokehParam: 'amount', bokehPick: false,
   lens: { zone: false, peek: false, running: null, for: null },   // xoá phông ống kính: xem vùng nét (bật cố định / tạm khi kéo)
   light: lightDef(), lightParam: 'k', lightPick: false,           // ánh sáng studio
-  adjScope: 'all', adjP: scopeDef(), adjB: scopeDef(),            // chỉnh riêng người / nền
 };
 let view, thumbR, p3Icc, dialI, dialA, dialS, dialB, pad, tempS, ruler;
 
@@ -237,7 +215,7 @@ function showValue(el, text, unit) { el.innerHTML = dotText(text) + (unit ? `<sp
 
 // ---------- lịch sử: hoàn tác / làm lại ----------
 const history = { list: [], i: -1, timer: 0 };
-const snapshot = () => JSON.stringify({ lookId: state.lookId, intensity: state.intensity, adjust: state.adjust, geo: state.geo, bokeh: state.bokeh, skin: state.skin, beauty: state.beauty, spots: state.spots, light: state.light, adjP: state.adjP, adjB: state.adjB });
+const snapshot = () => JSON.stringify({ lookId: state.lookId, intensity: state.intensity, adjust: state.adjust, geo: state.geo, bokeh: state.bokeh, skin: state.skin, beauty: state.beauty, spots: state.spots, light: state.light });
 function commit(now = false) {
   clearTimeout(history.timer);
   const run = () => {
@@ -253,7 +231,7 @@ function commit(now = false) {
 function restore(i) {
   history.i = i;
   const s = JSON.parse(history.list[i]);
-  Object.assign(state, { lookId: s.lookId, intensity: s.intensity, adjust: s.adjust, geo: s.geo, bokeh: bokehFix(s.bokeh) || state.bokeh, skin: s.skin || { tone: 'off', k: 60 }, beauty: s.beauty || beautyDef(), spots: s.spots || spotsDef(), light: s.light || lightDef(), adjP: s.adjP || scopeDef(), adjB: s.adjB || scopeDef() });
+  Object.assign(state, { lookId: s.lookId, intensity: s.intensity, adjust: s.adjust, geo: s.geo, bokeh: bokehFix(s.bokeh) || state.bokeh, skin: s.skin || { tone: 'off', k: 60 }, beauty: s.beauty || beautyDef(), spots: s.spots || spotsDef(), light: s.light || lightDef() });
   refreshAll(); updateHistoryButtons(); propagateShared();
 }
 function updateHistoryButtons() {
@@ -825,7 +803,7 @@ async function aiRunHere(light, onSeg) {
 async function ensureRegions() {
   const l = lookOf();
   if (state.media === 'video') return refreshAiNote();
-  const needSkin = state.skin.tone !== 'off' || scopeAny() || state.adjScope !== 'all' || bodyWanted();
+  const needSkin = state.skin.tone !== 'off';
   if ((!l?.vung && !needSkin) || !state.preview) return refreshAiNote();
   if (!state.ai.installed) return refreshAiNote();
   // đã có mặt nạ; Gx7 cần thêm ánh sáng mà chưa có (lần trước chạy cho tông da) -> chạy lại
@@ -860,7 +838,7 @@ async function ensureRegions() {
   syncVeil();
 }
 function refreshAiNote(msg, step = 1) {
-  refreshSkinUI(); if (state.beautyParam === 'body') refreshBeautyUI();
+  refreshSkinUI();
   const l = lookOf(), el = $('#ai-note');
   if (!l?.vung || state.media === 'video') { el.hidden = true; return; }
   el.hidden = false;
@@ -912,38 +890,25 @@ function buildAdjust() {
     b.addEventListener('click', () => selectAdjust(a.id));
     wrap.appendChild(b);
   }
-  // chỉnh cho cả ảnh / chỉ người / chỉ nền (cần mặt nạ người của AI tách vùng)
-  for (const b of $$('#adj-scope .seg-btn')) b.addEventListener('click', async () => {
-    const sc = b.dataset.scope;
-    if (sc !== 'all' && state.media === 'video') { toast('Chỉnh riêng người / nền chỉ dùng cho ảnh'); return; }
-    if (sc !== 'all' && !state.ai.installed) { await installAi(); if (!state.ai.installed) return; }
-    state.adjScope = sc;
-    if (sc !== 'all' && !SCOPE_IDS.includes(state.adjustParam)) state.adjustParam = 'exposure';
-    selectAdjust(state.adjustParam);
-    if (sc !== 'all') { ensureRegions(); showHint('scope', sc === 'p' ? 'Đang chỉnh riêng người' : 'Đang chỉnh riêng nền'); }
-  });
 }
 function selectAdjust(id) {
   state.adjustParam = id;
   const a = ADJUST.find((x) => x.id === id);
   $('#adjust-title').textContent = a.label;
-  dialA.configure({ min: a.min, max: a.max, value: adjObj()[id] || 0, def: 0 });
+  dialA.configure({ min: a.min, max: a.max, value: state.adjust[id], def: 0 });
   refreshAdjustUI();
 }
 function refreshAdjustUI() {
-  const o = adjObj(), scoped = state.adjScope !== 'all';
-  for (const b of $$('#adj-scope .seg-btn')) b.setAttribute('aria-selected', String(b.dataset.scope === state.adjScope));
   for (const c of $$('#adjust-chips .knob')) {
-    const id = c.dataset.id, v = o[id] || 0, a = ADJUST.find((x) => x.id === id), on = id === state.adjustParam;
-    c.disabled = scoped && !SCOPE_IDS.includes(id);
+    const id = c.dataset.id, v = state.adjust[id], a = ADJUST.find((x) => x.id === id), on = id === state.adjustParam;
     if (on && !c.classList.contains('active')) c.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
     c.classList.toggle('active', on);
     c.classList.toggle('changed', v !== 0);
     c.querySelector('.kv').textContent = a.min < 0 ? sign(v) : String(v);
     setKnob(c, v, a.min, a.max);
   }
-  showValue($('#adjust-value'), sign(o[state.adjustParam] || 0));
-  $('#btn-cmp-one').disabled = !o[state.adjustParam];
+  showValue($('#adjust-value'), sign(state.adjust[state.adjustParam]));
+  $('#btn-cmp-one').disabled = !state.adjust[state.adjustParam];
   padSync();
 }
 /** Nút so sánh một thông số (cạnh số hiển thị): giữ để xem ảnh khi thông số đang chọn về 0, các chỉnh khác giữ nguyên. */
@@ -966,7 +931,7 @@ function initCmpOne() {
     b.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) on(e); });
     b.addEventListener('keyup', off); b.addEventListener('blur', off);
   };
-  setup('btn-cmp-one', 'adjust', () => 'Chưa có ' + $('#adjust-title').textContent + (state.adjScope === 'p' ? ' (người)' : state.adjScope === 'b' ? ' (nền)' : ''));
+  setup('btn-cmp-one', 'adjust', () => 'Chưa có ' + $('#adjust-title').textContent);
   setup('btn-cmp-skin', 'skin', () => 'Chưa chỉnh tông da');
   setup('btn-cmp-bokeh', 'bokeh', () => 'Chưa xoá phông');
   setup('btn-cmp-beauty', 'beauty', () => 'Chưa làm đẹp');
@@ -1864,15 +1829,13 @@ function renderNow() {
       focus: orig || state.tab === 'tab-crop' || state.cmpOne === 'bokeh' ? null : focusParams(), flashArea: flashArea(),
       skin: orig || state.cmpOne === 'skin' ? null : skinParams(),
       beauty: orig || state.cmpOne === 'beauty' ? null : beautyParams(),
-      body: orig || state.cmpOne === 'beauty' ? 0 : bodyParam(),
       studio: orig || state.cmpOne === 'light' ? null : studioParams(),
-      scope: orig ? null : scopeParams(),
     });
     // nút so sánh từng phần: chỉ bật khi phần đó đang có tác dụng
-    $('#btn-cmp-one').disabled = !adjObj()[state.adjustParam];
+    $('#btn-cmp-one').disabled = !state.adjust[state.adjustParam];
     $('#btn-cmp-skin').disabled = !skinParams();
     $('#btn-cmp-bokeh').disabled = !focusParams();
-    $('#btn-cmp-beauty').disabled = !beautyParams() && !bodyParam();
+    $('#btn-cmp-beauty').disabled = !beautyParams();
     $('#btn-cmp-light').disabled = !studioParams();
     layoutLightUI();
     syncSpotMarks();
@@ -1881,7 +1844,7 @@ function renderNow() {
 
 /** Thông số chỉnh để hiển thị; khi đang giữ nút so sánh một thông số thì chỉ thông số đó về mặc định. */
 function adjustForView(on) {
-  const p = state.cmpOne === 'adjust' && state.adjScope === 'all' ? state.adjustParam : null;
+  const p = state.cmpOne === 'adjust' ? state.adjustParam : null;
   const base = p ? { ...state.adjust, [p]: DEFAULT_ADJUST[p] ?? 0 } : state.adjust;
   return state.split >= 0 ? effectiveAdjust(undefined, undefined, base) : effectiveAdjust(on ? state.lookId : null, undefined, base);
 }
@@ -1909,7 +1872,7 @@ function resetEditState() {
   state.bokeh = { ...state.bokeh, mode: 'off' };
   state.skin = { tone: 'off', k: 60 };
   state.beauty = beautyDef(); state.spots = spotsDef();
-  state.light = lightDef(); state.adjP = scopeDef(); state.adjB = scopeDef();
+  state.light = lightDef();
   state.ai.weights = null; state.ai.forImage = null; state.ai.light = null; view.setMask(null); view.setLight(null);
 }
 async function openVideo(file) {
@@ -1971,7 +1934,7 @@ const batch = { items: [], active: -1, linked: true };
 const clone = (o) => JSON.parse(JSON.stringify(o));
 /** phần chỉnh dùng chung giữa các ảnh (khung cắt và chỗ nét là của từng ảnh) */
 const sharedOf = (e) => clone({ lookId: e.lookId, intensity: e.intensity, adjust: e.adjust, skin: e.skin, beauty: e.beauty });   // đốm đã chạm xoá là của từng ảnh
-function captureEdit() { return clone({ lookId: state.lookId, intensity: state.intensity, adjust: state.adjust, geo: state.geo, bokeh: state.bokeh, skin: state.skin, beauty: state.beauty, spots: state.spots, light: state.light, adjP: state.adjP, adjB: state.adjB }); }
+function captureEdit() { return clone({ lookId: state.lookId, intensity: state.intensity, adjust: state.adjust, geo: state.geo, bokeh: state.bokeh, skin: state.skin, beauty: state.beauty, spots: state.spots, light: state.light }); }
 function stashActive() {
   const it = batch.items[batch.active]; if (!it) return;
   clearTimeout(history.timer);
@@ -2024,7 +1987,6 @@ function activate(i, { silent = false } = {}) {
   view.setFace(faceOf(it));
   view.setStudio(it.geo && it.geo !== 'none' ? it.geo : null);
   if (!state.light) state.light = lightDef();
-  if (!state.adjP) { state.adjP = scopeDef(); state.adjB = scopeDef(); }
   if (!state.beauty) state.beauty = beautyDef();
   if (!it.edit?.spots) state.spots = spotsDef();   // đốm đã chạm là của từng ảnh
   history.list = it.history.list; history.i = it.history.i;
@@ -2444,10 +2406,9 @@ async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
     // thu nhỏ nhiều (ảnh 50MP -> 2048px): dùng mipmap để không bị răng cưa
     r.setImage(state.full, state.srcSRGB, { mipmap: Math.max(v.size[0] / rw, v.size[1] / rh) > 1.4 });
     const bp = beautyParams(); if (bp) r.setFace(faceOf());
-    const scp = scopeParams(), bdy = bodyParam(), stp = studioParams();
-    if ((scp || bdy) && !lr.region && !sp?.ai) r.setMask(state.ai.weights.data, state.ai.weights.w, state.ai.weights.h);
+    const stp = studioParams();
     if (stp) r.setStudio(batch.items[batch.active].geo);
-    r.render({ lutId: lr.lutId, region: lr.region, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(), view: v, outSRGB: social, focus: focusParams(), flashArea: flashArea(), skin: skinParams(), beauty: bp, body: bdy, studio: stp, scope: scp });
+    r.render({ lutId: lr.lutId, region: lr.region, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(), view: v, outSRGB: social, focus: focusParams(), flashArea: flashArea(), skin: skinParams(), beauty: bp, studio: stp });
     $('#busy-text').textContent = (idx ? `Ảnh ${idx}/${batch.items.length}: ` : '') + 'đang thu nhỏ & nén nét…';
     let jpg, src = off;
     if (upF) {   // AI ×4 trên vùng ảnh gốc, rồi thu nhỏ đúng cỡ xuất bằng bộ lọc sắc nét
@@ -2703,24 +2664,16 @@ function buildBeauty() {
   for (const t of BEAUTY) {
     const b = document.createElement('button');
     b.className = 'chip'; b.type = 'button'; b.dataset.id = t.id; b.textContent = t.ten;
-    b.addEventListener('click', () => { state.beautyParam = t.id; if (t.id !== 'spot') state.beautyTap = false; refreshBeautyUI(); syncSpotMarks(); bodyChipPicked(); });
+    b.addEventListener('click', () => { state.beautyParam = t.id; if (t.id !== 'spot') state.beautyTap = false; refreshBeautyUI(); syncSpotMarks(); });
     wrap.appendChild(b);
   }
   dialBeauty = new Dial($('#dial-beauty'), { min: 0, max: 100, value: 0, def: 0,
     onInput: (v) => { state.beauty[state.beautyParam] = v; showValue($('#beauty-value'), String(v), '%'); markBeautyChips(); draw(); } });
-  dialBeauty.onEnd = async () => {
-    commit(); if (!faceOf() && beautyAny()) ensureFace();
-    if (bodyWanted()) { if (!state.ai.installed) await installAi(); ensureRegions(); }
-  };
+  dialBeauty.onEnd = () => { commit(); if (!faceOf() && beautyAny()) ensureFace(); };
   $('#beauty-install').addEventListener('click', installFace);
   $('#beauty-tap').addEventListener('click', () => { state.beautyTap = !state.beautyTap; refreshBeautyUI(); syncSpotMarks(true);
     if (state.beautyTap) showHint('spot', 'Chạm vào đốm để xoá · chạm vòng tròn để giữ lại'); });
   Face.isInstalled().then((ok) => { state.faceInstalled = ok; refreshBeautyUI(); });
-}
-async function bodyChipPicked() {
-  if (state.beautyParam !== 'body' || state.media === 'video') return;
-  if (!state.ai.installed) await installAi();
-  refreshBeautyUI();
 }
 function markBeautyChips() {
   for (const c of $$('#beauty-chips .chip')) {
@@ -2758,10 +2711,7 @@ function refreshBeautyUI() {
   }
   $('#beauty-title').textContent = t.ten;
   let note = t.mo;
-  const bodyOnly = id === 'body';
   if (state.media === 'video') note = 'Làm đẹp chỉ dùng cho ảnh';
-  else if (bodyOnly) note = !state.ai.installed ? `Cần mô-đun AI tách người (~${AI.sizeMB}MB, tải 1 lần)`
-    : state.ai.running ? 'Đang tách người…' : state.ai.forImage === state.full && !state.ai.weights ? 'Không thấy người trong ảnh' : t.mo;
   else if (!state.faceInstalled) note = 'Cần mô-đun AI khuôn mặt (tải 1 lần, chạy offline)';
   else if (it?.faceRun) note = 'Đang tìm khuôn mặt…';
   else if (it?.face === 'none') note = 'Không thấy khuôn mặt đủ rõ (mặt nhìn thẳng, không che)';
@@ -2773,12 +2723,12 @@ function refreshBeautyUI() {
   else if (id === 'beard' && faceOf() && !faceOf().beardy && !beautyVal('beard')) note = 'Không thấy râu rõ – vẫn có thể kéo để làm sạch vùng quanh miệng, cằm';
   $('#beauty-note').textContent = note;
   const ib = $('#beauty-install');
-  ib.hidden = state.faceInstalled || state.media === 'video' || bodyOnly;
+  ib.hidden = state.faceInstalled || state.media === 'video';
   if (!ib.hidden) Face.sizeMB().then((mb) => { ib.textContent = `✦ Tải mô-đun khuôn mặt (~${mb}MB) – 1 lần, dùng offline`; });
   const tap = $('#beauty-tap');
   tap.hidden = id !== 'spot' || !faceOf();
   tap.setAttribute('aria-pressed', String(state.beautyTap)); tap.classList.toggle('on', state.beautyTap);
-  $('#beauty-dial-wrap').classList.toggle('disabled', (bodyOnly ? !state.ai.installed : !state.faceInstalled) || state.media === 'video');
+  $('#beauty-dial-wrap').classList.toggle('disabled', !state.faceInstalled || state.media === 'video');
   dialBeauty.configure({ min: 0, max: 100, value: b[id], def: 0 });
   showValue($('#beauty-value'), String(b[id]), '%');
 }
@@ -3261,7 +3211,7 @@ async function main() {
   dialI.onEnd = () => commit();
   dialA = new Dial($('#dial-adjust'), {
     min: -100, max: 100, value: 0, def: 0,
-    onInput: (v) => { adjObj()[state.adjustParam] = v; refreshAdjustUI(); draw(); if (state.adjScope === 'all') renderThumbs(150); },
+    onInput: (v) => { state.adjust[state.adjustParam] = v; refreshAdjustUI(); draw(); renderThumbs(150); },
   });
   dialA.onEnd = () => commit();
   dialS = new Dial($('#dial-straighten'), { min: -90, max: 90, value: 0, def: 0, ppu: 7, onInput: onStraighten });

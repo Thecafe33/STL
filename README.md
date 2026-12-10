@@ -9,9 +9,7 @@ Web app (PWA) chỉnh màu ảnh **chạy offline hoàn toàn** trên Android, t
 - Thanh cường độ dạng vạch (kéo ngang, chạm đúp về 100%)
 - Giữ tay trên ảnh để xem ảnh gốc
 - Làm đẹp khuôn mặt tự nhiên (tab ✦ → Làm đẹp, AI điểm mốc mặt chạy trên máy): Tự động (xoá mụn + mịn da + bớt râu), mịn da giữ lỗ chân lông (cả cổ), xoá mụn / thâm / nốt ruồi theo đúng hình đốm (tự tìm hoặc chạm từng chỗ), xoá râu, quầng mắt, son môi, má hồng, lông mày, răng, mắt sáng
-- Da cơ thể (tab ✦ → Làm đẹp): mịn da vai, tay, ngực theo mặt nạ da của mô-đun AI tách người
 - Ánh sáng studio (tab ✦ → Ánh sáng): dựng khối 3D người từ độ sâu AI + điểm mốc đầu rồi chiếu đèn ảo – Studio, Tạo khối, Sân khấu (nền chìm đen, có bản trắng đen), Nền trắng, Viền sáng; kéo trên ảnh để đổi hướng đèn; Độ mạnh / Độ mềm / Nền. Mọi tính toán chạy trên máy
-- Chỉnh riêng **Người / Nền** trong tab Chỉnh (phơi sáng, tương phản, vùng sáng/tối, bão hoà, nhiệt độ…) theo mặt nạ người của AI
 - Lưu ảnh chất lượng gốc vào **Download** (`STL_ngày_giờ_bộmàu.jpg`, gắn hồ sơ màu Display P3, không giữ GPS) hoặc **Chia sẻ**
 - Giao diện kính mờ sáng/tối (nền tối là bầu trời sao liền với màn mở đầu); điện thoại dọc và máy tính bảng xoay ngang
 - Cài lên màn hình chính, chạy không cần mạng

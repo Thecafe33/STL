@@ -782,7 +782,3 @@ body.cam-open .toast { z-index: 1000; bottom: auto; top: calc(max(12px, env(safe
   box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.85), 0 0 18px rgba(255, 220, 160, 0.8); }
 .light-ui .lr { position: absolute; left: 0; top: -0.75px; height: 1.5px; transform-origin: 0 50%;
   background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.7)); }
-/* chỉnh cho: cả ảnh / người / nền */
-.scope-seg { margin-right: auto; }
-.scope-seg .seg-btn { padding: 3px 10px; font-size: 12px; }
-#adjust-chips .knob:disabled { opacity: 0.3; }
