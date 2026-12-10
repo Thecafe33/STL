@@ -75,17 +75,19 @@ vec3 fromLab(vec3 lab) { vec3 l = LAB_LMS * lab; return LMS_P3 * (l * l * l); }
 uniform bool uFace;
 uniform vec4 uFaceRect;          // vùng mặt (x, y, w, h) theo toạ độ 0..1 của ảnh gốc
 uniform sampler2D uFaceM1;       // R da mặt · G môi · B má hồng · A quầng mắt
-uniform sampler2D uFaceM2;       // R lông mày · G trong miệng · B lòng trắng mắt
+uniform sampler2D uFaceM2;       // R lông mày · G trong miệng · B lòng trắng mắt · A tròng mắt
+uniform sampler2D uFaceM3;       // R điểm mụn/thâm (÷8) · G vùng râu
 uniform sampler2D uFaceLow;      // màu da làm mờ lớn (chỉ lấy điểm da), cùng mã hoá với ảnh vào
+uniform sampler2D uFaceFill;     // màu lấp chỗ mụn: nội suy từ da lành xung quanh
+uniform sampler2D uFaceRef;      // màu da sạch quanh vùng râu (mờ rất lớn)
 uniform float uImgAsp;           // cao / rộng của ảnh gốc (để đốm tròn)
 uniform vec2 uSmallR;            // bán kính làm mờ nhỏ (toạ độ ảnh) – giữ lỗ chân lông
-uniform float uSmooth, uUnder, uBrow, uTeeth, uEyes, uLipK, uLipGloss, uLipL, uBlushK;
+uniform float uSmooth, uUnder, uBrow, uTeeth, uEyes, uLipK, uLipGloss, uLipL, uBlushK, uSpotT, uBeard;
 uniform vec3 uLipLab, uBlushLab; // màu son / má hồng (Oklab)
 uniform int uSpotN;
-uniform vec4 uSpotA[40];         // đốm cần vá: tâm (x, y), bán kính (đơn vị x), lệch tới chỗ da lành theo x
-uniform vec4 uSpotB[40];         // lệch theo y, bù màu rgb
-vec3 smallBlur(vec2 p) {
-  vec2 r = uSmallR, d = r * 0.7071;
+uniform vec4 uSpot[48];          // đốm chạm tay: tâm (x, y), bán kính (đơn vị x), kiểu (1 = vá, 2 = giữ lại)
+vec3 blurAt(vec2 p, vec2 r) {
+  vec2 d = r * 0.7071;
   vec3 s = texture(uImage, p).rgb * 0.25;
   s += (texture(uImage, p + vec2(r.x, 0.0)).rgb + texture(uImage, p - vec2(r.x, 0.0)).rgb
       + texture(uImage, p + vec2(0.0, r.y)).rgb + texture(uImage, p - vec2(0.0, r.y)).rgb) * 0.125;
@@ -93,26 +95,51 @@ vec3 smallBlur(vec2 p) {
       + texture(uImage, p + vec2(d.x, -d.y)).rgb + texture(uImage, p + vec2(-d.x, d.y)).rgb) * 0.0625;
   return s;
 }
+vec3 smallBlur(vec2 p) { return blurAt(p, uSmallR); }
 const vec3 Y3 = vec3(0.299, 0.587, 0.114);
-// da: vá đốm như cọ chữa lành, rồi bớt loang lổ (tần số vừa) – giữ hạt da (tần số cao) và khối sáng tối lớn
-vec3 beautySkin(vec2 n, vec2 fr, vec3 c) {
-  vec4 m1 = texture(uFaceM1, fr);
-  vec2 src = n; float hw = 0.0; vec3 sh = vec3(0.0);
-  for (int i = 0; i < 40; i++) {
-    if (i >= uSpotN) break;
-    vec4 A = uSpotA[i];
-    float d = length((n - A.xy) * vec2(1.0, uImgAsp)) / A.z;
-    if (d < 1.6) {
-      float w = 1.0 - smoothstep(0.8, 1.55, d);
-      if (w > hw) { hw = w; src = n + vec2(A.w, uSpotB[i].x); sh = uSpotB[i].yzw; }
+// vá một đốm chạm tay: nội suy màu từ vòng da quanh đốm (gần hướng nào giống hướng đó), giữ hạt da
+vec3 healSpot(vec2 n, vec4 s, vec3 c, out float w) {
+  vec2 d = (n - s.xy) * vec2(1.0, uImgAsp);
+  w = 1.0 - smoothstep(0.75, 1.3, length(d) / s.z);
+  if (w <= 0.0) return c;
+  vec3 acc = vec3(0.0); float ws = 0.0;
+  for (int k = 0; k < 12; k++) {
+    float t = float(k) * 0.5235988;
+    for (int j = 0; j < 2; j++) {
+      vec2 u = vec2(cos(t), sin(t)) * s.z * (j == 0 ? 1.5 : 1.9);
+      vec3 ci = texture(uImage, s.xy + vec2(u.x, u.y / uImgAsp)).rgb;
+      vec2 e = (d - u) / s.z;
+      float wi = 1.0 / (dot(e, e) + 0.08);
+      acc += ci * wi; ws += wi;
     }
   }
-  if (hw > 0.0) c = mix(c, clamp(texture(uImage, src).rgb + sh, 0.0, 1.0), hw);
+  vec3 bm = blurAt(n, vec2(s.z * 0.35, s.z * 0.35 / uImgAsp));
+  return mix(c, clamp(acc / ws + (c - bm) * 0.45, 0.0, 1.0), w);
+}
+// da: vá đốm như cọ chữa lành, rồi bớt loang lổ (tần số vừa) – giữ hạt da (tần số cao) và khối sáng tối lớn
+vec3 beautySkin(vec2 n, vec2 fr, vec3 c) {
+  vec4 m1 = texture(uFaceM1, fr), m3 = texture(uFaceM3, fr);
+  vec3 bs = smallBlur(n);
+  // mụn, thâm, nốt ruồi (tự động): theo đúng hình đốm, lấp bằng màu nội suy từ da lành, giữ lại phần hạt da
+  float B = uSpotT > 0.0 ? smoothstep(uSpotT, uSpotT * 1.5, m3.r * 8.0) : 0.0;
+  float hw = 0.0;
+  for (int i = 0; i < 48; i++) {
+    if (i >= uSpotN) break;
+    vec4 s = uSpot[i];
+    float rho = length((n - s.xy) * vec2(1.0, uImgAsp)) / s.z;
+    if (rho > 1.4) continue;
+    if (s.w > 1.5) B *= smoothstep(1.0, 1.4, rho);   // chỗ chạm giữ lại
+    else { float w; c = healSpot(n, s, c, w); hw = max(hw, w); }
+  }
+  if (B > 0.002) {
+    vec3 fill = texture(uFaceFill, fr).rgb;
+    c = mix(c, clamp(fill + (c - bs) * (0.45 - 0.2 * B), 0.0, 1.0), B);
+    bs = mix(bs, fill, B);
+  }
+  if (hw > 0.0) bs = mix(bs, c, hw);
+  vec3 low = texture(uFaceLow, fr).rgb;
   float k = uSmooth * m1.r;
   if (k > 0.002 || (uUnder > 0.0 && m1.a > 0.01)) {
-    vec3 bs = smallBlur(n);
-    if (hw > 0.0) bs = mix(bs, clamp(smallBlur(src) + sh, 0.0, 1.0), hw);
-    vec3 low = texture(uFaceLow, fr).rgb;
     vec3 d = bs - low;
     float dl = dot(d, Y3);
     // chênh lớn (bóng mũi, gò má, viền hàm) là khối mặt – giữ lại; chênh nhỏ (vết thâm, đỏ, sần) thì bớt
@@ -121,6 +148,17 @@ vec3 beautySkin(vec2 n, vec2 fr, vec3 c) {
       float lb = dot(bs, Y3), ll = dot(low, Y3);
       c = clamp(c + max(ll - lb, 0.0) * uUnder * m1.a * 1.2 * (low / max(ll, 1e-3)), 0.0, 1.0);
     }
+  }
+  // râu lún phún: thay màu nền bằng da sạch quanh đó, bớt mạnh sợi râu, giữ chút hạt da
+  if (uBeard > 0.0 && m3.g > 0.01) {
+    vec3 ref = texture(uFaceRef, fr).rgb;
+    vec3 t = ref + (bs - low) * 0.3 + (c - bs) * 0.18;
+    c = mix(c, clamp(t, 0.0, 1.0), uBeard * m3.g * 0.95);
+  }
+  // tròng mắt: rõ vân, sáng nhẹ
+  if (uEyes > 0.0) {
+    float wi = uEyes * texture(uFaceM2, fr).a;
+    if (wi > 0.01) c = clamp(c + (c - bs) * 1.3 * wi + c * 0.07 * wi, 0.0, 1.0);
   }
   return c;
 }
@@ -159,8 +197,9 @@ vec3 beautyMakeup(vec2 fr, vec3 c) {
     lab.z *= 1.0 - 0.65 * w; lab.y *= 1.0 - 0.3 * w; lab.x += 0.05 * w * (1.0 - lab.x);
   }
   if (uEyes > 0.0 && m2.b > 0.01) {
-    float w = uEyes * m2.b * smoothstep(0.42, 0.58, lab.x);
-    lab.yz *= 1.0 - 0.55 * w; lab.x += 0.04 * w * (1.0 - lab.x);
+    // lòng trắng: bớt đỏ / vàng, sáng hơn (chỉ phần sáng – không đụng mi, bóng mí)
+    float w = uEyes * m2.b * smoothstep(0.32, 0.52, lab.x);
+    lab.yz *= 1.0 - 0.8 * w; lab.x += 0.16 * w * (1.0 - lab.x);
   }
   return oetf(clamp(fromLab(lab), 0.0, 1.0));
 }
@@ -410,6 +449,8 @@ void main() {
 
 export const DEFAULT_ADJUST = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, temperature: 0, clarity: 0, sun: 0, flash: 0, sharpen: 0 };
 
+const FACE_TEX = ['m1', 'm2', 'm3', 'low', 'fill', 'ref'];   // mặt nạ khuôn mặt (js/ai/face.js) → ô texture 6..11
+const FACE_UNI = ['uFaceM1', 'uFaceM2', 'uFaceM3', 'uFaceLow', 'uFaceFill', 'uFaceRef'];
 export class Renderer {
   constructor(canvas, { displayP3 = false, preserve = false } = {}) {
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, premultipliedAlpha: false, preserveDrawingBuffer: preserve });
@@ -424,8 +465,8 @@ export class Renderer {
     this.p1 = this.#program(FRAG1, ['uImage', 'uLut', 'uLutSize', 'uIntensity', 'uHasLut', 'uSrcSRGB', 'uOrigin', 'uSize', 'uOriSize', 'uTheta', 'uK', 'uFlip', 'uBg',
       'uExposure', 'uContrast', 'uHighlights', 'uShadows', 'uSaturation', 'uTemp', 'uSplit', 'uFlash', 'uFlashC', 'uFlashR',
       'uFocusMode', 'uFocusC', 'uFocusR', 'uFocusF', 'uDepth', 'uFocusDepth', 'uDepthRange', 'uLensLim', 'uLensRamp', 'uDepthFB', 'uZone', 'uMask', 'uCurves', 'uRegion', 'uLight', 'uLightOn', 'uSkinK', 'uSkinT', 'uSkinAI', 'uSkinGuard',
-      'uFace', 'uFaceRect', 'uFaceM1', 'uFaceM2', 'uFaceLow', 'uImgAsp', 'uSmallR', 'uSmooth', 'uUnder', 'uBrow', 'uTeeth', 'uEyes',
-      'uLipK', 'uLipGloss', 'uLipL', 'uBlushK', 'uLipLab', 'uBlushLab', 'uSpotN', 'uSpotA', 'uSpotB']);
+      'uFace', 'uFaceRect', 'uFaceM1', 'uFaceM2', 'uFaceM3', 'uFaceLow', 'uFaceFill', 'uFaceRef', 'uImgAsp', 'uSmallR', 'uSmooth', 'uUnder', 'uBrow', 'uTeeth', 'uEyes',
+      'uLipK', 'uLipGloss', 'uLipL', 'uBlushK', 'uLipLab', 'uBlushLab', 'uSpotT', 'uBeard', 'uSpotN', 'uSpot']);
     this.pb = this.#program(FRAGB, ['uSrc', 'uTexel', 'uRadius', 'uBoost']);
     this.depthTex = null;
     this.p2 = this.#program(FRAG2, ['uTex', 'uTexel', 'uSharpen', 'uOutSRGB', 'uSplit', 'uClarity', 'uClarityLod', 'uSun', 'uSunLod',
@@ -456,7 +497,7 @@ export class Renderer {
     this.faceTex = null; this.face = null;
     if (!face) return;
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    this.faceTex = [face.m1, face.m2, face.low].map((d) => {
+    this.faceTex = FACE_TEX.map((k) => face[k]).map((d) => {
       const t = gl.createTexture();
       this.#tex2d(t, gl.LINEAR);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, face.mw, face.mh, 0, gl.RGBA, gl.UNSIGNED_BYTE, d);
@@ -742,13 +783,18 @@ export class Renderer {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
-  /** beauty: { smooth, under, brow, teeth, eyes (0..1), lip: {k, lab, gloss}, blush: {k, lab}, spots: [{x,y,r,dx,dy,sh}] } */
+  /**
+   * beauty: { smooth, under, beard, brow, teeth, eyes (0..1), spotT (ngưỡng điểm mụn, 0 = tắt),
+   *   lip: {k, lab, gloss}, blush: {k, lab}, spots: [{x, y, r, keep}] (chạm vá / chạm giữ lại) }
+   */
   #beautyUniforms(u, b) {
     const gl = this.gl, f = this.face, on = !!(b && f);
     gl.uniform1i(u.uFace, on ? 1 : 0);
-    const T = this.faceTex || [null, null, null];
-    [6, 7, 8].forEach((unit, i) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, on ? T[i] : null); });
-    gl.uniform1i(u.uFaceM1, 6); gl.uniform1i(u.uFaceM2, 7); gl.uniform1i(u.uFaceLow, 8);
+    const T = this.faceTex || [];
+    FACE_TEX.forEach((name, i) => {
+      gl.activeTexture(gl.TEXTURE6 + i); gl.bindTexture(gl.TEXTURE_2D, on ? T[i] : null);
+      gl.uniform1i(u[FACE_UNI[i]], 6 + i);
+    });
     if (!on) return;
     gl.uniform4f(u.uFaceRect, f.rect.x, f.rect.y, f.rect.w, f.rect.h);
     gl.uniform1f(u.uImgAsp, f.H / f.W);
@@ -756,14 +802,15 @@ export class Renderer {
     gl.uniform2f(u.uSmallR, r, r * f.W / f.H);
     gl.uniform1f(u.uSmooth, (b.smooth || 0) * 0.9);
     gl.uniform1f(u.uUnder, b.under || 0); gl.uniform1f(u.uBrow, b.brow || 0);
+    gl.uniform1f(u.uSpotT, b.spotT || 0); gl.uniform1f(u.uBeard, b.beard || 0);
     gl.uniform1f(u.uTeeth, b.teeth || 0); gl.uniform1f(u.uEyes, b.eyes || 0);
     const lip = b.lip || { k: 0, lab: [0.6, 0.1, 0.03], gloss: 0 }, bl = b.blush || { k: 0, lab: [0.7, 0.08, 0.02] };
     gl.uniform1f(u.uLipK, lip.k); gl.uniform1f(u.uLipGloss, lip.gloss || 0); gl.uniform1f(u.uLipL, f.lipL);
     gl.uniform3f(u.uLipLab, ...lip.lab); gl.uniform1f(u.uBlushK, bl.k); gl.uniform3f(u.uBlushLab, ...bl.lab);
-    const sp = (b.spots || []).slice(0, 40), A = new Float32Array(160), B = new Float32Array(160);
-    sp.forEach((s, i) => { A.set([s.x, s.y, s.r, s.dx], i * 4); B.set([s.dy, ...s.sh], i * 4); });
+    const sp = (b.spots || []).slice(0, 48), A = new Float32Array(192);
+    sp.forEach((s, i) => A.set([s.x, s.y, s.r, s.keep ? 2 : 1], i * 4));
     gl.uniform1i(u.uSpotN, sp.length);
-    gl.uniform4fv(u.uSpotA, A); gl.uniform4fv(u.uSpotB, B);
+    gl.uniform4fv(u.uSpot, A);
   }
 
   resize(w, h) {

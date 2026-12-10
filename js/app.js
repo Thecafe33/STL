@@ -48,8 +48,10 @@ function skinParams() {
 }
 // ---------- làm đẹp khuôn mặt (AI điểm mốc mặt) ----------
 const BEAUTY = [
-  { id: 'smooth', ten: 'Mịn da', mo: 'Mịn vùng loang lổ, giữ lỗ chân lông' },
-  { id: 'spot', ten: 'Xoá mụn', mo: 'Tự xoá mụn, nốt ruồi nhỏ · bật ✎ rồi chạm ảnh để xoá / giữ từng chỗ' },
+  { id: 'auto', ten: '✦ Tự động', mo: 'Xoá mụn + mịn da + bớt râu cùng lúc' },
+  { id: 'smooth', ten: 'Mịn da', mo: 'Mịn vùng loang lổ (mặt, cổ), giữ lỗ chân lông' },
+  { id: 'spot', ten: 'Xoá mụn', mo: 'Xoá mụn, thâm, nốt ruồi (mặt, cổ) · bật ✎ rồi chạm ảnh để xoá / giữ từng chỗ' },
+  { id: 'beard', ten: 'Xoá râu', mo: 'Bớt râu lún phún, vùng râu xanh' },
   { id: 'under', ten: 'Quầng mắt', mo: 'Sáng vùng thâm dưới mắt' },
   { id: 'lip', ten: 'Son môi', mo: 'Chọn màu son rồi kéo độ đậm' },
   { id: 'blush', ten: 'Má hồng', mo: 'Chọn màu má rồi kéo độ đậm' },
@@ -65,7 +67,7 @@ const BLUSHES = [
   { id: 'dao', ten: 'Đào', hex: '#f2a08a' }, { id: 'hong', ten: 'Hồng', hex: '#ee8fa3' },
   { id: 'sanho', ten: 'San hô', hex: '#ee8c70' }, { id: 'tram', ten: 'Hồng trầm', hex: '#c7808a' },
 ];
-const beautyDef = () => ({ smooth: 0, spot: 0, under: 0, lip: 0, lipC: 'hong', gloss: true, blush: 0, blushC: 'dao', brow: 0, teeth: 0, eyes: 0 });
+const beautyDef = () => ({ auto: 0, smooth: 0, spot: 0, beard: 0, under: 0, lip: 0, lipC: 'hong', gloss: true, blush: 0, blushC: 'dao', brow: 0, teeth: 0, eyes: 0 });
 const spotsDef = () => ({ add: [], keep: [] });
 /** màu sRGB (#rrggbb) → Oklab (cùng không gian shader dùng) */
 function hexLab(hex) {
@@ -78,19 +80,33 @@ function hexLab(hex) {
 }
 const faceOf = (it = batch.items[batch.active]) => (it?.face && it.face !== 'none' ? it.face : null);
 const beautyAny = (b = state.beauty, sp = state.spots) => BEAUTY.some((x) => b[x.id] > 0) || sp.add.length > 0;
-/** Ngưỡng điểm đốm tự xoá theo thanh "Xoá mụn": kéo nhiều thì xoá cả đốm mờ */
-const spotThr = (v) => 3.5 + (1.0 - 3.5) * v / 100;
+/** "Tự động" kéo cùng lúc vài mục (mục nào chỉnh tay mạnh hơn thì theo tay) */
+const AUTO_MIX = { smooth: 0.6, spot: 0.9, beard: 0.75 };
+const beautyVal = (k, b = state.beauty) => {
+  const mix = k === 'beard' && !faceOf()?.beardy ? 0 : AUTO_MIX[k] || 0;   // không thấy râu thì Tự động không đụng vùng râu
+  return Math.max(b[k] || 0, (b.auto || 0) * mix);
+};
+/** Ngưỡng điểm mụn theo thanh "Xoá mụn": kéo nhiều thì xoá cả đốm mờ, thâm nhạt */
+const spotThr = (v) => (v > 0 ? 3.2 + (Face.SPOT_T_MIN - 3.2) * v / 100 : 0);
+/** Đốm tự tìm đang bị xoá (để vẽ vòng, đếm), trừ chỗ đã chạm giữ lại */
+function autoSpots(f) {
+  const T = spotThr(beautyVal('spot')); if (!T) return [];
+  const keep = new Set(state.spots.keep);
+  return f.spots.filter((x) => x.s >= T && !keep.has(x.id));
+}
 function beautyParams(it = batch.items[batch.active]) {
   const f = faceOf(it);
   if (!f || state.media === 'video') return null;
-  const b = state.beauty, v = (k) => b[k] / 100, keep = new Set(state.spots.keep);
-  const spots = b.spot > 0 ? f.spots.filter((x) => x.s >= spotThr(b.spot) && !keep.has(x.id)) : [];
-  spots.push(...state.spots.add.filter((x) => x.face === f.key));
-  if (!BEAUTY.some((x) => x.id !== 'spot' && b[x.id] > 0) && !spots.length) return null;
+  const b = state.beauty, v = (k) => beautyVal(k) / 100;
+  const manual = state.spots.add.filter((x) => x.face === f.key);
+  const kept = f.spots.filter((x) => state.spots.keep.includes(x.id)).map((x) => ({ ...x, keep: true }));
+  const spotT = spotThr(beautyVal('spot'));
+  if (!BEAUTY.some((x) => x.id !== 'spot' && x.id !== 'auto' && beautyVal(x.id) > 0) && !spotT && !manual.length) return null;
   const lip = LIPS.find((x) => x.id === b.lipC) || LIPS[1], bl = BLUSHES.find((x) => x.id === b.blushC) || BLUSHES[0];
-  return { smooth: v('smooth'), under: v('under'), brow: v('brow'), teeth: v('teeth'), eyes: v('eyes'),
+  return { smooth: v('smooth'), under: v('under'), beard: v('beard'), brow: v('brow'), teeth: v('teeth'), eyes: v('eyes'), spotT,
     lip: b.lip > 0 ? { k: v('lip'), lab: hexLab(lip.hex), gloss: b.gloss ? 0.7 : -0.7 } : null,
-    blush: b.blush > 0 ? { k: v('blush'), lab: hexLab(bl.hex) } : null, spots };
+    blush: b.blush > 0 ? { k: v('blush'), lab: hexLab(bl.hex) } : null,
+    spots: [...manual, ...(spotT ? kept : [])] };
 }
 const PRESET_TAG = { goc: '', fb: 'FB', fb45: 'FB45', tt: 'TikTok', keep: '1080p' };
 
@@ -126,7 +142,7 @@ const state = {
   zoom: { z: 1, px: 0, py: 0 },   // phóng to khi xem (không ảnh hưởng ảnh lưu)
   split: -1,                      // thanh gạt so sánh: -1 tắt, 0..1 vị trí
   ai: { installed: false, weights: null, light: null, forImage: null, running: null, for: null, msg: '' },
-  skin: { tone: 'off', k: 60 }, beauty: beautyDef(), spots: spotsDef(), beautyParam: 'smooth', beautyTap: false, faceInstalled: false, proSec: 'da', up: 'off', upInstalled: false,
+  skin: { tone: 'off', k: 60 }, beauty: beautyDef(), spots: spotsDef(), beautyParam: 'auto', beautyTap: false, faceInstalled: false, proSec: 'da', up: 'off', upInstalled: false,
   bokeh: { mode: 'off', cx: 0, cy: 0, size: 22, feather: 35, amount: 40, depth: 0.5, nl: 0.04, nr: 0.2, fl: 0.05, fr: 0.3, front: 55, back: 75 }, bokehParam: 'amount', bokehPick: false,
   lens: { zone: false, peek: false, running: null, for: null },   // xoá phông ống kính: xem vùng nét (bật cố định / tạm khi kéo)
 };
@@ -2619,7 +2635,7 @@ function buildBeauty() {
 function markBeautyChips() {
   for (const c of $$('#beauty-chips .chip')) {
     c.classList.toggle('active', c.dataset.id === state.beautyParam);
-    c.classList.toggle('set', state.beauty[c.dataset.id] > 0 || (c.dataset.id === 'spot' && state.spots.add.length > 0));
+    c.classList.toggle('set', beautyVal(c.dataset.id) > 0 || (c.dataset.id === 'spot' && state.spots.add.length > 0));
   }
 }
 function refreshBeautyUI() {
@@ -2633,16 +2649,21 @@ function refreshBeautyUI() {
     const key = id === 'lip' ? 'lipC' : 'blushC';
     cw.replaceChildren(...pal.map((c) => {
       const e = document.createElement('button');
-      e.className = 'chip' + (b[key] === c.id ? ' active' : ''); e.type = 'button';
-      e.innerHTML = `<i class="sw" style="background:${c.hex}"></i>${c.ten}`;
+      e.className = 'swatch' + (id === 'lip' ? ' lip' : '') + (b[key] === c.id ? ' active' : ''); e.type = 'button';
+      e.setAttribute('aria-label', c.ten); e.title = c.ten; e.style.setProperty('--c', c.hex);
+      e.innerHTML = `<i></i><span>${c.ten}</span>`;
       e.addEventListener('click', () => { b[key] = c.id; if (!b[id]) b[id] = id === 'lip' ? 45 : 40; refreshBeautyUI(); draw(); commit(true); if (!faceOf()) ensureFace(); });
       return e;
     }));
-    if (id === 'lip') for (const [g, ten] of [[true, 'Bóng'], [false, 'Lì']]) {
-      const e = document.createElement('button');
-      e.className = 'chip finish' + (b.gloss === g ? ' active' : ''); e.type = 'button'; e.textContent = ten;
-      e.addEventListener('click', () => { b.gloss = g; refreshBeautyUI(); draw(); commit(true); });
-      cw.appendChild(e);
+    if (id === 'lip') {
+      const g = document.createElement('div'); g.className = 'finish';
+      for (const [v, ten] of [[true, 'Bóng'], [false, 'Lì']]) {
+        const e = document.createElement('button');
+        e.className = 'chip' + (b.gloss === v ? ' active' : ''); e.type = 'button'; e.textContent = ten;
+        e.addEventListener('click', () => { b.gloss = v; refreshBeautyUI(); draw(); commit(true); });
+        g.appendChild(e);
+      }
+      cw.appendChild(g);
     }
   }
   $('#beauty-title').textContent = t.ten;
@@ -2651,10 +2672,12 @@ function refreshBeautyUI() {
   else if (!state.faceInstalled) note = 'Cần mô-đun AI khuôn mặt (tải 1 lần, chạy offline)';
   else if (it?.faceRun) note = 'Đang tìm khuôn mặt…';
   else if (it?.face === 'none') note = 'Không thấy khuôn mặt đủ rõ (mặt nhìn thẳng, không che)';
-  else if (id === 'spot' && faceOf()) {
-    const n = beautyParams()?.spots.length || 0;
-    note = state.beautyTap ? `Chạm đốm để xoá, chạm vòng để giữ · đang xoá ${n} chỗ` : `${n ? `Đang xoá ${n} chỗ · ` : ''}bật ✎ để chạm xoá từng chỗ`;
+  else if ((id === 'spot' || id === 'auto') && faceOf()) {
+    const n = autoSpots(faceOf()).length + state.spots.add.filter((x) => x.face === faceOf().key).length;
+    if (id === 'auto') note = (n ? `Đang xoá ${n} đốm · ` : '') + t.mo;
+    else note = state.beautyTap ? `Chạm đốm để xoá, chạm vòng để giữ · đang xoá ${n} chỗ` : `${n ? `Đang xoá ${n} chỗ · ` : ''}bật ✎ để chạm xoá từng chỗ`;
   }
+  else if (id === 'beard' && faceOf() && !faceOf().beardy && !beautyVal('beard')) note = 'Không thấy râu rõ – vẫn có thể kéo để làm sạch vùng quanh miệng, cằm';
   $('#beauty-note').textContent = note;
   const ib = $('#beauty-install');
   ib.hidden = state.faceInstalled || state.media === 'video';
@@ -2697,7 +2720,7 @@ function ensureFace() {
     }
   })();
 }
-function spotTapOn() { return state.tab === 'tab-bokeh' && state.proSec === 'dep' && state.beautyTap && !!faceOf(); }
+function spotTapOn() { return state.tab === 'tab-bokeh' && state.proSec === 'dep' && state.beautyTap && state.beautyParam === 'spot' && !!faceOf(); }
 /** Chạm: trúng đốm đang xoá → giữ lại (đốm tự tìm) / bỏ (đốm đã chạm); trúng đốm đang giữ → xoá lại; chỗ khác → tìm đốm và vá. */
 function tapSpot(x, y) {
   const f = faceOf(), n = screenToN(x, y); if (!f || !n) return;
@@ -2705,19 +2728,17 @@ function tapSpot(x, y) {
   // khoảng cách theo đơn vị x của ảnh; tối thiểu ~14px màn hình cho dễ chạm
   const minR = 14 / (fr.width / currentView('edit').size[0]) / f.W;
   const dist = (s) => Math.hypot(s.x - nx, (s.y - ny) * f.H / f.W);
-  const hit = (list) => list.map((s) => [s, dist(s)]).filter(([s, d]) => d < Math.max(s.r * 1.4, minR)).sort((a, b) => a[1] - b[1])[0]?.[0];
-  const sp = state.spots, act = beautyParams()?.spots || [], h = hit(act);
-  if (h) {
-    if (h.manual) sp.add = sp.add.filter((s) => s.id !== h.id); else sp.keep.push(h.id);
-  } else {
-    const kept = hit(f.spots.filter((s) => sp.keep.includes(s.id)));
-    if (kept) sp.keep = sp.keep.filter((id) => id !== kept.id);
-    else {
-      const s = Face.spotAt(f, nx, ny);
-      if (!s) { toast('Chỗ này không vá được (gần mắt, môi, mép tóc…)'); return; }
-      s.face = f.key; delete s.px; delete s.py; delete s.pr;
-      sp.add.push(s);
-    }
+  const hit = (list) => list.map((s) => [s, dist(s)]).filter(([s, d]) => d < Math.max(s.r * 1.3, minR)).sort((a, b) => a[1] - b[1])[0]?.[0];
+  const sp = state.spots, mine = sp.add.filter((s) => s.face === f.key);
+  const hm = hit(mine), ha = hm ? null : hit(autoSpots(f)), hk = hm || ha ? null : hit(f.spots.filter((s) => sp.keep.includes(s.id)));
+  if (hm) sp.add = sp.add.filter((s) => s.id !== hm.id);
+  else if (ha) sp.keep.push(ha.id);
+  else if (hk) sp.keep = sp.keep.filter((id) => id !== hk.id);
+  else {
+    if (mine.length >= 40) { toast('Đã vá tối đa 40 chỗ bằng tay – kéo thanh Xoá mụn để xoá thêm tự động'); return; }
+    const s = Face.spotAt(f, nx, ny);
+    if (!s) return;
+    s.face = f.key; sp.add.push(s);
   }
   markBeautyChips(); refreshBeautyUI(); draw(); commit(true);
 }
@@ -2726,10 +2747,12 @@ function syncSpotMarks() {
   const ui = $('#spot-ui'); if (!ui) return;
   const f = faceOf(), on = spotTapOn() && state.split < 0;
   ui.hidden = !on; if (!on) return;
-  const act = beautyParams()?.spots || [], keep = f.spots.filter((s) => state.spots.keep.includes(s.id));
-  const els = [];
+  const act = [...autoSpots(f), ...state.spots.add.filter((s) => s.face === f.key)];
+  const keep = beautyVal('spot') > 0 ? f.spots.filter((s) => state.spots.keep.includes(s.id)) : [];
+  const els = [], fw = $('#frame').clientWidth, fh = $('#frame').clientHeight;
   for (const [list, cls] of [[act, ''], [keep, 'kept']]) for (const s of list) {
-    const [px, py, k] = nToFrame(s.x, s.y), rad = Math.max(7, s.r * f.W * k * 1.3);
+    const [px, py, k] = nToFrame(s.x, s.y), rad = Math.max(6, s.r * f.W * k);
+    if (px < -rad || py < -rad || px > fw + rad || py > fh + rad || els.length > 300) continue;
     const e = document.createElement('i'); if (cls) e.className = cls;
     Object.assign(e.style, { left: px - rad + 'px', top: py - rad + 'px', width: 2 * rad + 'px', height: 2 * rad + 'px' });
     els.push(e);

@@ -24,5 +24,6 @@ Bản Android chạy `selfie_multiclass.tflite` + 2 file trên bằng LiteRT tr�
 | `face_landmarker.task` | MediaPipe Face Landmarker (float16, storage.googleapis.com/mediapipe-models) – 478 điểm mốc mặt | Apache-2.0 |
 
 Làm đẹp (`js/ai/face.js` + shader trong `js/gl.js`, tab ✦ → Làm đẹp): từ điểm mốc dựng mặt nạ da, môi, má, mày, răng, lòng trắng mắt, quầng mắt.
-Mịn da theo tách tần số (bỏ phần loang lổ, giữ lỗ chân lông), xoá mụn/nốt ruồi bằng vá da lành bên cạnh (tự tìm + chạm từng chỗ),
-son (màu, bóng/lì), má hồng, mày, răng, mắt. Không bóp mặt. Chạy trên máy, cả web và APK (mô hình ~4MB, dùng chung mediapipe/).
+Mịn da theo tách tần số (bỏ phần loang lổ, giữ lỗ chân lông), mặt và cổ. Xoá mụn/thâm/nốt ruồi: bản đồ đốm từng điểm ảnh (đốm phải tối/đỏ
+hơn xung quanh theo mọi hướng – nếp da, bóng đổ không tính), lấp bằng màu nội suy từ da lành quanh đó (tháp ảnh) và giữ lại hạt da;
+chạm để vá thêm / giữ lại. Xoá râu: thay màu nền vùng râu bằng da sạch xung quanh, bớt sợi râu. Son (màu, bóng/lì), má hồng, mày, răng, mắt. Không bóp mặt. Chạy trên máy, cả web và APK (mô hình ~4MB, dùng chung mediapipe/).
