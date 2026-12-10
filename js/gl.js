@@ -51,10 +51,8 @@ uniform float uExposure, uContrast, uHighlights, uShadows, uSaturation, uTemp;
 uniform float uFlash; uniform vec2 uFlashC, uFlashR;  // flash: sáng giữa khung (chủ thể), tối dần ra mép
 // phông: 0 tắt, 1 vùng tròn, 2 dải ngang, 3 bản đồ độ sâu (AI). Toạ độ trong hệ F (giống uOrigin)
 uniform int uFocusMode;
-uniform vec2 uFocusC;
-uniform float uFocusR, uFocusF;
 uniform sampler2D uDepth;   // độ sâu 0 (xa) .. 1 (gần), cùng hướng với ảnh gốc
-uniform float uFocusDepth, uDepthRange;
+uniform float uFocusDepth;
 uniform vec2 uLensLim, uLensRamp;   // ống kính: vùng nét / dải chuyển sang mờ hẳn – (phía trước, phía sau)
 uniform vec2 uDepthFB;      // ống kính: hệ số mờ phía trước (gần hơn chỗ nét), phía sau (xa hơn)
 uniform bool uZone;         // xem vùng nét: xanh lá = nét, hồng = trước, xanh dương = sau
@@ -224,8 +222,6 @@ void main() {
   if (fr.x > 0.0) c = beautyMakeup(fr, c);
   // độ mờ của điểm này (0 = nét, 1 = mờ tối đa)
   float coc = 0.0;
-  if (uFocusMode == 1) coc = smoothstep(uFocusR, uFocusR + uFocusF, length(q - uFocusC));
-  else if (uFocusMode == 2) coc = smoothstep(uFocusR, uFocusR + uFocusF, abs(q.y - uFocusC.y));
   float zoneD = 0.0, zoneG = 0.0, zoneIn = 0.0;
   if (uFocusMode == 3) {
     // như ống kính: trong vùng nét thì nét; ra ngoài mờ tăng dần, tới hết dải chuyển thì mờ hẳn. Mỗi phía chỉnh riêng.
@@ -464,7 +460,7 @@ export class Renderer {
     this.maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     this.p1 = this.#program(FRAG1, ['uImage', 'uLut', 'uLutSize', 'uIntensity', 'uHasLut', 'uSrcSRGB', 'uOrigin', 'uSize', 'uOriSize', 'uTheta', 'uK', 'uFlip', 'uBg',
       'uExposure', 'uContrast', 'uHighlights', 'uShadows', 'uSaturation', 'uTemp', 'uSplit', 'uFlash', 'uFlashC', 'uFlashR',
-      'uFocusMode', 'uFocusC', 'uFocusR', 'uFocusF', 'uDepth', 'uFocusDepth', 'uDepthRange', 'uLensLim', 'uLensRamp', 'uDepthFB', 'uZone', 'uMask', 'uCurves', 'uRegion', 'uLight', 'uLightOn', 'uSkinK', 'uSkinT', 'uSkinAI', 'uSkinGuard',
+      'uFocusMode', 'uDepth', 'uFocusDepth', 'uLensLim', 'uLensRamp', 'uDepthFB', 'uZone', 'uMask', 'uCurves', 'uRegion', 'uLight', 'uLightOn', 'uSkinK', 'uSkinT', 'uSkinAI', 'uSkinGuard',
       'uFace', 'uFaceRect', 'uFaceM1', 'uFaceM2', 'uFaceM3', 'uFaceLow', 'uFaceFill', 'uFaceRef', 'uImgAsp', 'uSmallR', 'uSmooth', 'uUnder', 'uBrow', 'uTeeth', 'uEyes',
       'uLipK', 'uLipGloss', 'uLipL', 'uBlushK', 'uLipLab', 'uBlushLab', 'uSpotT', 'uBeard', 'uSpotN', 'uSpot']);
     this.pb = this.#program(FRAGB, ['uSrc', 'uTexel', 'uRadius', 'uBoost']);
@@ -664,7 +660,7 @@ export class Renderer {
    * @param {number[]} [o.bg] màu nền ngoài ảnh (P3, 0..1)
    */
   /**
-   * focus (phông): { mode: 'off'|'radial'|'band'|'depth', cx, cy (hệ F), r, feather (hệ F), amount 0..100, depth 0..1, range }
+   * focus (phông, ống kính AI): { mode: 'depth', amount 0..100, depth 0..1 (điểm nét), lim, ramp, front, back, zone }
    */
   /** region: { curvesId, det1: [da,áo,tóc,nền], det2: [...] } – chỉ có tác dụng khi đã setMask() */
   /** skin: { k 0..1, h (rad), hk, c, l, ai } – tông da */
@@ -704,16 +700,13 @@ export class Renderer {
     gl.uniform1f(u.uFlash, (adjust.flash || 0) / 100);
     const fc = flashArea || { cx: 0, cy: 0, w: view.size[0], h: view.size[1] };
     gl.uniform2f(u.uFlashC, fc.cx, fc.cy); gl.uniform2f(u.uFlashR, fc.w / 2, fc.h / 2);
-    const fm = { off: 0, radial: 1, band: 2, depth: 3 }[focus?.mode || 'off'] ?? 0;
-    const useDepth = fm === 3 && this.depthTex;
+    const useDepth = focus?.mode === 'depth' && !!this.depthTex;
     const zone = !!(useDepth && focus.zone);
-    const on = (fm === 1 || fm === 2 || useDepth) && (focus.amount > 0 || zone);
-    gl.uniform1i(u.uFocusMode, on ? fm : 0);
+    const on = useDepth && (focus.amount > 0 || zone);
+    gl.uniform1i(u.uFocusMode, on ? 3 : 0);
     gl.uniform1i(u.uZone, zone ? 1 : 0);
     if (on) {
-      gl.uniform2f(u.uFocusC, focus.cx, focus.cy);
-      gl.uniform1f(u.uFocusR, focus.r); gl.uniform1f(u.uFocusF, Math.max(1, focus.feather));
-      gl.uniform1f(u.uFocusDepth, focus.depth ?? 0.5); gl.uniform1f(u.uDepthRange, Math.max(0.0, focus.range ?? 0.25));
+      gl.uniform1f(u.uFocusDepth, focus.depth ?? 0.5);
       const lim = focus.lim || [0.05, 0.05], ramp = focus.ramp || [0.25, 0.25];
       gl.uniform2f(u.uLensLim, lim[0], lim[1]); gl.uniform2f(u.uLensRamp, ramp[0], ramp[1]);
       gl.uniform2f(u.uDepthFB, focus.front ?? 1, focus.back ?? 1);

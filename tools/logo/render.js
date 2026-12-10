@@ -1,12 +1,18 @@
-// Render logo STL ra các icon PWA: node tools/logo/render.js
+// Render logo STL ra các icon PWA + icon/màn chờ Android: node tools/logo/render.js
 // any (góc bo, nền trong suốt) · maskable (tràn viền, nội dung trong vùng an toàn) · full (cho iOS, tự bo góc)
 const { chromium } = require('playwright');
 const path = require('path');
 const OUT = path.resolve(__dirname, '../../assets/icons');
+const RES = path.resolve(__dirname, '../../android/app/src/main/res');
 const JOBS = [
   ['icon-512.png', 'any', 512], ['icon-192.png', 'any', 192], ['favicon-32.png', 'any', 32],
   ['maskable-512.png', 'maskable', 512], ['maskable-192.png', 'maskable', 192],
   ['apple-180.png', 'full', 180], ['logo-1024.png', 'any', 1024],
+  // Android: icon cũ (vuông bo / tròn), nền trước của icon thích ứng (108dp), màn chờ (chỉ dấu, nền trong)
+  ...[['mdpi', 1], ['hdpi', 1.5], ['xhdpi', 2], ['xxhdpi', 3], ['xxxhdpi', 4]].flatMap(([d, k]) => [
+    [`${RES}/mipmap-${d}/ic_launcher.png`, 'any', 48 * k], [`${RES}/mipmap-${d}/ic_launcher_round.png`, 'round', 48 * k],
+    [`${RES}/mipmap-${d}/ic_launcher_foreground.png`, 'fg', 108 * k]]),
+  [`${RES}/drawable/splash_logo.png`, 'mark', 864],
 ];
 (async () => {
   const b = await chromium.launch();
@@ -26,7 +32,7 @@ const JOBS = [
       return c.toDataURL('image/png').split(',')[1];
     }, { b64: big.toString('base64'), s });
     await p2.close();
-    require('fs').writeFileSync(path.join(OUT, name), Buffer.from(out, 'base64'));
+    require('fs').writeFileSync(path.resolve(OUT, name), Buffer.from(out, 'base64'));
     console.log(name, s);
   }
   await b.close();

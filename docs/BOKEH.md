@@ -1,6 +1,9 @@
 # Xoá phông (Bokeh): trạng thái và kế hoạch
 
-> Trạng thái: **tạm gác**. Bước A đã xong và đang chạy trên web. Bước C (AI tự động) chưa làm.
+> **Cập nhật v0.51:** chỉ còn kiểu **✦ Ống kính (AI)** (độ sâu, `uFocusMode` 3). Hai kiểu chọn tay ◎ Tròn / ☰ Dải đã bỏ khỏi app và shader;
+> bản lưu cũ dùng hai kiểu này được coi như tắt (`bokehFix` trong `js/app.js`). Phần dưới giữ lại làm lịch sử.
+>
+> Trạng thái cũ: Bước A đã xong và đang chạy trên web. Bước C (AI tự động) chưa làm.
 
 ---
 

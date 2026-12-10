@@ -1,4 +1,4 @@
-# Đóng gói bản Android (APK) mỗi lần đẩy mã lên nhánh phát triển, hoặc bấm tay ở tab Actions.
+# Đóng gói bản Android (APK) mỗi lần đẩy mã lên nhánh phát triển (trừ commit có "[no apk]"), hoặc bấm tay ở tab Actions.
 # APK được gắn vào bản phát hành "apk-latest" (tải về cài thẳng trên máy) và lưu kèm ở mục Artifacts.
 name: APK Android
 
@@ -17,6 +17,8 @@ concurrency:
 
 jobs:
   build:
+    # commit có "[no apk]" thì bỏ qua đóng gói (đang gom nhiều nâng cấp vào một bản); bấm tay ở Actions vẫn chạy
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[no apk]')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

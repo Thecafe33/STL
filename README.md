@@ -21,7 +21,7 @@ Web app (PWA) chỉnh màu ảnh **chạy offline hoàn toàn** trên Android, t
 5. Mở link bằng Chrome trên điện thoại → bấm **Cài app** ở màn hình đầu (hoặc menu ⋮ → **Cài đặt ứng dụng**)
 6. Giữ tay lên biểu tượng STL ở màn hình chính → **Chụp ảnh** để mở thẳng camera
 
-Logo: `tools/logo/logo.html` (nguồn) → `node tools/logo/render.js` xuất lại các icon trong `assets/icons/`.
+Logo: quả cầu vòng xoắn + sao 3 cánh, nguồn `tools/logo/logo.html` → `node tools/logo/render.js` xuất lại icon web (`assets/icons/`) và icon/màn chờ Android (`android/app/src/main/res/`).
 
 ## Bản Android (APK)
 Ứng dụng web được bọc bằng Capacitor (thư mục `android/`). Mỗi lần đẩy mã lên nhánh phát triển, GitHub Actions
@@ -59,7 +59,7 @@ Logo: `tools/logo/logo.html` (nguồn) → `node tools/logo/render.js` xuất l�
 | `tools/` | Công cụ tạo bộ màu (Python) – xem `tools/README.md` |
 | `docs/SPEC.md` | Đặc tả dự án |
 | `samples/` | Ảnh mẫu Poco để nghiên cứu màu |
-| `docs/BOKEH.md` | Xoá phông: đã làm (bước A), kế hoạch AI (bước C), nguồn tham khảo |
+| `docs/BOKEH.md` | Xoá phông: chỉ còn kiểu ống kính AI (độ sâu); lịch sử bước A, nguồn tham khảo |
 | `docs/GX7.md` | Gx7 theo vùng: mô-đun AI tách người, đường cong theo vùng |
 | `ai/` | Mô-đun AI (MediaPipe, Apache-2.0) – chỉ tải khi người dùng bấm |
 

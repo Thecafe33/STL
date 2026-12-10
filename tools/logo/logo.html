@@ -1,6 +1,6 @@
 <!doctype html>
-<!-- Logo STL: kính mờ lỏng, viền tán sắc 7 màu nhẹ, chữ STL, một vệt flare ánh sáng nằm dưới kính.
-     Render ra PNG bằng tools/logo/render.js (?mode=any|maskable|full&s=kích thước). -->
+<!-- Logo STL: quả cầu vòng xoắn (elip đồng tâm, mỗi vòng xoay lệch dần) + ngôi sao 3 cánh ở giữa, trắng trên nền tối.
+     Render ra PNG bằng tools/logo/render.js (?mode=any|maskable|full|fg|round|mark&s=kích thước). -->
 <html><head><meta charset="utf-8">
 <style>
   html, body { margin: 0; background: transparent; }
@@ -8,48 +8,44 @@
   .icon { position: relative; width: var(--s); height: var(--s); overflow: hidden; }
   .bg { position: absolute; inset: 0; background: radial-gradient(120% 90% at 50% 0%, #1c1b20 0%, #0d0d10 55%, #08080a 100%); }
   .mode-any .bg { border-radius: 22.5%; }
-  /* flare dưới kính: lõi ấm + vệt ngang mảnh + vài đốm ma nhẹ */
-  .flare { position: absolute; inset: 0; }
-  .core { position: absolute; left: 36%; top: 64%; width: 62%; height: 62%; transform: translate(-50%, -50%); border-radius: 50%;
-    background: radial-gradient(circle, rgba(255, 246, 228, 1) 0%, rgba(255, 220, 170, 0.85) 7%, rgba(255, 178, 118, 0.38) 22%, rgba(240, 130, 90, 0.12) 45%, rgba(200, 110, 90, 0) 68%); }
-  .streak { position: absolute; left: -10%; right: -10%; top: 64%; height: 5%; transform: translateY(-50%);
-    background: linear-gradient(90deg, rgba(255, 220, 180, 0) 0%, rgba(255, 228, 196, 0.5) 32%, rgba(255, 246, 230, 0.95) 41%, rgba(255, 228, 196, 0.5) 50%, rgba(255, 220, 180, 0) 92%);
-    filter: blur(calc(var(--s) * 0.006)); border-radius: 50%; opacity: 0.9; }
-  .ghost { position: absolute; border-radius: 50%; }
-  .g1 { left: 66%; top: 30%; width: 9%; height: 9%; background: radial-gradient(circle, rgba(150, 200, 255, 0.0) 40%, rgba(150, 200, 255, 0.22) 62%, rgba(150, 200, 255, 0) 72%); }
-  .g2 { left: 74%; top: 27%; width: 4%; height: 4%; background: radial-gradient(circle, rgba(190, 255, 210, 0.28), rgba(190, 255, 210, 0) 70%); }
-  /* kính */
-  .glass { position: absolute; left: 50%; top: 50%; width: 72%; height: 72%; transform: translate(-50%, -50%); border-radius: 30%;
-    -webkit-backdrop-filter: blur(calc(var(--s) * 0.045)) saturate(1.6) brightness(1.18); backdrop-filter: blur(calc(var(--s) * 0.045)) saturate(1.6) brightness(1.18);
-    background: linear-gradient(165deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.09) 40%, rgba(255, 255, 255, 0.07) 75%, rgba(255, 255, 255, 0.12) 100%);
-    box-shadow: inset 0 calc(var(--s) * 0.003) calc(var(--s) * 0.004) rgba(255, 255, 255, 0.38),
-                inset 0 calc(var(--s) * -0.012) calc(var(--s) * 0.03) rgba(255, 255, 255, 0.07),
-                0 calc(var(--s) * 0.03) calc(var(--s) * 0.07) rgba(0, 0, 0, 0.45); }
-  .mode-maskable .glass, .mode-full .glass { width: 62%; height: 62%; }
-  /* viền tán sắc 7 màu – chỉ ở mép (chỗ chuyển), rất nhẹ */
-  .rim { position: absolute; inset: 0; border-radius: inherit; padding: calc(var(--s) * 0.0035);
-    background: conic-gradient(from 200deg, #ff5a5a, #ff9d3a, #ffe45a, #5ae27a, #4ac8ff, #5a6bff, #b45aff, #ff5a5a);
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; opacity: 0.42; filter: blur(calc(var(--s) * 0.001)); }
-  .rim2 { position: absolute; inset: calc(var(--s) * 0.004); border-radius: inherit; padding: calc(var(--s) * 0.006);
-    background: conic-gradient(from 20deg, rgba(255, 90, 90, 0.5), rgba(255, 228, 90, 0.4), rgba(90, 226, 122, 0.35), rgba(74, 200, 255, 0.45), rgba(180, 90, 255, 0.45), rgba(255, 90, 90, 0.5));
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; opacity: 0.22; filter: blur(calc(var(--s) * 0.005)); }
-  /* vệt phản chiếu lỏng phía trên */
-  .spec { position: absolute; left: 14%; right: 14%; top: 1.6%; height: 9%; border-radius: 50%;
-    background: radial-gradient(60% 100% at 50% 0%, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0)); }
-  .txt { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-    font-family: 'Inter Display', Inter, sans-serif; font-weight: 500; font-size: calc(var(--s) * 0.2); letter-spacing: 0.05em; padding-left: 0.05em; color: rgba(255, 255, 255, 0.96);
-    text-shadow: calc(var(--s) * -0.0012) 0 0 rgba(255, 90, 130, 0.35), calc(var(--s) * 0.0012) 0 0 rgba(90, 190, 255, 0.35), 0 calc(var(--s) * 0.006) calc(var(--s) * 0.02) rgba(0, 0, 0, 0.25); }
-  .mode-maskable .txt, .mode-full .txt { font-size: calc(var(--s) * 0.17); }
+  .mode-round .bg { border-radius: 50%; }
+  .mode-mark .bg, .mode-mark .glow { display: none; }
+  /* quầng sáng ấm rất nhẹ sau dấu, cho nền tối có chiều sâu */
+  .glow { position: absolute; left: 50%; top: 54%; width: 90%; height: 90%; transform: translate(-50%, -50%); border-radius: 50%;
+    background: radial-gradient(circle, rgba(255, 214, 170, 0.16) 0%, rgba(240, 150, 110, 0.06) 35%, rgba(200, 110, 90, 0) 65%); }
+  svg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: var(--m); height: var(--m); overflow: visible;
+    filter: drop-shadow(0 calc(var(--s) * 0.01) calc(var(--s) * 0.025) rgba(0, 0, 0, 0.45)); }
+  .mode-mark svg { filter: none; }
 </style></head>
 <body>
-<div class="icon" id="icon">
-  <div class="bg"></div>
-  <div class="flare"><div class="core"></div><div class="streak"></div><div class="ghost g1"></div><div class="ghost g2"></div></div>
-  <div class="glass"><div class="spec"></div><div class="rim"></div><div class="rim2"></div><div class="txt">STL</div></div>
-</div>
+<div class="icon" id="icon"><div class="bg"></div><div class="glow"></div><svg id="mark" viewBox="-1 -1 2 2"></svg></div>
 <script>
-  const q = new URLSearchParams(location.search);
-  document.documentElement.style.setProperty('--s', (+q.get('s') || 1024) + 'px');
-  document.getElementById('icon').classList.add('mode-' + (q.get('mode') || 'any'));
+  // dấu logo trong hệ toạ độ -1..1: vòng ngoài tròn + N elip đồng tâm, nhỏ & dẹt ở giữa, xoay dần từ r0 (trong) về r1 (ngoài)
+  function mark({ N = 4, a0 = 0.82, b0 = 0.38, r0 = 52, r1 = 14, sw = 0.085, swi = 0.075, star = 0.3 } = {}) {
+    const R = 1 - sw / 2;
+    let s = `<circle r="${R}" fill="none" stroke="#fff" stroke-width="${sw}"/>`;
+    for (let k = 0; k < N; k++) {
+      const t = k / N, a = R * (a0 + (1 - a0) * t), b = R * (b0 + (1 - b0) * t);
+      s += `<ellipse rx="${a.toFixed(4)}" ry="${b.toFixed(4)}" transform="rotate(${(r0 + (r1 - r0) * t).toFixed(2)})" fill="none" stroke="#fff" stroke-width="${swi}"/>`;
+    }
+    // sao 3 cánh: đỉnh nhọn, cạnh lõm (cùng kiểu dấu ✦ trong app)
+    const r = star * R, ri = r * 0.17, pts = [];
+    for (let i = 0; i < 3; i++) {
+      const A = (-90 + i * 120) * Math.PI / 180, B = A + Math.PI / 3;
+      pts.push([r * Math.cos(A), r * Math.sin(A)], [ri * Math.cos(B), ri * Math.sin(B)]);
+    }
+    const f = (p) => p.map((v) => v.toFixed(4)).join(' ');
+    let d = `M${f(pts[0])}`;
+    for (let i = 0; i < 3; i++) d += ` Q${f(pts[2 * i + 1])} ${f(pts[(2 * i + 2) % 6])}`;
+    return s + `<path d="${d}Z" fill="#fff"/>`;
+  }
+  const q = new URLSearchParams(location.search), mode = q.get('mode') || 'any';
+  const S = +q.get('s') || 1024;
+  // cỡ dấu theo khung: any 62% · maskable/full 54% · fg (nền trước icon Android 108dp, vùng an toàn 66dp) 50% · round 60% · mark (màn chờ) 64%
+  const M = { any: 0.62, maskable: 0.54, full: 0.56, fg: 0.5, round: 0.6, mark: 0.64 }[mode] || 0.62;
+  document.documentElement.style.setProperty('--s', S + 'px');
+  document.documentElement.style.setProperty('--m', S * M + 'px');
+  document.getElementById('icon').classList.add('mode-' + mode);
+  document.getElementById('mark').innerHTML = mark();
 </script>
 </body></html>
