@@ -8,6 +8,9 @@ on:
     branches: [app-pt-ca-nhan]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -32,3 +35,18 @@ jobs:
         with:
           name: gym-coach-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+
+      # Artifacts chỉ tải được khi đã đăng nhập GitHub (không đăng nhập sẽ báo 404).
+      # Đăng thêm file APK lên bản phát hành "apk-latest" để tải bằng link cố định, không cần đăng nhập.
+      - name: Đăng APK lên bản phát hành apk-latest
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk AI-Gym-Coach.apk
+          gh release delete apk-latest --yes --cleanup-tag || true
+          gh release create apk-latest AI-Gym-Coach.apk \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "AI Gym Coach - bản build mới nhất" \
+            --notes "Bản thử nghiệm tự build từ nhánh ${GITHUB_REF_NAME} (commit ${GITHUB_SHA::7}). Tải file AI-Gym-Coach.apk rồi cài lên điện thoại Android."
