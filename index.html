@@ -232,8 +232,10 @@
         <button id="btn-rotate" class="chip">↻ Xoay 90°</button>
         <button id="btn-flip" class="chip">⇋ Lật</button>
         <button id="btn-crop-reset" class="chip">Đặt lại</button>
+        <button id="btn-guides" class="chip" type="button" aria-expanded="false" title="Mẫu bố cục / dáng người – đặt người, chân trời theo mẫu">⊞ Bố cục</button>
       </div>
       <div id="ratio-chips" class="chips"></div>
+      <div id="crop-guides" hidden>
       <div class="row-head">
         <div id="crop-mode" class="seg seg-sm" role="tablist">
           <button class="seg-btn" data-m="comp" aria-selected="true">Bố cục</button>
@@ -253,6 +255,7 @@
       <div id="comp-list" class="comp-list"></div>
       <div id="pose-list" class="comp-list pose-list" hidden></div>
       <div id="pose-cues" class="pose-cues" hidden></div>
+      </div>
       <input id="comp-file" type="file" accept="image/*" hidden>
       <input id="pose-file" type="file" accept="image/*" hidden>
       <div class="row-head">

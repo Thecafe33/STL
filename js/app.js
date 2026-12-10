@@ -925,9 +925,10 @@ const bgMode = () => !sidePanel() && state.tab !== 'tab-crop';
 let bgRef = null;
 function bgLayout(W, H, z = state.zoom.z, px = state.zoom.px, py = state.zoom.py) {
   const a = viewArea(), key = a.sw + 'x' + a.full;
-  if (!bgRef || bgRef.key !== key) bgRef = { key, hdr: a.hdr, avail: a.avail };
-  const sc0 = Math.min(a.sw / W, a.full / H), sc = sc0 * z, h0 = H * sc0;
-  const cy0 = h0 <= bgRef.avail ? bgRef.hdr + bgRef.avail / 2 : bgRef.hdr + h0 / 2;
+  // vị trí gốc tính một lần: ảnh vừa mở nằm trọn phía trên bảng công cụ (header đè lên thì được), giữa phần trống dưới header
+  if (!bgRef || bgRef.key !== key) bgRef = { key, hdr: a.hdr, avail: a.avail, sh: a.sh };
+  const sc0 = Math.min(a.sw / W, bgRef.sh / H), sc = sc0 * z, h0 = H * sc0;
+  const cy0 = h0 <= bgRef.avail ? bgRef.hdr + bgRef.avail / 2 : bgRef.sh - h0 / 2;
   const cx = a.sw / 2 - px * sc, cy = cy0 - py * sc, Rw = W * sc, Rh = H * sc;
   const R = { left: cx - Rw / 2, top: cy - Rh / 2, w: Rw, h: Rh };
   const x0 = Math.max(0, R.left), y0 = Math.max(0, R.top), x1 = Math.max(x0 + 1, Math.min(a.sw, R.left + Rw)), y1 = Math.max(y0 + 1, Math.min(a.full, R.top + Rh));
@@ -954,9 +955,11 @@ function currentView(mode = state.tab === 'tab-crop' ? 'crop' : 'edit') {
 }
 
 // ---------- zoom ----------
+/** Thu nhỏ tối đa còn 40% (chụm tay), phóng to tối đa 8×. */
+const ZMIN = 0.4, ZMAX = 8;
 function clampZoom() {
   const z = state.zoom, c = state.geo.crop;
-  z.z = Math.min(8, Math.max(1, z.z));
+  z.z = Math.min(ZMAX, Math.max(ZMIN, z.z));
   if (state.preview && bgMode()) {
     // giữ ít nhất nửa ảnh trong màn hình; ảnh to hơn màn hình thì kéo được tới tận mép ảnh
     const L = bgLayout(c.w, c.h), Rw = L.R.w, Rh = L.R.h;
@@ -969,7 +972,7 @@ function clampZoom() {
   z.px = Math.min(mx, Math.max(-mx, z.px)); z.py = Math.min(my, Math.max(-my, z.py));
   }
   const b = $('#btn-zoom');
-  b.hidden = z.z <= 1.01 && Math.abs(z.px) + Math.abs(z.py) < 1; b.textContent = (Math.round(z.z * 10) / 10) + '× · đặt lại';
+  b.hidden = Math.abs(z.z - 1) < 0.01 && Math.abs(z.px) + Math.abs(z.py) < 1; b.textContent = (Math.round(z.z * 10) / 10) + '× · đặt lại';
 }
 function resetZoom() { bgRef = null; state.zoom = { z: 1, px: 0, py: 0 }; clampZoom(); fitCanvas(); }
 /** Zoom tới z, giữ nguyên điểm ảnh nằm dưới điểm màn hình (sx, sy). */
@@ -980,13 +983,13 @@ function zoomAt(z, sx, sy) {
   if (bgMode()) {
     const vr = $('#viewer').getBoundingClientRect(), L0 = bgLayout(c.w, c.h);
     const ux = (sx - vr.left - L0.R.left) / L0.sc, uy = (sy - vr.top - L0.R.top) / L0.sc;
-    state.zoom.z = Math.min(8, Math.max(1, z));
+    state.zoom.z = Math.min(ZMAX, Math.max(ZMIN, z));
     const sc = bgLayout(c.w, c.h, state.zoom.z, 0, 0).sc;
     state.zoom.px = (L0.sw / 2 - c.w * sc / 2 - (sx - vr.left) + ux * sc) / sc;
     state.zoom.py = (L0.cy0 - c.h * sc / 2 - (sy - vr.top) + uy * sc) / sc;
     clampZoom(); fitCanvas(); draw(); return;
   }
-  state.zoom.z = Math.min(8, Math.max(1, z));
+  state.zoom.z = Math.min(ZMAX, Math.max(ZMIN, z));
   const b = zoomBox(), vr = $('#viewer').getBoundingClientRect();
   const left = vr.left + b.left, top = vr.top + b.top;
   state.zoom.px = fx - (sx - left) / b.sc + b.w / 2 - c.cx; state.zoom.py = fy - (sy - top) / b.sc + b.h / 2 - c.cy;
@@ -1301,7 +1304,17 @@ function selectPose(id) {
   } else if (state.geo.ratio === 'tpl' && !compOf()?.ratio) { state.geo.ratio = 'free'; }
   syncCropMode(); renderPoseCues(); refreshCropUI();
 }
+let guidesOpen = false;
+/** Phần mẫu bố cục / dáng: mặc định ẩn; đang dùng mẫu mà ẩn thì nút có chấm báo. */
+function syncGuides() {
+  const b = $('#btn-guides'); if (!b) return;
+  $('#crop-guides').hidden = !guidesOpen;
+  b.classList.toggle('active', guidesOpen);
+  b.setAttribute('aria-expanded', String(guidesOpen));
+  b.classList.toggle('changed', !guidesOpen && !!(compOf() || poseOf()));
+}
 function syncCropMode() {
+  syncGuides();
   const pose = cropMode === 'pose';
   for (const b of $$('#crop-mode .seg-btn')) b.setAttribute('aria-selected', String(b.dataset.m === cropMode));
   $('#comp-list').hidden = pose; $('#pose-list').hidden = !pose;
@@ -1517,6 +1530,7 @@ function initInstall() {
 
 function initPose() {
   renderPoseList();
+  $('#btn-guides').addEventListener('click', () => { guidesOpen = !guidesOpen; syncGuides(); });
   for (const b of $$('#crop-mode .seg-btn')) b.addEventListener('click', () => {
     cropMode = b.dataset.m; try { localStorage.setItem(MODE_KEY, cropMode); } catch { /* bỏ qua */ }
     syncCropMode();
@@ -2451,7 +2465,7 @@ function initGestures() {
       if (pan && !moved) { // chạm đúp: 1× ↔ 2.5×
         const now = performance.now();
         if (now - lastTap.t < 300 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
-          if (state.zoom.z > 1.01) { resetZoom(); draw(); } else zoomAt(2.5, e.clientX, e.clientY);
+          if (Math.abs(state.zoom.z - 1) > 0.01) { resetZoom(); draw(); } else zoomAt(2.5, e.clientX, e.clientY);
           lastTap.t = 0;
         } else lastTap = { t: now, x: e.clientX, y: e.clientY };
       }
