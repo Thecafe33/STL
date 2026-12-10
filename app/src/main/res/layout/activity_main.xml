@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.recyclerview.widget.RecyclerView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/list"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_home_glow"
+    android:clipToPadding="false"
+    android:paddingStart="14dp"
+    android:paddingTop="44dp"
+    android:paddingEnd="14dp"
+    android:paddingBottom="24dp" />

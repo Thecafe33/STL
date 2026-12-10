@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#07070B</color>
+    <color name="glass">#1FFFFFFF</color>
+    <color name="glass_strong">#33FFFFFF</color>
+    <color name="glass_stroke">#3DFFFFFF</color>
+    <color name="text_primary">#F5F5F7</color>
+    <color name="text_secondary">#99FFFFFF</color>
+    <color name="text_on_light">#0B0B10</color>
+    <color name="issue">#FF5A6E</color>
+    <color name="good">#7CF5B5</color>
+
+    <!-- Ngực: hồng tím -->
+    <color name="chest_top">#E2457F</color>
+    <color name="chest_mid">#7B1E5C</color>
+    <color name="chest_bottom">#230C1F</color>
+    <!-- Vai: xanh dương -->
+    <color name="shoulders_top">#7A9BFF</color>
+    <color name="shoulders_mid">#2F4BD8</color>
+    <color name="shoulders_bottom">#0C1338</color>
+    <!-- Lưng: ánh bạc -->
+    <color name="back_top">#CBD4E6</color>
+    <color name="back_mid">#56607A</color>
+    <color name="back_bottom">#12151C</color>
+</resources>
