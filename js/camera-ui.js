@@ -190,12 +190,15 @@ export function createCamera(deps) {
     if (!root) return;
     const [rw, rh] = RATIOS[ratioI], r = rw / rh;
     const top = root.querySelector('.cam-top').getBoundingClientRect().bottom;
-    const bot = root.querySelector('.cam-bottom').getBoundingClientRect().top;
+    const bottom = root.querySelector('.cam-bottom'), bot = bottom.offsetTop;   // offsetTop: không tính phần đã nâng (transform)
     const W = innerWidth, availH = Math.max(100, bot - top);
     let w = W, h = W / r;
     if (h > availH) { h = availH; w = h * r; }
+    const fTop = top + (availH - h) / 2;
     frame.style.width = w + 'px'; frame.style.height = h + 'px';
-    frame.style.left = (W - w) / 2 + 'px'; frame.style.top = (top + (availH - h) / 2) + 'px';
+    frame.style.left = (W - w) / 2 + 'px'; frame.style.top = fTop + 'px';
+    // cụm nút dưới (lọc màu, nút chụp…) nâng lên sát mép dưới ảnh; khoảng dư dồn xuống đáy màn hình
+    root.style.setProperty('--cam-lift', Math.max(0, Math.round(bot - (fTop + h) - 4)) + 'px');
     if (ncOn) NC.setRect(frame.getBoundingClientRect());
     syncBtns(); refresh();
   }
