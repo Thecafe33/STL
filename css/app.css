@@ -745,3 +745,5 @@ body.cam-open .toast { z-index: 1000; bottom: auto; top: calc(max(12px, env(safe
   .seg-btn::after, .adv-btn::after, #intro-skip::after { content: ""; position: absolute; inset: -10px 0; }
   .collapse-btn::after { inset: -14px -12px; }
 }
+/* xoá phông: đang có dải chọn thông số thì tên thông số đã nằm ở chip – không nhắc lại */
+#bokeh-params:not([hidden]) ~ .row-head #bokeh-title { display: none; }
