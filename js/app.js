@@ -19,7 +19,7 @@ import { dotText } from './ui/dots.js';
 import * as Video from './video.js';
 import { encodeSharp } from './export-image.js';
 import * as Up from './ai/upscale.js';
-import { isNative, SAVE_PLACE, saveToGallery, initNative, nativeCam, canShare, shareFiles, nativeVideo, nativePathOf } from './native.js';
+import { isNative, SAVE_PLACE, saveToGallery, initNative, nativeCam, canShare, shareFiles, nativeVideo, nativePathOf, nativeAi } from './native.js';
 
 /** Thông số xuất ảnh. Mạng xã hội: sRGB (nền tảng hay bỏ hồ sơ màu P3 -> màu nhạt), kích thước đúng chuẩn để nền tảng ít nén lại. */
 const IMAGE_PRESETS = [
@@ -676,8 +676,12 @@ function lookRender(id = state.lookId) {
 }
 // Phần AI chạy ở luồng nền (js/ai/worker.js) để giao diện không bị đứng; lỗi worker thì chạy tại chỗ.
 let aiWorker = null, aiJob = 0;
+function getAiWorker() {
+  if (!aiWorker) { aiWorker = new Worker(new URL('./ai/worker.js', import.meta.url)); nativeAi.serve(aiWorker); }
+  return aiWorker;
+}
 function aiRunWorker(bitmap, light, onSeg) {
-  if (!aiWorker) aiWorker = new Worker(new URL('./ai/worker.js', import.meta.url));
+  getAiWorker();
   const id = ++aiJob;
   return new Promise((resolve, reject) => {
     const fail = (e) => { cleanup(); aiWorker?.terminate(); aiWorker = null; reject(e instanceof Error ? e : new Error(e?.message || 'worker')); };
@@ -689,7 +693,7 @@ function aiRunWorker(bitmap, light, onSeg) {
     };
     const cleanup = () => { aiWorker?.removeEventListener('message', msg); aiWorker?.removeEventListener('error', fail); };
     aiWorker.addEventListener('message', msg); aiWorker.addEventListener('error', fail);
-    aiWorker.postMessage({ id, bitmap, light }, [bitmap]);
+    aiWorker.postMessage({ id, bitmap, light, aiState: nativeAi.state }, [bitmap]);
   });
 }
 async function aiRunHere(light, onSeg) {
@@ -2685,14 +2689,14 @@ function depthReady() { return state.ai.installed; }
 
 // đo độ sâu (luồng nền) cho ảnh đang chọn – chỉ khi đang dùng xoá phông ống kính
 function lensWorker(bitmap) {
-  if (!aiWorker) aiWorker = new Worker(new URL('./ai/worker.js', import.meta.url));
+  getAiWorker();
   const id = ++aiJob;
   return new Promise((resolve, reject) => {
     const done = () => { aiWorker?.removeEventListener('message', msg); aiWorker?.removeEventListener('error', fail); };
     const fail = (e) => { done(); aiWorker?.terminate(); aiWorker = null; reject(e instanceof Error ? e : new Error(e?.message || 'worker')); };
     const msg = (e) => { const d = e.data; if (d.id !== id) return; done(); if (d.error) reject(new Error(d.error)); else resolve(d.depth); };
     aiWorker.addEventListener('message', msg); aiWorker.addEventListener('error', fail);
-    aiWorker.postMessage({ id, bitmap, lens: true }, [bitmap]);
+    aiWorker.postMessage({ id, bitmap, lens: true, aiState: nativeAi.state }, [bitmap]);
   });
 }
 async function lensHere() {

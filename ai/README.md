@@ -17,3 +17,7 @@ Phóng to AI (`js/ai/upscale.js`): ×4 theo ô 160px (chồng mép 10px), rồi 
 | `pose_landmarker_full.task` | MediaPipe Pose Landmarker **Full** (storage.googleapis.com/mediapipe-models), 33 khớp + toạ độ 3D | Apache-2.0 |
 
 Dáng pose (`js/ai/pose.js`, `js/pose.js`): nhận khớp người → mô tả tay trái/phải, chân, hướng mắt; so với dáng mẫu.
+| `depth_v2s_fp16.tflite` | Depth Anything V2 Small chuyển sang TFLite bằng `tools/ai_tflite.py` (trọng số fp16, bỏ GATHER để chạy GPU) – chỉ bản Android dùng | Apache-2.0 |
+| `upscale_x4v3_t256.tflite` | Real-ESRGAN x4v3 (như trên) dạng TFLite ô cố định 256×256, đầu ra NHWC – chỉ bản Android dùng | BSD-3-Clause |
+
+Bản Android chạy `selfie_multiclass.tflite` + 2 file trên bằng LiteRT trên GPU của máy (`StlAiPlugin.java`), không cần mediapipe/ort.

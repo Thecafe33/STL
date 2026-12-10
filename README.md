@@ -39,6 +39,11 @@ Logo: `tools/logo/logo.html` (nguồn) → `node tools/logo/render.js` xuất l�
 - Xuất video `StlVideo` (`StlVideoPlugin.java`, Media3 Transformer): đọc thẳng file, mã hoá H.264 phần cứng, ghi vào
   Movies/STL; video HDR chuyển về màu thường. Shader chép lượt 1 + lượt 2 của gl.js (trừ phông / vùng AI) – sửa gl.js thì
   sửa cả ở đây. Lỗi thì tự lùi về đường xuất của web (WebCodecs).
+- AI chạy bằng GPU của máy `StlAi` (`StlAiPlugin.java`, LiteRT + GPU delegate/OpenCL; máy không hỗ trợ thì CPU nhiều luồng):
+  tách người (`selfie_multiclass.tflite`), độ sâu (`depth_v2s_fp16.tflite`), phóng to ×4 (`upscale_x4v3_t256.tflite`).
+  Android chỉ chạy mô hình; chuẩn bị ảnh và xử lý kết quả vẫn ở `js/ai/*.js` nên kết quả giống bản web (worker nhờ luồng chính gọi
+  Android qua tin nhắn `aiRpc`). Mô hình tải về thư mục riêng của app khi bấm cài; lỗi thì tự quay về bản web (WASM).
+  Tạo lại 2 file .tflite từ ONNX: `python tools/ai_tflite.py`. Dáng người (pose) vẫn dùng MediaPipe bản web.
 - Trình chọn ảnh hệ thống (`StlNative.pick`) thay ô chọn file; "Lưu + chia sẻ" mở bảng chia sẻ của Android.
 - Phía web: `js/native.js` – trên trình duyệt mọi thứ tự bỏ qua.
 - Mô-đun AI không đóng gói trong APK (~80MB): bấm cài thì tải từ trang GitHub Pages của STL, lưu trong máy như bản web.

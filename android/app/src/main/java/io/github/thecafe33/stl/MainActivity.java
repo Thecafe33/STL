@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(StlNativePlugin.class);
         registerPlugin(StlCameraPlugin.class);
         registerPlugin(StlVideoPlugin.class);
+        registerPlugin(StlAiPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

@@ -3,7 +3,7 @@
 //   R = chủ thể (người, mọi lớp trừ nền) · G = da (mặt + người) · B = quần áo · A = tóc
 // Viền được làm mượt theo ảnh (guided filter) để không bị viền "cắt dán".
 
-import { fetchAi } from '../native.js';
+import { fetchAi, nativeAi, rgbOf } from '../native.js';
 const CACHE = 'stl-ai-v1';
 const BASE = new URL('../../ai/', import.meta.url).href;
 export const AI_FILES = [
@@ -15,11 +15,14 @@ export const AI_FILES = [
   'depth_anything_v2_small_w8.onnx',
 ];
 const SIZE_MB = 62;
+// bản Android: tách người + độ sâu chạy bằng GPU của máy (LiteRT), chỉ cần 2 file mô hình
+const NATIVE = ['seg', 'depth'];
 
 let segmenter = null;
 
 /** Đã tải mô-đun chưa (tất cả file có trong cache). */
 export async function isInstalled() {
+  if (nativeAi.on && !inWorkerCtx()) { await nativeAi.status(); return NATIVE.every((m) => nativeAi.has(m)); }
   try {
     const c = await caches.open(CACHE);
     for (const f of AI_FILES) if (!(await c.match(BASE + f))) return false;
@@ -29,6 +32,12 @@ export async function isInstalled() {
 
 /** Tải mô-đun về cache, báo tiến độ 0..1. */
 export async function install(onProgress = () => {}) {
+  if (nativeAi.on) {
+    await nativeAi.download(NATIVE, onProgress);
+    // bản Android không còn cần mô hình bản web (đã tải ở bản cũ) – xoá cho nhẹ máy
+    try { const c = await caches.open(CACHE); for (const f of ['selfie_multiclass.tflite', 'depth_anything_v2_small_w8.onnx']) await c.delete(BASE + f); } catch { /* bỏ qua */ }
+    return;
+  }
   const c = await caches.open(CACHE);
   let done = 0;
   for (const f of AI_FILES) {
@@ -42,8 +51,10 @@ export async function install(onProgress = () => {}) {
   }
 }
 
-export async function uninstall() { segmenter?.close?.(); segmenter = null; await caches.delete(CACHE); }
-export const sizeMB = SIZE_MB;
+export async function uninstall() { segmenter?.close?.(); segmenter = null; await nativeAi.remove(); await caches.delete(CACHE); }
+/** Dung lượng cần tải (MB): bản Android chỉ tải mô hình chạy bằng GPU */
+export const sizeMB = nativeAi.on ? 66 : SIZE_MB;
+const inWorkerCtx = () => typeof document === 'undefined';
 
 async function load() {
   if (segmenter) return segmenter;
@@ -65,14 +76,18 @@ async function load() {
  * @param {number} maxSide kích thước xử lý (cạnh dài)
  */
 export async function segment(source, maxSide = 768) {
-  const seg = await load();
   const s = Math.min(1, maxSide / Math.max(source.width, source.height));
   const w = Math.max(1, Math.round(source.width * s)), h = Math.max(1, Math.round(source.height * s));
   const cv = new OffscreenCanvas(w, h), ctx = cv.getContext('2d', { willReadFrequently: true });
   ctx.drawImage(source, 0, 0, w, h);
   const img = ctx.getImageData(0, 0, w, h);
-  const res = seg.segment(cv);
-  const conf = res.confidenceMasks.map((m) => m.getAsFloat32Array());
+  let conf = null;
+  if (nativeAi.has('seg')) {
+    try { conf = await segNative(cv, w, h); }
+    catch (e) { console.warn('AI Android lỗi, dùng bản web:', e); }
+  }
+  let res = null;
+  if (!conf) { res = (await load()).segment(cv); conf = res.confidenceMasks.map((m) => m.getAsFloat32Array()); }
   const n = w * h;
   // xác suất mỗi lớp
   const bg = conf[0], hair = conf[1], bskin = conf[2], fskin = conf[3], cloth = conf[4], acc = conf[5];
@@ -82,7 +97,7 @@ export async function segment(source, maxSide = 768) {
     person[i] = 1 - bg[i]; skin[i] = bskin[i] + fskin[i]; clo[i] = cloth[i] + acc[i] * 0.5; hr[i] = hair[i];
     area += person[i];
   }
-  res.close?.();
+  res?.close?.();
   if (area / n < 0.01) return null;
   // làm mượt viền theo ảnh (guided filter trên độ sáng), bán kính ~1% cạnh dài
   const I = new Float32Array(n);
@@ -100,6 +115,45 @@ export async function segment(source, maxSide = 768) {
     }
   });
   return { data: out, w, h };
+}
+
+/**
+ * Chạy mô hình bằng GPU của máy (bản Android): ảnh thu về 256×256 (kéo giãn như MediaPipe), đầu vào [-1,1],
+ * đầu ra logit 256×256×6 → softmax → phóng song tuyến về w×h. Sai khác so với MediaPipe web ~0,3% trung bình.
+ */
+async function segNative(cv, w, h) {
+  const N = 256, c = new OffscreenCanvas(N, N), x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(cv, 0, 0, N, N);
+  const o = new Float32Array(await nativeAi.run('seg', rgbOf(x.getImageData(0, 0, N, N).data)));
+  const K = 6, P = N * N, prob = Array.from({ length: K }, () => new Float32Array(P));
+  for (let i = 0; i < P; i++) {
+    let m = -Infinity;
+    for (let k = 0; k < K; k++) m = Math.max(m, o[i * K + k]);
+    let sum = 0;
+    for (let k = 0; k < K; k++) { const e = Math.exp(o[i * K + k] - m); prob[k][i] = e; sum += e; }
+    for (let k = 0; k < K; k++) prob[k][i] /= sum;
+  }
+  return prob.map((p) => resizeBilinear(p, N, N, w, h));
+}
+
+/** Phóng song tuyến (lấy mẫu giữa điểm ảnh) một kênh float sw×sh → dw×dh */
+export function resizeBilinear(src, sw, sh, dw, dh) {
+  const out = new Float32Array(dw * dh);
+  const xs0 = new Int32Array(dw), xs1 = new Int32Array(dw), xt = new Float32Array(dw);
+  for (let x = 0; x < dw; x++) {
+    const f = Math.min(sw - 1, Math.max(0, (x + 0.5) * sw / dw - 0.5)), x0 = Math.floor(f);
+    xs0[x] = x0; xs1[x] = Math.min(sw - 1, x0 + 1); xt[x] = f - x0;
+  }
+  for (let y = 0; y < dh; y++) {
+    const f = Math.min(sh - 1, Math.max(0, (y + 0.5) * sh / dh - 0.5)), y0 = Math.floor(f), y1 = Math.min(sh - 1, y0 + 1), ty = f - y0;
+    const r0 = y0 * sw, r1 = y1 * sw, o = y * dw;
+    for (let x = 0; x < dw; x++) {
+      const a = src[r0 + xs0[x]] + (src[r0 + xs1[x]] - src[r0 + xs0[x]]) * xt[x];
+      const b = src[r1 + xs0[x]] + (src[r1 + xs1[x]] - src[r1 + xs0[x]]) * xt[x];
+      out[o + x] = a + (b - a) * ty;
+    }
+  }
+  return out;
 }
 
 // ---- guided filter (He et al.) với bộ lọc hộp bằng tổng tích luỹ ----

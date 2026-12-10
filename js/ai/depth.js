@@ -1,6 +1,7 @@
 // Mô-đun AI độ sâu (Depth Anything V2 Small, ONNX Runtime Web – WASM). Chỉ chạy khi đã tải mô-đun AI.
 // Đầu ra: độ sâu nghịch (0 xa .. 1 gần), Float32Array w×h (cùng kích thước yêu cầu).
 
+import { nativeAi, rgbOf } from '../native.js';
 const BASE = new URL('../../ai/', import.meta.url).href;
 const MODEL = BASE + 'depth_anything_v2_small_w8.onnx';
 const N = 518;   // mô hình xuất với đầu vào cố định 518×518
@@ -17,18 +18,26 @@ async function load() {
   return session;
 }
 
-/** Đoán độ sâu cho ảnh (ImageBitmap/canvas), trả về { data: Float32Array (0..1), w, h }. */
-export async function depth(source, w, h) {
+/** Chạy mô hình trên ảnh N×N (RGBA) → độ sâu thô Float32Array N×N. Bản Android chạy bằng GPU của máy. */
+async function infer(px) {
+  if (nativeAi.has('depth')) {
+    try { return new Float32Array(await nativeAi.run('depth', rgbOf(px))); }
+    catch (e) { console.warn('AI Android lỗi, dùng bản web:', e); }
+  }
   const s = await load();
-  const cv = new OffscreenCanvas(N, N), ctx = cv.getContext('2d', { willReadFrequently: true });
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(source, 0, 0, N, N);
-  const px = ctx.getImageData(0, 0, N, N).data;
   const mean = [0.485, 0.456, 0.406], std = [0.229, 0.224, 0.225];
   const x = new Float32Array(3 * N * N);
   for (let i = 0; i < N * N; i++) for (let c = 0; c < 3; c++) x[c * N * N + i] = (px[4 * i + c] / 255 - mean[c]) / std[c];
   const out = await s.run({ [s.inputNames[0]]: new ort.Tensor('float32', x, [1, 3, N, N]) });
-  const d = out[s.outputNames[0]].data;
+  return out[s.outputNames[0]].data;
+}
+
+/** Đoán độ sâu cho ảnh (ImageBitmap/canvas), trả về { data: Float32Array (0..1), w, h }. */
+export async function depth(source, w, h) {
+  const cv = new OffscreenCanvas(N, N), ctx = cv.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(source, 0, 0, N, N);
+  const d = await infer(ctx.getImageData(0, 0, N, N).data);
   let lo = Infinity, hi = -Infinity;
   for (let i = 0; i < d.length; i++) { if (d[i] < lo) lo = d[i]; if (d[i] > hi) hi = d[i]; }
   const sc = 1 / Math.max(hi - lo, 1e-6);
@@ -52,7 +61,6 @@ export async function depth(source, w, h) {
  * @param {{x:number,y:number,w:number,h:number}} [rect] vùng ảnh thật, toạ độ 0..1
  */
 export async function depthFit(source, w, h, rect = { x: 0, y: 0, w: 1, h: 1 }) {
-  const s = await load();
   const SW = source.width, SH = source.height;
   const rx = rect.x * SW, ry = rect.y * SH, rw = Math.max(1, rect.w * SW), rh = Math.max(1, rect.h * SH);
   // kéo giãn vùng ảnh thật cho đầy lưới 518×518: mô hình nhận khung vuông cố định, giữ tỉ lệ thì phải đệm và mất ~30% độ phân giải
@@ -60,12 +68,7 @@ export async function depthFit(source, w, h, rect = { x: 0, y: 0, w: 1, h: 1 }) 
   const cv = new OffscreenCanvas(N, N), ctx = cv.getContext('2d', { willReadFrequently: true });
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(source, rx, ry, rw, rh, ox, oy, iw, ih);
-  const px = ctx.getImageData(0, 0, N, N).data;
-  const mean = [0.485, 0.456, 0.406], std = [0.229, 0.224, 0.225];
-  const x = new Float32Array(3 * N * N);
-  for (let i = 0; i < N * N; i++) for (let c = 0; c < 3; c++) x[c * N * N + i] = (px[4 * i + c] / 255 - mean[c]) / std[c];
-  const out = await s.run({ [s.inputNames[0]]: new ort.Tensor('float32', x, [1, 3, N, N]) });
-  const d = out[s.outputNames[0]].data;
+  const d = await infer(ctx.getImageData(0, 0, N, N).data);
   // phân vị trong vùng ảnh thật
   const vals = [];
   for (let yy = oy; yy < oy + ih; yy += 2) for (let xx = ox; xx < ox + iw; xx += 2) vals.push(d[yy * N + xx]);

@@ -183,3 +183,81 @@ export const nativeVideo = isNative ? {
   },
   cancel: () => cap.nativePromise('StlVideo', 'cancel', {}).catch(() => {}),
 } : null;
+
+// ---------- AI chạy bằng GPU của máy (StlAi, LiteRT) ----------
+// Android chỉ làm phần nặng nhất (chạy mô hình); chuẩn bị ảnh và xử lý kết quả vẫn ở web nên kết quả giống bản web.
+// Luồng nền (worker) không gọi thẳng được Android: nó nhờ luồng chính qua tin nhắn { aiRpc } (xem serve()).
+const inWorker = typeof document === 'undefined';
+const aiPlugin = isNative && (cap?.isPluginAvailable?.('StlAi') ?? false);
+let aiState = null;            // { seg, depth, up, gpu } – file mô hình đã có trên máy chưa
+const rpcWait = new Map(); let rpcN = 0;
+if (inWorker) {
+  self.addEventListener('message', (e) => {
+    const d = e.data;
+    if (d?.aiRpcReply == null) return;
+    const w = rpcWait.get(d.aiRpcReply); rpcWait.delete(d.aiRpcReply);
+    if (d.error) w?.reject(new Error(d.error)); else w?.resolve(d.buf);
+  });
+}
+const aiCall = (m, o = {}) => cap.nativePromise('StlAi', m, o);
+const b64ToBuf = async (b64) => (await fetch('data:application/octet-stream;base64,' + b64)).arrayBuffer();
+/** Cỡ file tải về (MB) của từng mô hình bản Android */
+const AI_MB = { seg: 16, depth: 50, up: 2.5 };
+
+export const nativeAi = {
+  /** Có chạy được AI bằng Android không (APK mới, hoặc worker được luồng chính cho phép) */
+  get on() { return aiPlugin || (inWorker && !!aiState); },
+  /** Mô hình đã tải về máy chưa (gọi status() trước ở luồng chính) */
+  has(model) { return !!aiState?.[model]; },
+  async status() {
+    if (!aiPlugin) return null;
+    try { aiState = await aiCall('status'); } catch { aiState = null; }
+    return aiState;
+  },
+  mb: (models) => Math.ceil(models.reduce((s, m) => s + (aiState?.[m] ? 0 : AI_MB[m]), 0)),
+  /** Tải các mô hình còn thiếu, báo tiến độ chung 0..1 */
+  async download(models, onProgress = () => {}) {
+    const need = models.filter((m) => !aiState?.[m]);
+    const tot = need.reduce((s, m) => s + AI_MB[m], 0) || 1;
+    let done = 0;
+    for (const m of need) {
+      const h = cap.addListener('StlAi', 'progress', (d) => { if (d?.model === m) onProgress((done + d.p * AI_MB[m]) / tot); });
+      try { await aiCall('download', { model: m }); } finally { (await h)?.remove?.(); }
+      done += AI_MB[m]; onProgress(done / tot);
+    }
+    await this.status();
+  },
+  async remove(model) { if (aiPlugin) { await aiCall('remove', model ? { model } : {}).catch(() => {}); await this.status(); } },
+  /** Chạy mô hình: rgb = Uint8Array n×n×3 → ArrayBuffer đầu ra (float32 / RGB 8-bit tuỳ mô hình) */
+  async run(model, rgb) {
+    if (inWorker) {
+      const id = ++rpcN;
+      return new Promise((resolve, reject) => {
+        rpcWait.set(id, { resolve, reject });
+        self.postMessage({ aiRpc: id, model, rgb }, [rgb.buffer]);
+      });
+    }
+    const r = await aiCall('run', { model, data: bytesToB64(rgb) });
+    nativeAi.last = { model, backend: r.backend, ms: r.ms };
+    return b64ToBuf(r.data);
+  },
+  /** Luồng chính: cho worker dùng AI Android (trả lời tin nhắn aiRpc) */
+  serve(worker) {
+    if (!aiPlugin) return;
+    worker.addEventListener('message', async (e) => {
+      const d = e.data; if (d?.aiRpc == null) return;
+      try { const buf = await nativeAi.run(d.model, d.rgb); worker.postMessage({ aiRpcReply: d.aiRpc, buf }, [buf]); }
+      catch (err) { worker.postMessage({ aiRpcReply: d.aiRpc, error: String(err?.message || err) }); }
+    });
+  },
+  /** Gửi kèm mỗi việc giao cho worker để worker biết mô hình nào có trên máy (worker gọi setState) */
+  get state() { return aiPlugin ? aiState : null; },
+  setState(s) { if (inWorker) aiState = s || null; },
+};
+
+/** Ảnh RGBA (ImageData.data) → RGB 8-bit liền nhau cho mô hình */
+export function rgbOf(rgba) {
+  const n = rgba.length >> 2, out = new Uint8Array(n * 3);
+  for (let i = 0, j = 0; i < n * 4; i += 4, j += 3) { out[j] = rgba[i]; out[j + 1] = rgba[i + 1]; out[j + 2] = rgba[i + 2]; }
+  return out;
+}
