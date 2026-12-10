@@ -20,7 +20,7 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0a0b0d; --glass: rgba(255, 255, 255, 0.06); --glass-2: rgba(255, 255, 255, 0.1);
+  --bg: #04060c; --glass: rgba(255, 255, 255, 0.06); --glass-2: rgba(255, 255, 255, 0.1);
   --glass-strong: rgba(28, 30, 34, 0.86); --glass-stroke: rgba(255, 255, 255, 0.13); --glass-hi: rgba(255, 255, 255, 0.16);
   --text: #f3f4f6; --muted: rgba(243, 244, 246, 0.55); --stroke: rgba(255, 255, 255, 0.08); --stroke-soft: rgba(255, 255, 255, 0.12);
   --shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
@@ -30,7 +30,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --bg: #0a0b0d; --glass: rgba(255, 255, 255, 0.06); --glass-2: rgba(255, 255, 255, 0.1);
+    --bg: #04060c; --glass: rgba(255, 255, 255, 0.06); --glass-2: rgba(255, 255, 255, 0.1);
   --glass-strong: rgba(28, 30, 34, 0.86); --glass-stroke: rgba(255, 255, 255, 0.13); --glass-hi: rgba(255, 255, 255, 0.16);
   --text: #f3f4f6; --muted: rgba(243, 244, 246, 0.55); --stroke: rgba(255, 255, 255, 0.08); --stroke-soft: rgba(255, 255, 255, 0.12);
   --shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
@@ -65,6 +65,17 @@ code { font-size: 0.92em; }
 .has-image .ambient::before { opacity: 0; }
 .ambient::after { content: ""; position: absolute; inset: 0; opacity: 0.05; mix-blend-mode: overlay;
   background-image: radial-gradient(rgba(255, 255, 255, 0.9) 0.6px, transparent 0.7px); background-size: 3px 3px; }
+/* giao diện tối: cùng bầu trời sao + vệt sáng chân trời của màn mở đầu – vào app liền mạch, không đổi cảnh */
+:root[data-theme="dark"] .ambient { background: var(--bg) url("../intro/astro/stars.png") center / cover no-repeat; }
+:root[data-theme="dark"] .ambient::before { inset: 0; filter: none; opacity: 0.55; background: url("../intro/astro/glow.png") center bottom / cover no-repeat; mix-blend-mode: screen; }
+:root[data-theme="dark"] .has-image .ambient::before { opacity: 0.3; }
+:root[data-theme="dark"] .ambient::after { display: none; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ambient { background: var(--bg) url("../intro/astro/stars.png") center / cover no-repeat; }
+  :root:not([data-theme="light"]) .ambient::before { inset: 0; filter: none; opacity: 0.55; background: url("../intro/astro/glow.png") center bottom / cover no-repeat; mix-blend-mode: screen; }
+  :root:not([data-theme="light"]) .has-image .ambient::before { opacity: 0.3; }
+  :root:not([data-theme="light"]) .ambient::after { display: none; }
+}
 
 /* kính mờ */
 .glass {
@@ -757,3 +768,21 @@ body.cam-open .toast { z-index: 1000; bottom: auto; top: calc(max(12px, env(safe
 }
 /* xoá phông: đang có dải chọn thông số thì tên thông số đã nằm ở chip – không nhắc lại */
 #bokeh-params:not([hidden]) ~ .row-head #bokeh-title { display: none; }
+
+/* tab ✦: 5 mục – gọn lại, cuộn ngang nếu màn quá hẹp */
+#pro-sections { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+#pro-sections::-webkit-scrollbar { display: none; }
+#pro-sections .seg-btn { padding: 6px 10px; font-size: 12.5px; white-space: nowrap; flex: none; }
+/* ánh sáng studio: chấm đèn + tia tới người khi kéo */
+.light-ui { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.3s; z-index: 2; }
+.light-ui.show { opacity: 1; }
+.light-ui[hidden] { display: none; }
+.light-ui .ld { position: absolute; left: -15px; top: -15px; width: 30px; height: 30px; border-radius: 50%;
+  background: radial-gradient(circle, #fff 0 26%, rgba(255, 236, 200, 0.75) 34%, rgba(255, 220, 160, 0) 70%);
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.85), 0 0 18px rgba(255, 220, 160, 0.8); }
+.light-ui .lr { position: absolute; left: 0; top: -0.75px; height: 1.5px; transform-origin: 0 50%;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.7)); }
+/* chỉnh cho: cả ảnh / người / nền */
+.scope-seg { margin-right: auto; }
+.scope-seg .seg-btn { padding: 3px 10px; font-size: 12px; }
+#adjust-chips .knob:disabled { opacity: 0.3; }

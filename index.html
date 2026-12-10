@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <title>STL</title>
   <meta name="description" content="STL – See The Light: chỉnh màu ảnh offline với các bộ màu film riêng.">
-  <meta name="theme-color" content="#0d0d0e" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#04060c" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#f1f1ef" media="(prefers-color-scheme: light)">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="assets/icons/favicon-32.png" sizes="32x32">
@@ -90,6 +90,7 @@
           <div class="veil-pill"><span class="veil-bounce" aria-hidden="true"><i></i><i></i><i></i></span><span id="ai-veil-text">AI đang xử lý…</span></div>
         </div>
         <div id="spot-ui" class="spot-ui" hidden></div>
+        <div id="light-ui" class="light-ui" hidden aria-hidden="true"><i class="lr"></i><i class="ld"></i></div>
         <div id="crop-ui" class="crop-ui" hidden>
           <div class="crop-box">
             <i class="grid g1"></i><i class="grid g2"></i><i class="grid g3"></i><i class="grid g4"></i>
@@ -163,7 +164,11 @@
       <div id="adjust-chips" class="chips knobs"></div>
       <div class="row-head">
         <span id="adjust-title" class="row-title sr-only">Phơi sáng</span>
-        <span class="note">Chạm đúp thanh để về 0</span>
+        <div id="adj-scope" class="seg seg-sm scope-seg" role="tablist" aria-label="Chỉnh cho">
+          <button class="seg-btn" data-scope="all" aria-selected="true">Cả ảnh</button>
+          <button class="seg-btn" data-scope="p" aria-selected="false">Người</button>
+          <button class="seg-btn" data-scope="b" aria-selected="false">Nền</button>
+        </div>
         <button id="btn-cmp-one" class="cmp-one" type="button" aria-label="Giữ để xem khi chưa có thông số này" title="Giữ để xem khi chưa có thông số này" disabled>
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 5v14" stroke="currentColor" stroke-width="1.6"/><path d="M12 5h6a2.5 2.5 0 0 1 2.5 2.5v9A2.5 2.5 0 0 1 18 19h-6z" fill="currentColor" opacity=".35"/></svg>
         </button>
@@ -178,6 +183,21 @@
         <button class="seg-btn" data-sec="phong" aria-selected="false">Xoá phông</button>
         <button class="seg-btn" data-sec="up" aria-selected="false">Phóng to</button>
         <button class="seg-btn" data-sec="dep" aria-selected="false">Làm đẹp</button>
+        <button class="seg-btn" data-sec="anh" aria-selected="false">Ánh sáng</button>
+      </div>
+      <div id="sec-anh" class="pro-sec" hidden>
+        <div id="light-styles" class="chips"></div>
+        <div id="light-params" class="chips" hidden></div>
+        <div class="row-head">
+          <button id="light-style-btn" class="mode-pill" type="button" hidden aria-label="Đổi kiểu ánh sáng"></button>
+          <span id="light-title" class="row-title sr-only">Độ mạnh</span>
+          <span id="light-note" class="note one-line">Chọn kiểu ánh sáng</span>
+          <button id="btn-cmp-light" class="cmp-one" type="button" aria-label="Giữ để xem khi chưa đổi ánh sáng" title="Giữ để xem khi chưa đổi ánh sáng" disabled>
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 5v14" stroke="currentColor" stroke-width="1.6"/><path d="M12 5h6a2.5 2.5 0 0 1 2.5 2.5v9A2.5 2.5 0 0 1 18 19h-6z" fill="currentColor" opacity=".35"/></svg>
+          </button>
+          <span id="light-value" class="value"></span>
+        </div>
+        <div id="light-dial-wrap" class="dial-wrap"><div id="dial-light" class="dial"></div></div>
       </div>
       <div id="sec-da" class="pro-sec">
         <div id="skin-tones" class="chips"></div>

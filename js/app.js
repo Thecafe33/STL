@@ -15,6 +15,7 @@ import * as Cam from './camera.js';
 import { createCamera } from './camera-ui.js';
 import * as Depth from './ai/depth.js';
 import { lightMap } from './ai/light.js';
+import { geometry as studioGeometry } from './ai/studio.js';
 import { dotText } from './ui/dots.js';
 import * as Video from './video.js';
 import { encodeSharp } from './export-image.js';
@@ -50,6 +51,7 @@ function skinParams() {
 const BEAUTY = [
   { id: 'auto', ten: '✦ Tự động', mo: 'Xoá mụn + mịn da + bớt râu cùng lúc' },
   { id: 'smooth', ten: 'Mịn da', mo: 'Mịn vùng loang lổ (mặt, cổ), giữ lỗ chân lông' },
+  { id: 'body', ten: 'Da cơ thể', mo: 'Mịn da vai, tay, ngực – theo mặt nạ da của AI tách người' },
   { id: 'spot', ten: 'Xoá mụn', mo: 'Xoá mụn, thâm, nốt ruồi (mặt, cổ) · bật ✎ rồi chạm ảnh để xoá / giữ từng chỗ' },
   { id: 'beard', ten: 'Xoá râu', mo: 'Bớt râu lún phún, vùng râu xanh' },
   { id: 'under', ten: 'Quầng mắt', mo: 'Sáng vùng thâm dưới mắt' },
@@ -97,7 +99,7 @@ function blushSvg(hex) {
 <g fill="none" stroke="#fff" stroke-opacity=".16" stroke-width=".8"><circle cx="22" cy="22" r="11"/><circle cx="22" cy="22" r="6"/></g>
 <ellipse cx="16.5" cy="15" rx="5" ry="2.6" fill="#fff" opacity=".22" transform="rotate(-30 16.5 15)"/></svg>`;
 }
-const beautyDef = () => ({ auto: 0, smooth: 0, spot: 0, beard: 0, under: 0, lip: 0, lipC: 'hong', gloss: true, blush: 0, blushC: 'dao', brow: 0, teeth: 0, eyes: 0 });
+const beautyDef = () => ({ auto: 0, smooth: 0, body: 0, spot: 0, beard: 0, under: 0, lip: 0, lipC: 'hong', gloss: true, blush: 0, blushC: 'dao', brow: 0, teeth: 0, eyes: 0 });
 const spotsDef = () => ({ add: [], keep: [] });
 /** màu sRGB (#rrggbb) → Oklab (cùng không gian shader dùng) */
 function hexLab(hex) {
@@ -111,7 +113,7 @@ function hexLab(hex) {
 const faceOf = (it = batch.items[batch.active]) => (it?.face && it.face !== 'none' ? it.face : null);
 const beautyAny = (b = state.beauty, sp = state.spots) => BEAUTY.some((x) => b[x.id] > 0) || sp.add.length > 0;
 /** "Tự động" kéo cùng lúc vài mục (mục nào chỉnh tay mạnh hơn thì theo tay) */
-const AUTO_MIX = { smooth: 0.6, spot: 0.9, beard: 0.75 };
+const AUTO_MIX = { smooth: 0.6, spot: 0.9, beard: 0.75, body: 0.5 };
 const beautyVal = (k, b = state.beauty) => {
   const mix = k === 'beard' && !faceOf()?.beardy ? 0 : AUTO_MIX[k] || 0;   // không thấy râu thì Tự động không đụng vùng râu
   return Math.max(b[k] || 0, (b.auto || 0) * mix);
@@ -123,6 +125,26 @@ function autoSpots(f) {
   const T = spotThr(beautyVal('spot')); if (!T) return [];
   const keep = new Set(state.spots.keep);
   return f.spots.filter((x) => x.s >= T && !keep.has(x.id));
+}
+/** Mịn da cơ thể (0..1) – cần mặt nạ da của AI tách người cho đúng ảnh này */
+function bodyParam() {
+  if (state.media === 'video' || !(state.ai.weights && state.ai.forImage === state.full)) return 0;
+  return beautyVal('body') / 100 * 0.85;
+}
+const bodyWanted = () => state.media !== 'video' && beautyVal('body') > 0;
+// ---------- chỉnh riêng người / nền (tab Chỉnh) ----------
+const SCOPE_IDS = ['exposure', 'contrast', 'highlights', 'shadows', 'saturation', 'temperature'];
+const scopeDef = () => Object.fromEntries(SCOPE_IDS.map((k) => [k, 0]));
+const scopeAny = () => SCOPE_IDS.some((k) => state.adjP[k] || state.adjB[k]);
+const adjObj = () => (state.adjScope === 'p' ? state.adjP : state.adjScope === 'b' ? state.adjB : state.adjust);
+function scopeParams() {
+  if (state.media === 'video' || !scopeAny() || !(state.ai.weights && state.ai.forImage === state.full)) return null;
+  let p = state.adjP, b = state.adjB;
+  if (state.cmpOne === 'adjust' && state.adjScope !== 'all') {   // giữ nút so sánh: chỉ thông số đang chọn của phạm vi đang chọn về 0
+    const k = state.adjustParam;
+    if (state.adjScope === 'p') p = { ...p, [k]: 0 }; else b = { ...b, [k]: 0 };
+  }
+  return { p, b };
 }
 function beautyParams(it = batch.items[batch.active]) {
   const f = faceOf(it);
@@ -175,6 +197,8 @@ const state = {
   skin: { tone: 'off', k: 60 }, beauty: beautyDef(), spots: spotsDef(), beautyParam: 'auto', beautyTap: false, faceInstalled: false, proSec: 'da', up: 'off', upInstalled: false,
   bokeh: { mode: 'off', amount: 40, depth: 0.5, nl: 0.04, nr: 0.2, fl: 0.05, fr: 0.3, front: 55, back: 75 }, bokehParam: 'amount', bokehPick: false,
   lens: { zone: false, peek: false, running: null, for: null },   // xoá phông ống kính: xem vùng nét (bật cố định / tạm khi kéo)
+  light: lightDef(), lightParam: 'k', lightPick: false,           // ánh sáng studio
+  adjScope: 'all', adjP: scopeDef(), adjB: scopeDef(),            // chỉnh riêng người / nền
 };
 let view, thumbR, p3Icc, dialI, dialA, dialS, dialB, pad, tempS, ruler;
 
@@ -199,10 +223,10 @@ let veilMatch = false;
 function syncVeil(matching = null) {
   if (matching !== null) veilMatch = matching;
   const it = batch.items[batch.active];
-  const seg = state.ai.running && state.ai.for === state.full, lens = state.lens.running && it && state.lens.for === it;
-  const on = !!(seg || lens) && state.media !== 'video' || veilMatch;
+  const seg = state.ai.running && state.ai.for === state.full, lens = state.lens.running && it && state.lens.for === it, geo = !!it?.geoRun;
+  const on = !!(seg || lens || geo) && state.media !== 'video' || veilMatch;
   $('#ai-veil').hidden = !on;
-  if (on) $('#ai-veil-text').textContent = veilMatch ? 'Đang ghép màu theo ảnh mẫu…' : lens ? 'Đang đo chiều sâu…' : (state.ai.msg || 'Đang tách chủ thể…');
+  if (on) $('#ai-veil-text').textContent = veilMatch ? 'Đang ghép màu theo ảnh mẫu…' : lens ? 'Đang đo chiều sâu…' : geo && !seg ? 'Đang dựng khối 3D cho ánh sáng…' : (state.ai.msg || 'Đang tách chủ thể…');
 }
 function busy(on, text = 'Đang xử lý…', onCancel = null) {
   state.busy = on; $('#busy').hidden = !on; $('#busy-text').textContent = text;
@@ -213,7 +237,7 @@ function showValue(el, text, unit) { el.innerHTML = dotText(text) + (unit ? `<sp
 
 // ---------- lịch sử: hoàn tác / làm lại ----------
 const history = { list: [], i: -1, timer: 0 };
-const snapshot = () => JSON.stringify({ lookId: state.lookId, intensity: state.intensity, adjust: state.adjust, geo: state.geo, bokeh: state.bokeh, skin: state.skin, beauty: state.beauty, spots: state.spots });
+const snapshot = () => JSON.stringify({ lookId: state.lookId, intensity: state.intensity, adjust: state.adjust, geo: state.geo, bokeh: state.bokeh, skin: state.skin, beauty: state.beauty, spots: state.spots, light: state.light, adjP: state.adjP, adjB: state.adjB });
 function commit(now = false) {
   clearTimeout(history.timer);
   const run = () => {
@@ -229,7 +253,7 @@ function commit(now = false) {
 function restore(i) {
   history.i = i;
   const s = JSON.parse(history.list[i]);
-  Object.assign(state, { lookId: s.lookId, intensity: s.intensity, adjust: s.adjust, geo: s.geo, bokeh: bokehFix(s.bokeh) || state.bokeh, skin: s.skin || { tone: 'off', k: 60 }, beauty: s.beauty || beautyDef(), spots: s.spots || spotsDef() });
+  Object.assign(state, { lookId: s.lookId, intensity: s.intensity, adjust: s.adjust, geo: s.geo, bokeh: bokehFix(s.bokeh) || state.bokeh, skin: s.skin || { tone: 'off', k: 60 }, beauty: s.beauty || beautyDef(), spots: s.spots || spotsDef(), light: s.light || lightDef(), adjP: s.adjP || scopeDef(), adjB: s.adjB || scopeDef() });
   refreshAll(); updateHistoryButtons(); propagateShared();
 }
 function updateHistoryButtons() {
@@ -801,7 +825,7 @@ async function aiRunHere(light, onSeg) {
 async function ensureRegions() {
   const l = lookOf();
   if (state.media === 'video') return refreshAiNote();
-  const needSkin = state.skin.tone !== 'off';
+  const needSkin = state.skin.tone !== 'off' || scopeAny() || state.adjScope !== 'all' || bodyWanted();
   if ((!l?.vung && !needSkin) || !state.preview) return refreshAiNote();
   if (!state.ai.installed) return refreshAiNote();
   // đã có mặt nạ; Gx7 cần thêm ánh sáng mà chưa có (lần trước chạy cho tông da) -> chạy lại
@@ -836,7 +860,7 @@ async function ensureRegions() {
   syncVeil();
 }
 function refreshAiNote(msg, step = 1) {
-  refreshSkinUI();
+  refreshSkinUI(); if (state.beautyParam === 'body') refreshBeautyUI();
   const l = lookOf(), el = $('#ai-note');
   if (!l?.vung || state.media === 'video') { el.hidden = true; return; }
   el.hidden = false;
@@ -888,25 +912,38 @@ function buildAdjust() {
     b.addEventListener('click', () => selectAdjust(a.id));
     wrap.appendChild(b);
   }
+  // chỉnh cho cả ảnh / chỉ người / chỉ nền (cần mặt nạ người của AI tách vùng)
+  for (const b of $$('#adj-scope .seg-btn')) b.addEventListener('click', async () => {
+    const sc = b.dataset.scope;
+    if (sc !== 'all' && state.media === 'video') { toast('Chỉnh riêng người / nền chỉ dùng cho ảnh'); return; }
+    if (sc !== 'all' && !state.ai.installed) { await installAi(); if (!state.ai.installed) return; }
+    state.adjScope = sc;
+    if (sc !== 'all' && !SCOPE_IDS.includes(state.adjustParam)) state.adjustParam = 'exposure';
+    selectAdjust(state.adjustParam);
+    if (sc !== 'all') { ensureRegions(); showHint('scope', sc === 'p' ? 'Đang chỉnh riêng người' : 'Đang chỉnh riêng nền'); }
+  });
 }
 function selectAdjust(id) {
   state.adjustParam = id;
   const a = ADJUST.find((x) => x.id === id);
   $('#adjust-title').textContent = a.label;
-  dialA.configure({ min: a.min, max: a.max, value: state.adjust[id], def: 0 });
+  dialA.configure({ min: a.min, max: a.max, value: adjObj()[id] || 0, def: 0 });
   refreshAdjustUI();
 }
 function refreshAdjustUI() {
+  const o = adjObj(), scoped = state.adjScope !== 'all';
+  for (const b of $$('#adj-scope .seg-btn')) b.setAttribute('aria-selected', String(b.dataset.scope === state.adjScope));
   for (const c of $$('#adjust-chips .knob')) {
-    const id = c.dataset.id, v = state.adjust[id], a = ADJUST.find((x) => x.id === id), on = id === state.adjustParam;
+    const id = c.dataset.id, v = o[id] || 0, a = ADJUST.find((x) => x.id === id), on = id === state.adjustParam;
+    c.disabled = scoped && !SCOPE_IDS.includes(id);
     if (on && !c.classList.contains('active')) c.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
     c.classList.toggle('active', on);
     c.classList.toggle('changed', v !== 0);
     c.querySelector('.kv').textContent = a.min < 0 ? sign(v) : String(v);
     setKnob(c, v, a.min, a.max);
   }
-  showValue($('#adjust-value'), sign(state.adjust[state.adjustParam]));
-  $('#btn-cmp-one').disabled = !state.adjust[state.adjustParam];
+  showValue($('#adjust-value'), sign(o[state.adjustParam] || 0));
+  $('#btn-cmp-one').disabled = !o[state.adjustParam];
   padSync();
 }
 /** Nút so sánh một thông số (cạnh số hiển thị): giữ để xem ảnh khi thông số đang chọn về 0, các chỉnh khác giữ nguyên. */
@@ -929,10 +966,11 @@ function initCmpOne() {
     b.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) on(e); });
     b.addEventListener('keyup', off); b.addEventListener('blur', off);
   };
-  setup('btn-cmp-one', 'adjust', () => 'Chưa có ' + $('#adjust-title').textContent);
+  setup('btn-cmp-one', 'adjust', () => 'Chưa có ' + $('#adjust-title').textContent + (state.adjScope === 'p' ? ' (người)' : state.adjScope === 'b' ? ' (nền)' : ''));
   setup('btn-cmp-skin', 'skin', () => 'Chưa chỉnh tông da');
   setup('btn-cmp-bokeh', 'bokeh', () => 'Chưa xoá phông');
   setup('btn-cmp-beauty', 'beauty', () => 'Chưa làm đẹp');
+  setup('btn-cmp-light', 'light', () => 'Chưa đổi ánh sáng');
 }
 
 // ---------- cắt / xoay ----------
@@ -1761,7 +1799,7 @@ function fitCanvas() {
 
 function bgColor() {
   const dark = (document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
-  return dark ? [0.05, 0.05, 0.055] : [0.945, 0.945, 0.937];
+  return dark ? [0.016, 0.024, 0.047] : [0.945, 0.945, 0.937];   // tối: cùng màu trời sao (--bg)
 }
 
 // Ảnh hiển thị: dùng bản xem trước (≤2560px) cho nhanh; khi zoom > 1.25 mới nạp ảnh gốc lên GPU (một lần/ảnh).
@@ -1826,19 +1864,24 @@ function renderNow() {
       focus: orig || state.tab === 'tab-crop' || state.cmpOne === 'bokeh' ? null : focusParams(), flashArea: flashArea(),
       skin: orig || state.cmpOne === 'skin' ? null : skinParams(),
       beauty: orig || state.cmpOne === 'beauty' ? null : beautyParams(),
+      body: orig || state.cmpOne === 'beauty' ? 0 : bodyParam(),
+      studio: orig || state.cmpOne === 'light' ? null : studioParams(),
+      scope: orig ? null : scopeParams(),
     });
     // nút so sánh từng phần: chỉ bật khi phần đó đang có tác dụng
-    $('#btn-cmp-one').disabled = !state.adjust[state.adjustParam];
+    $('#btn-cmp-one').disabled = !adjObj()[state.adjustParam];
     $('#btn-cmp-skin').disabled = !skinParams();
     $('#btn-cmp-bokeh').disabled = !focusParams();
-    $('#btn-cmp-beauty').disabled = !beautyParams();
+    $('#btn-cmp-beauty').disabled = !beautyParams() && !bodyParam();
+    $('#btn-cmp-light').disabled = !studioParams();
+    layoutLightUI();
     syncSpotMarks();
   }
 }
 
 /** Thông số chỉnh để hiển thị; khi đang giữ nút so sánh một thông số thì chỉ thông số đó về mặc định. */
 function adjustForView(on) {
-  const p = state.cmpOne === 'adjust' ? state.adjustParam : null;
+  const p = state.cmpOne === 'adjust' && state.adjScope === 'all' ? state.adjustParam : null;
   const base = p ? { ...state.adjust, [p]: DEFAULT_ADJUST[p] ?? 0 } : state.adjust;
   return state.split >= 0 ? effectiveAdjust(undefined, undefined, base) : effectiveAdjust(on ? state.lookId : null, undefined, base);
 }
@@ -1847,7 +1890,7 @@ function refreshAll() {
   const card = $$('.look').find((c) => (c.dataset.id || null) === state.lookId);
   if (card) centerCard(card, false);
   selectAdjust(state.adjustParam);
-  clampZoom(); refreshCropUI(); refreshBokehUI(); refreshSkinUI(); refreshBeautyUI(); refreshUpUI(); fitCanvas(); draw(); renderThumbs();
+  clampZoom(); refreshCropUI(); refreshBokehUI(); refreshSkinUI(); refreshBeautyUI(); refreshLightUI(); refreshUpUI(); fitCanvas(); draw(); renderThumbs();
 }
 
 // ---------- mở ảnh ----------
@@ -1866,6 +1909,7 @@ function resetEditState() {
   state.bokeh = { ...state.bokeh, mode: 'off' };
   state.skin = { tone: 'off', k: 60 };
   state.beauty = beautyDef(); state.spots = spotsDef();
+  state.light = lightDef(); state.adjP = scopeDef(); state.adjB = scopeDef();
   state.ai.weights = null; state.ai.forImage = null; state.ai.light = null; view.setMask(null); view.setLight(null);
 }
 async function openVideo(file) {
@@ -1927,7 +1971,7 @@ const batch = { items: [], active: -1, linked: true };
 const clone = (o) => JSON.parse(JSON.stringify(o));
 /** phần chỉnh dùng chung giữa các ảnh (khung cắt và chỗ nét là của từng ảnh) */
 const sharedOf = (e) => clone({ lookId: e.lookId, intensity: e.intensity, adjust: e.adjust, skin: e.skin, beauty: e.beauty });   // đốm đã chạm xoá là của từng ảnh
-function captureEdit() { return clone({ lookId: state.lookId, intensity: state.intensity, adjust: state.adjust, geo: state.geo, bokeh: state.bokeh, skin: state.skin, beauty: state.beauty, spots: state.spots }); }
+function captureEdit() { return clone({ lookId: state.lookId, intensity: state.intensity, adjust: state.adjust, geo: state.geo, bokeh: state.bokeh, skin: state.skin, beauty: state.beauty, spots: state.spots, light: state.light, adjP: state.adjP, adjB: state.adjB }); }
 function stashActive() {
   const it = batch.items[batch.active]; if (!it) return;
   clearTimeout(history.timer);
@@ -1978,12 +2022,15 @@ function activate(i, { silent = false } = {}) {
   view.setLight(it.ai.light?.data || null, it.ai.light?.w, it.ai.light?.h);
   view.setDepth(it.lens?.data || null, it.lens?.w, it.lens?.h);
   view.setFace(faceOf(it));
+  view.setStudio(it.geo && it.geo !== 'none' ? it.geo : null);
+  if (!state.light) state.light = lightDef();
+  if (!state.adjP) { state.adjP = scopeDef(); state.adjB = scopeDef(); }
   if (!state.beauty) state.beauty = beautyDef();
   if (!it.edit?.spots) state.spots = spotsDef();   // đốm đã chạm là của từng ảnh
   history.list = it.history.list; history.i = it.history.i;
   syncVeil();
   refreshMatches();   // màu ghép: tính lại cho ảnh này
-  if (!silent) { refreshAll(); if (history.i < 0) commit(true); updateHistoryButtons(); renderBatchBar(); ensureRegions(); ensureLens(); ensureFace(); }
+  if (!silent) { refreshAll(); if (history.i < 0) commit(true); updateHistoryButtons(); renderBatchBar(); ensureRegions(); ensureLens(); ensureFace(); ensureStudio(); }
 }
 function removeItem(i) {
   if (batch.items.length <= 1) return;
@@ -2397,7 +2444,10 @@ async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
     // thu nhỏ nhiều (ảnh 50MP -> 2048px): dùng mipmap để không bị răng cưa
     r.setImage(state.full, state.srcSRGB, { mipmap: Math.max(v.size[0] / rw, v.size[1] / rh) > 1.4 });
     const bp = beautyParams(); if (bp) r.setFace(faceOf());
-    r.render({ lutId: lr.lutId, region: lr.region, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(), view: v, outSRGB: social, focus: focusParams(), flashArea: flashArea(), skin: skinParams(), beauty: bp });
+    const scp = scopeParams(), bdy = bodyParam(), stp = studioParams();
+    if ((scp || bdy) && !lr.region && !sp?.ai) r.setMask(state.ai.weights.data, state.ai.weights.w, state.ai.weights.h);
+    if (stp) r.setStudio(batch.items[batch.active].geo);
+    r.render({ lutId: lr.lutId, region: lr.region, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(), view: v, outSRGB: social, focus: focusParams(), flashArea: flashArea(), skin: skinParams(), beauty: bp, body: bdy, studio: stp, scope: scp });
     $('#busy-text').textContent = (idx ? `Ảnh ${idx}/${batch.items.length}: ` : '') + 'đang thu nhỏ & nén nét…';
     let jpg, src = off;
     if (upF) {   // AI ×4 trên vùng ảnh gốc, rồi thu nhỏ đúng cỡ xuất bằng bộ lọc sắc nét
@@ -2522,7 +2572,7 @@ function morphFrame(r0) {
 function initGestures() {
   const v = $('#viewer'), frame = $('#frame');
   const pts = new Map();
-  let wheelK = 1, pinch = null, pan = null, holdTimer = 0, lastTap = { t: 0, x: 0, y: 0 }, moved = false, focusDrag = false;
+  let wheelK = 1, pinch = null, pan = null, holdTimer = 0, lastTap = { t: 0, x: 0, y: 0 }, moved = false, focusDrag = false, lightDrag = false;
   const stopOriginal = () => { clearTimeout(holdTimer); if (state.showOriginal) { state.showOriginal = false; v.classList.remove('comparing'); draw(); } };
 
   v.addEventListener('pointerdown', (e) => {
@@ -2537,6 +2587,7 @@ function initGestures() {
     }
     moved = false;
     if (state.tab === 'tab-bokeh' && state.proSec === 'phong' && state.bokeh.mode === 'depth') { setFocusAt(e.clientX, e.clientY); pan = null; focusDrag = true; return; }
+    if (lightTapOn()) { setLightAt(e.clientX, e.clientY); pan = null; lightDrag = true; return; }
     if (spotTapOn()) { tapSpot(e.clientX, e.clientY); pan = null; return; }
     pan = { x: e.clientX, y: e.clientY, px: state.zoom.px, py: state.zoom.py };
     if (state.split < 0) holdTimer = setTimeout(() => { state.showOriginal = true; v.classList.add('comparing'); draw(); }, 180);
@@ -2551,6 +2602,7 @@ function initGestures() {
       return;
     }
     if (focusDrag && pts.size === 1) { setFocusAt(e.clientX, e.clientY); return; }
+    if (lightDrag && pts.size === 1) { setLightAt(e.clientX, e.clientY); return; }
     if (!pan) return;
     const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
     if (Math.hypot(dx, dy) > 6) { moved = true; stopOriginal(); }
@@ -2569,6 +2621,7 @@ function initGestures() {
     pts.delete(e.pointerId);
     if (pts.size < 2) pinch = null;
     if (pts.size === 0 && focusDrag) { focusDrag = false; if (state.lens.peek) lensPeek(false); commit(true); return; }
+    if (pts.size === 0 && lightDrag) { lightDrag = false; layoutLightUI(false); commit(true); return; }
     if (pts.size === 0) {
       stopOriginal(); gestureEnd(60);
       if (pan && !moved) { // chạm đúp: 1× ↔ 2.5×
@@ -2619,10 +2672,11 @@ function buildSkin() {
   for (const b of $$('#pro-sections .seg-btn')) b.addEventListener('click', () => {
     state.proSec = b.dataset.sec;
     for (const x of $$('#pro-sections .seg-btn')) x.setAttribute('aria-selected', String(x === b));
-    for (const k of ['da', 'phong', 'up', 'dep']) $('#sec-' + k).hidden = state.proSec !== k;
+    for (const k of ['da', 'phong', 'up', 'dep', 'anh']) $('#sec-' + k).hidden = state.proSec !== k;
     if (state.proSec === 'up') refreshUpUI();
     if (state.proSec === 'dep') { ensureFace(); refreshBeautyUI(); }
-    syncSpotMarks(); requestAnimationFrame(() => { dialSkin.draw(); dialB.draw(); dialBeauty.draw(); });
+    if (state.proSec === 'anh') { ensureStudio(); ensureFace(); refreshLightUI(); }
+    syncSpotMarks(); layoutLightUI(); requestAnimationFrame(() => { dialSkin.draw(); dialB.draw(); dialBeauty.draw(); dialL.draw(); });
   });
 }
 function refreshSkinUI() {
@@ -2649,16 +2703,24 @@ function buildBeauty() {
   for (const t of BEAUTY) {
     const b = document.createElement('button');
     b.className = 'chip'; b.type = 'button'; b.dataset.id = t.id; b.textContent = t.ten;
-    b.addEventListener('click', () => { state.beautyParam = t.id; if (t.id !== 'spot') state.beautyTap = false; refreshBeautyUI(); syncSpotMarks(); });
+    b.addEventListener('click', () => { state.beautyParam = t.id; if (t.id !== 'spot') state.beautyTap = false; refreshBeautyUI(); syncSpotMarks(); bodyChipPicked(); });
     wrap.appendChild(b);
   }
   dialBeauty = new Dial($('#dial-beauty'), { min: 0, max: 100, value: 0, def: 0,
     onInput: (v) => { state.beauty[state.beautyParam] = v; showValue($('#beauty-value'), String(v), '%'); markBeautyChips(); draw(); } });
-  dialBeauty.onEnd = () => { commit(); if (!faceOf() && beautyAny()) ensureFace(); };
+  dialBeauty.onEnd = async () => {
+    commit(); if (!faceOf() && beautyAny()) ensureFace();
+    if (bodyWanted()) { if (!state.ai.installed) await installAi(); ensureRegions(); }
+  };
   $('#beauty-install').addEventListener('click', installFace);
   $('#beauty-tap').addEventListener('click', () => { state.beautyTap = !state.beautyTap; refreshBeautyUI(); syncSpotMarks(true);
     if (state.beautyTap) showHint('spot', 'Chạm vào đốm để xoá · chạm vòng tròn để giữ lại'); });
   Face.isInstalled().then((ok) => { state.faceInstalled = ok; refreshBeautyUI(); });
+}
+async function bodyChipPicked() {
+  if (state.beautyParam !== 'body' || state.media === 'video') return;
+  if (!state.ai.installed) await installAi();
+  refreshBeautyUI();
 }
 function markBeautyChips() {
   for (const c of $$('#beauty-chips .chip')) {
@@ -2696,7 +2758,10 @@ function refreshBeautyUI() {
   }
   $('#beauty-title').textContent = t.ten;
   let note = t.mo;
+  const bodyOnly = id === 'body';
   if (state.media === 'video') note = 'Làm đẹp chỉ dùng cho ảnh';
+  else if (bodyOnly) note = !state.ai.installed ? `Cần mô-đun AI tách người (~${AI.sizeMB}MB, tải 1 lần)`
+    : state.ai.running ? 'Đang tách người…' : state.ai.forImage === state.full && !state.ai.weights ? 'Không thấy người trong ảnh' : t.mo;
   else if (!state.faceInstalled) note = 'Cần mô-đun AI khuôn mặt (tải 1 lần, chạy offline)';
   else if (it?.faceRun) note = 'Đang tìm khuôn mặt…';
   else if (it?.face === 'none') note = 'Không thấy khuôn mặt đủ rõ (mặt nhìn thẳng, không che)';
@@ -2708,12 +2773,12 @@ function refreshBeautyUI() {
   else if (id === 'beard' && faceOf() && !faceOf().beardy && !beautyVal('beard')) note = 'Không thấy râu rõ – vẫn có thể kéo để làm sạch vùng quanh miệng, cằm';
   $('#beauty-note').textContent = note;
   const ib = $('#beauty-install');
-  ib.hidden = state.faceInstalled || state.media === 'video';
+  ib.hidden = state.faceInstalled || state.media === 'video' || bodyOnly;
   if (!ib.hidden) Face.sizeMB().then((mb) => { ib.textContent = `✦ Tải mô-đun khuôn mặt (~${mb}MB) – 1 lần, dùng offline`; });
   const tap = $('#beauty-tap');
   tap.hidden = id !== 'spot' || !faceOf();
   tap.setAttribute('aria-pressed', String(state.beautyTap)); tap.classList.toggle('on', state.beautyTap);
-  $('#beauty-dial-wrap').classList.toggle('disabled', !state.faceInstalled || state.media === 'video');
+  $('#beauty-dial-wrap').classList.toggle('disabled', (bodyOnly ? !state.ai.installed : !state.faceInstalled) || state.media === 'video');
   dialBeauty.configure({ min: 0, max: 100, value: b[id], def: 0 });
   showValue($('#beauty-value'), String(b[id]), '%');
 }
@@ -2804,12 +2869,12 @@ function focusParams() {
 }
 /** Độ sâu (0..1) tại điểm trên màn hình – trung vị ô 7×7 cho chắc tay. Cùng phép đổi toạ độ với shader. */
 /** Điểm trên màn hình → toạ độ 0..1 của ảnh gốc (cùng phép đổi với shader); null nếu ngoài ảnh. */
-function screenToN(x, y) {
+function screenToN(x, y, loose = false) {
   const r = $('#frame').getBoundingClientRect(), v = currentView('edit');
   const qx = v.origin[0] + (x - r.left) / r.width * v.size[0], qy = v.origin[1] + (y - r.top) / r.height * v.size[1];
   const cs = Math.cos(v.theta), sn = Math.sin(v.theta);
   let nx = (cs * qx + sn * qy + v.ori[0] / 2) / v.ori[0], ny = (-sn * qx + cs * qy + v.ori[1] / 2) / v.ori[1];
-  if (nx < 0 || ny < 0 || nx > 1 || ny > 1) return null;
+  if (!loose && (nx < 0 || ny < 0 || nx > 1 || ny > 1)) return null;
   if (v.flip) nx = 1 - nx;
   for (let i = 0; i < v.k; i++) [nx, ny] = [ny, 1 - nx];
   return [nx, ny];
@@ -2970,6 +3035,180 @@ async function ensureLens() {
   syncVeil(); refreshBokehUI();
 }
 
+// ---------- tab ✦: ánh sáng studio ----------
+// Khối 3D (pháp tuyến từ độ sâu AI + mặt nạ người) dựng 1 lần mỗi ảnh; đổi kiểu / hướng đèn / độ mạnh chạy tức thì trên GPU.
+const LIGHT_STYLES = [
+  { id: 'studio', ten: 'Studio', mo: 'Mặt sáng đều, bóng dịu, có khối nhẹ', bg: 0 },
+  { id: 'contour', ten: 'Tạo khối', mo: 'Gò má, sống mũi nổi; hai bên mặt tối nhẹ', bg: 0 },
+  { id: 'stage', ten: 'Sân khấu', mo: 'Nền chìm vào đen, người dưới đèn rọi', bg: 88 },
+  { id: 'stagem', ten: 'Sân khấu TĐ', mo: 'Sân khấu trắng đen, tương phản mạnh', bg: 92 },
+  { id: 'high', ten: 'Nền trắng', mo: 'Nền trắng, người sáng trong', bg: 90 },
+  { id: 'rim', ten: 'Viền sáng', mo: 'Đèn sau lưng hắt sáng viền tóc, vai', bg: 35 },
+];
+const LIGHT_P = { k: ['Độ mạnh', 0, 100], soft: ['Độ mềm', 0, 100], bg: ['Nền', 0, 100] };
+function lightDef() { return { style: 'off', k: 60, soft: 50, bg: 0, x: -0.55, y: -0.83, e: 1.1, px: null, py: null }; }
+/** Công thức từng kiểu: k = [khối, nâng sáng, bóng da, viền] · k2 = [bóng đổ, quấn sáng, tối mặt trước, tối ngoài đèn rọi] · k3 = [tối mép, dài bóng, ấm, 0] */
+function lightRecipe(st, k, s) {
+  const R = {
+    studio: { k: [0.6, 0.28, 0.05, 0], k2: [0.35, 0.35 + 0.9 * s, 0, 0], k3: [0, 0.05, 0.5, 0], bg: 1, bgMax: 0.6 },
+    contour: { k: [0.85, 0.12, 0.06, 0], k2: [0.5, 0.15 + 0.5 * s, 0, 0], k3: [0.35, 0.06, 0.3, 0], bg: 1, bgMax: 0.6 },
+    stage: { k: [0.85, 0.12, 0.06, 0], k2: [0.5, 0.15 + 0.6 * s, 0, 1.4], k3: [0.15, 0.06, 0.4, 0], bg: 1, bgMax: 1 },
+    stagem: { k: [0.9, 0.1, 0.05, 0], k2: [0.55, 0.15 + 0.6 * s, 0, 1.4], k3: [0.2, 0.06, 0, 0], bg: 1, bgMax: 1, mono: 1, monoC: 0.3 },
+    high: { k: [0.25, 0.5, 0.02, 0], k2: [0.12, 0.8 + 0.6 * s, 0, 0], k3: [0, 0.05, 0, 0], bg: 2, bgMax: 1 },
+    rim: { k: [0.3, 0, 0.03, 1.3], k2: [0, 0.4 + 0.4 * s, 0.45, 0], k3: [0, 0.05, 0.2, 0], bg: 1, bgMax: 0.8 },
+  }[st];
+  return {
+    k: R.k.map((v) => v * k),
+    k2: [R.k2[0] * k * (1 - 0.5 * s), R.k2[1], R.k2[2] * k, R.k2[3] * k],
+    k3: [R.k3[0] * k, R.k3[1], R.k3[2] * k, 0],
+    bg: R.bg, bgMax: R.bgMax, mono: R.mono || 0, monoC: R.monoC || 0,
+  };
+}
+const geoOf = (it = batch.items[batch.active]) => (it?.geo && it.geo !== 'none' ? it.geo : null);
+/** Tâm khối người (đèn đặt quanh điểm này): đầu nếu thấy mặt, không thì phần trên của người */
+function lightCenter(it = batch.items[batch.active]) {
+  const h = faceOf(it)?.heads?.[0], b = geoOf(it)?.box;
+  if (h) return [h.cx, h.cy];
+  if (b) return [(b.x0 + b.x1) / 2, b.y0 + (b.y1 - b.y0) * 0.3];
+  return [0.5, 0.4];
+}
+function studioParams(it = batch.items[batch.active]) {
+  const L = state.light, g = geoOf(it);
+  if (!L || L.style === 'off' || !g || state.media === 'video') return null;
+  const r = lightRecipe(L.style, L.k / 100, L.soft / 100);
+  const len = Math.hypot(L.x, L.y, L.e);
+  const heads = faceOf(it)?.heads || [], b = g.box, [cx, cy] = lightCenter(it);
+  const spot = [cx, cy + (b.y1 - b.y0) * 0.12, Math.max(0.08, (b.x1 - b.x0) * 0.7), Math.max(0.1, (b.y1 - b.y0) * 0.75)];
+  return { dir: [L.x / len, L.y / len, L.e / len], k: r.k, k2: r.k2, k3: r.k3, spot, bg: [r.bg, L.bg / 100 * r.bgMax, r.mono, r.monoC], heads };
+}
+const lightTapOn = () => state.tab === 'tab-bokeh' && state.proSec === 'anh' && state.light.style !== 'off' && !!geoOf();
+/** Kéo trên ảnh: đèn ở phía ngón tay so với người; gần giữa người = đèn chiếu thẳng, càng xa càng chếch ngang */
+function setLightAt(x, y) {
+  const it = batch.items[batch.active], n = screenToN(x, y, true); if (!it || !n) return;
+  const [c0, c1] = lightCenter(it), W = it.preview.width, H = it.preview.height, b = geoOf(it)?.box;
+  let dx = (n[0] - c0) * W, dy = (n[1] - c1) * H;
+  const sz = b ? Math.max((b.x1 - b.x0) * W, (b.y1 - b.y0) * H) * 0.5 : Math.max(W, H) * 0.3;
+  const d = Math.hypot(dx, dy) / sz;
+  if (Math.hypot(dx, dy) < 1) { dx = 0; dy = -1; }
+  const l = Math.hypot(dx, dy);
+  Object.assign(state.light, { x: dx / l, y: dy / l, e: 2.4 - 2.0 * Math.min(1, d / 1.4), px: n[0], py: n[1] });
+  layoutLightUI(true); draw();
+}
+let lightHide = 0;
+/** Chấm đèn trên ảnh (khi kéo + chốc lát sau đó) */
+function layoutLightUI(show) {
+  const ui = $('#light-ui'); if (!ui) return;
+  const L = state.light, vis = state.tab === 'tab-bokeh' && state.proSec === 'anh' && !!studioParams() && L.px != null;
+  ui.hidden = !vis; if (!vis) return;
+  const [x, y] = nToFrame(L.px, L.py), [cx, cy] = nToFrame(...lightCenter());
+  const dot = ui.querySelector('.ld'), ray = ui.querySelector('.lr');
+  dot.style.transform = `translate(${x}px, ${y}px)`;
+  ray.style.width = Math.hypot(x - cx, y - cy) + 'px';
+  ray.style.transform = `translate(${cx}px, ${cy}px) rotate(${Math.atan2(y - cy, x - cx)}rad)`;
+  if (show === true) { ui.classList.add('show'); clearTimeout(lightHide); }
+  else if (show === false) { clearTimeout(lightHide); lightHide = setTimeout(() => ui.classList.remove('show'), 1200); }
+}
+function studioWorker(bitmap) {
+  getAiWorker();
+  const id = ++aiJob;
+  return new Promise((resolve, reject) => {
+    const done = () => { aiWorker?.removeEventListener('message', msg); aiWorker?.removeEventListener('error', fail); };
+    const fail = (e) => { done(); aiWorker?.terminate(); aiWorker = null; reject(e instanceof Error ? e : new Error(e?.message || 'worker')); };
+    const msg = (e) => { const d = e.data; if (d.id !== id) return; done(); if (d.error) reject(new Error(d.error)); else resolve(d); };
+    aiWorker.addEventListener('message', msg); aiWorker.addEventListener('error', fail);
+    aiWorker.postMessage({ id, bitmap, studio: true, aiState: nativeAi.state }, [bitmap]);
+  });
+}
+async function studioHere(src) {
+  const seg = await AI.segment(src, 1024);
+  if (!seg) return { geo: null, weights: null };
+  return { geo: studioGeometry(await Depth.depth(src, seg.w, seg.h), seg), weights: AI.regionWeights(seg) };
+}
+function ensureStudio() {
+  const it = batch.items[batch.active];
+  if (!it || state.media === 'video' || !state.light || state.light.style === 'off' || !state.ai.installed) return refreshLightUI();
+  if (it.geo) { view.setStudio(geoOf(it)); return refreshLightUI(); }
+  if (it.geoRun) return;
+  it.geoRun = (async () => {
+    try {
+      let r;
+      try { r = await studioWorker(await createImageBitmap(it.preview)); }
+      catch (e) { console.warn('worker ánh sáng lỗi, chạy tại chỗ:', e); r = await studioHere(it.preview); }
+      it.geo = r.geo || 'none';
+      const here = batch.items[batch.active] === it;
+      if (r.weights && !it.ai.weights) {   // mặt nạ người có sẵn luôn: chỉnh riêng người/nền, da cơ thể không phải chạy lại
+        it.ai.weights = r.weights; it.ai.done = true;
+        if (here && !(state.ai.weights && state.ai.forImage === state.full)) { state.ai.weights = r.weights; state.ai.forImage = it.full; view.setMask(r.weights.data, r.weights.w, r.weights.h); }
+      }
+      if (here) {
+        view.setStudio(geoOf(it));
+        if (!r.geo) toast('Không thấy người trong ảnh – ánh sáng studio cần có người');
+      }
+    } catch (e) { console.error(e); toast('Dựng ánh sáng lỗi: ' + e.message, 3500); }
+    finally {
+      it.geoRun = null; syncVeil(); refreshLightUI(); draw();
+      if (batch.items[batch.active] !== it) ensureStudio();
+    }
+  })();
+  syncVeil(); refreshLightUI();
+}
+let dialL;
+function refreshLightUI() {
+  if (!dialL) return;
+  const L = state.light, on = L.style !== 'off', st = LIGHT_STYLES.find((x) => x.id === L.style);
+  if (!LIGHT_P[state.lightParam]) state.lightParam = 'k';
+  const pick = !on || state.lightPick;
+  $('#light-styles').hidden = !pick; $('#light-params').hidden = pick;
+  for (const c of $$('#light-styles .chip')) c.classList.toggle('active', c.dataset.style === L.style);
+  const mb = $('#light-style-btn'); mb.hidden = pick; mb.textContent = st ? st.ten : '';
+  for (const c of $$('#light-params .knob')) {
+    const k = c.dataset.p, v = L[k];
+    c.classList.toggle('active', k === state.lightParam);
+    c.querySelector('.kv').textContent = v; setKnob(c, v, 0, 100);
+  }
+  const [title, min, max] = LIGHT_P[state.lightParam];
+  $('#light-title').textContent = title;
+  const it = batch.items[batch.active], ready = !!geoOf(it);
+  dialL.configure({ min, max, value: L[state.lightParam], def: state.lightParam === 'bg' ? (st?.bg ?? 0) : state.lightParam === 'k' ? 60 : 50 });
+  showValue($('#light-value'), String(L[state.lightParam]));
+  $('#light-dial-wrap').classList.toggle('disabled', !on || !ready);
+  for (const c of $$('#light-params .knob')) c.disabled = !ready;
+  $('#light-note').textContent = state.media === 'video' ? 'Ánh sáng studio chỉ dùng cho ảnh'
+    : pick ? (on ? 'Đổi kiểu ánh sáng' : 'Chọn kiểu ánh sáng (cần có người trong ảnh)')
+    : !state.ai.installed ? 'Cần mô-đun AI' : it?.geoRun ? 'Đang dựng khối 3D…' : it?.geo === 'none' ? 'Không thấy người trong ảnh'
+    : !ready ? 'Chưa dựng khối' : state.lightParam === 'bg' ? 'Mức nền ' + (['', 'tối', 'trắng'][lightRecipe(L.style, 1, 0).bg] || '') : (st?.mo || '') + ' · kéo trên ảnh để đổi hướng đèn';
+}
+function initLight() {
+  const wrap = $('#light-styles');
+  for (const t of [{ id: 'off', ten: 'Tắt' }, ...LIGHT_STYLES]) {
+    const c = document.createElement('button');
+    c.className = 'chip'; c.type = 'button'; c.dataset.style = t.id; c.textContent = t.ten;
+    c.addEventListener('click', async () => {
+      if (t.id !== 'off' && !state.ai.installed) { await installAi(); if (!state.ai.installed) return; }
+      const changed = state.light.style !== t.id;
+      state.light.style = t.id; state.lightPick = false;
+      if (changed && t.id !== 'off') { state.light.bg = t.bg; state.lightParam = 'k'; }
+      refreshLightUI(); draw(); commit(true);
+      if (t.id !== 'off') { ensureStudio(); ensureFace(); showHint('light', 'Kéo trên ảnh để đổi hướng đèn'); }
+    });
+    wrap.appendChild(c);
+  }
+  $('#light-params').replaceChildren(...Object.entries(LIGHT_P).map(([k, [label]]) => {
+    const c = document.createElement('button'); c.className = 'knob'; c.dataset.p = k; c.type = 'button';
+    c.innerHTML = KNOB_SVG; c.querySelector('.kl').textContent = label;
+    c.addEventListener('click', () => { state.lightParam = k; refreshLightUI(); });
+    return c;
+  }));
+  $('#light-style-btn').addEventListener('click', () => { state.lightPick = true; refreshLightUI(); });
+  dialL = new Dial($('#dial-light'), { min: 0, max: 100, value: 60, def: 60,
+    onInput: (v) => { state.light[state.lightParam] = v; showValue($('#light-value'), String(v)); refreshLightKnobs(); draw(); } });
+  dialL.onEnd = () => commit();
+  refreshLightUI();
+}
+function refreshLightKnobs() {
+  for (const c of $$('#light-params .knob')) { const v = state.light[c.dataset.p]; c.querySelector('.kv').textContent = v; setKnob(c, v, 0, 100); }
+}
+
 // ---------- thanh gạt so sánh ----------
 function layoutSplit() {
   syncMatchRef(); syncUpLoupe();
@@ -3022,7 +3261,7 @@ async function main() {
   dialI.onEnd = () => commit();
   dialA = new Dial($('#dial-adjust'), {
     min: -100, max: 100, value: 0, def: 0,
-    onInput: (v) => { state.adjust[state.adjustParam] = v; refreshAdjustUI(); draw(); renderThumbs(150); },
+    onInput: (v) => { adjObj()[state.adjustParam] = v; refreshAdjustUI(); draw(); if (state.adjScope === 'all') renderThumbs(150); },
   });
   dialA.onEnd = () => commit();
   dialS = new Dial($('#dial-straighten'), { min: -90, max: 90, value: 0, def: 0, ppu: 7, onInput: onStraighten });
@@ -3038,7 +3277,7 @@ async function main() {
   });
   dialB.onEnd = () => commit();
   initAdv();
-  initTabs(); initGestures(); initSplit(); initCropDrag(); buildAdjust(); buildRatios(); initComp(); initPose(); initCamera(); initInstall(); loadBuiltinPoses(); initBokeh(); refreshBokehUI(); buildSkin(); refreshSkinUI();
+  initTabs(); initGestures(); initSplit(); initCropDrag(); buildAdjust(); buildRatios(); initComp(); initPose(); initCamera(); initInstall(); loadBuiltinPoses(); initBokeh(); refreshBokehUI(); initLight(); buildSkin(); refreshSkinUI();
   const input = $('#file');
   for (const b of $$('[data-open]')) b.addEventListener('click', () => { input.dataset.append = ''; input.click(); });
   $('#batch-add').addEventListener('click', () => { input.dataset.append = '1'; input.click(); });

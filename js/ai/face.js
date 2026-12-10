@@ -375,10 +375,32 @@ export async function analyze(src, full = src) {
     fw: fwMax / mw * rect.w,                     // bề rộng mặt (toạ độ x 0..1 của ảnh)
     lipL: meanIn(lips.map((v, i) => v * (1 - mouth[i]))), skinL: mL,
     faces: faces.length,
+    heads: faces.map((g) => headEllipse(OVAL.map((k) => g[k]), W, H)),   // khối đầu cho ánh sáng studio
   };
   face.det = { L, score, rad, allowed, fwPx: fwMax };
   face.spots = pk.map((p) => ({ id: 'a' + (++spotId), s: +p.s.toFixed(2), x: rect.x + p.x / mw * rect.w, y: rect.y + p.y / mh * rect.h, r: p.r / mw * rect.w }));
   return face;
+}
+
+/**
+ * Khối đầu từ điểm mốc viền mặt (cho ánh sáng trên mặt rõ gò má / thái dương hơn độ sâu AI).
+ * @param pts mảng [x, y] 0..1 theo ảnh (viền mặt) · W, H cỡ ảnh
+ * @returns {cx, cy (0..1), rx, ry (theo đơn vị bề rộng ảnh), a (rad)}
+ */
+export function headEllipse(pts, W, H) {
+  let mx = 0, my = 0;
+  for (const [x, y] of pts) { mx += x * W; my += y * H; }
+  mx /= pts.length; my /= pts.length;
+  let sxx = 0, syy = 0, sxy = 0;
+  for (const [x, y] of pts) { const dx = x * W - mx, dy = y * H - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
+  sxx /= pts.length; syy /= pts.length; sxy /= pts.length;
+  const tr = sxx + syy, det = sxx * syy - sxy * sxy, d = Math.sqrt(Math.max(0, tr * tr / 4 - det));
+  const l1 = tr / 2 + d, l2 = tr / 2 - d;
+  // trục lớn gần dọc (mặt đứng): a = góc của trục ngang so với trục x
+  let a = 0.5 * Math.atan2(2 * sxy, sxx - syy);   // hướng trục có phương sai lớn nhất
+  let rx = Math.sqrt(2 * l1), ry = Math.sqrt(2 * Math.max(l2, 1));
+  if (Math.abs(Math.cos(a)) > Math.abs(Math.sin(a))) { /* trục lớn nằm ngang: giữ */ } else { [rx, ry] = [ry, rx]; a -= Math.PI / 2; }
+  return { cx: mx / W, cy: my / H, rx: rx / W, ry: ry / W, a };
 }
 
 function smooth(e0, e1, x) { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); }
