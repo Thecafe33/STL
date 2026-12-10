@@ -43,7 +43,7 @@ export function createCamera(deps) {
   let stream = null, track = null, facing = 'environment', ratioI = 0, grid = true, torch = false, aiOn = false;
   let poseId = null, flip = false, shots = [], zoom = 1, zoomCaps = null;
   let sens = { pitch: null, roll: null, ok: false }, sensSign = 1, raf = 0, aiBusy = false, aiTimer = 0, lastLive = null, guideTab = 'mau';
-  let lookId = null, gl = null, glCv = null, lutsIn = new Set(), drawer = null, hintAt = 0, hintTxt = '', kS2 = null, thumbR = null, thumbBusy = false;
+  let lookId = null, gl = null, glCv = null, lutsIn = new Set(), drawer = null, free = 0, hintAt = 0, hintTxt = '', kS2 = null, thumbR = null, thumbBusy = false;
   // Nâng cao: một ô Màu (ngang, nhạt ↔ đậm) × Tông (dọc, sâu ↔ sáng mềm) + thanh cường độ bộ màu + nhiệt độ
   let tune = { k: 100, tone: 0, color: 0, temp: 0, guard: true }, adv = false, pad = null, tempS = null, kS = null, capR = null, padT = 0;
   let autoT = { on: true, ex: 0, hi: 0, at: 0 }, meterCv = null;
@@ -52,6 +52,7 @@ export function createCamera(deps) {
   const NC = deps.nativeCam || null;
   let nf = null, snapT = 0, ncOn = false, ncLook = undefined, offMeter = null;
   try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); ratioI = s.ratioI || 0; grid = s.grid ?? true; poseId = s.poseId || null; lookId = s.lookId || null; adv = !!s.adv; autoT.on = s.auto ?? true; timer = [0, 3, 10].includes(s.timer) ? s.timer : 0; if (s.tune) { const o = s.tune; tune = { k: o.k ?? 100, tone: o.tone ?? 0, color: o.color ?? Math.round((o.sat || 0) / 0.6), temp: o.temp || 0, guard: o.guard ?? true }; } } catch { /* bỏ qua */ }
+  if (adv) drawer = 'adv';
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ratioI, grid, poseId, lookId, adv, tune, timer, auto: autoT.on })); } catch { /* bỏ qua */ } };
 
   const poses = () => deps.listPoses();
@@ -87,6 +88,7 @@ export function createCamera(deps) {
         <div class="cam-count" hidden></div>
       </div>
       <div class="cam-bottom">
+        <div class="cam-dz"><div class="cam-dz-in">
         <div class="cam-drawer" data-d="mau" aria-hidden="true">
           <div class="cam-dk" hidden><span class="cam-dk-l">Cường độ</span><div class="cam-k cam-k2" role="slider" tabindex="0" aria-label="Cường độ bộ màu" aria-valuemin="0" aria-valuemax="100"><i></i></div><span class="cam-kv cam-kv2"></span></div>
           <div class="cam-strip cam-looks"></div>
@@ -98,6 +100,19 @@ export function createCamera(deps) {
             <button class="cam-chip" data-a="guide">${ICON.guide}<span>Cách tạo dáng</span></button>
           </div>
         </div>
+          <div class="cam-drawer cam-adv" data-d="adv" aria-hidden="true">
+            <div class="cam-adv-pad xy-pad" aria-label="Màu (ngang) và Tông (dọc)"><span class="xy-tag cam-adv-tag" hidden></span><i class="cam-ax cam-ax-x">Màu</i><i class="cam-ax cam-ax-y">Tông</i></div>
+            <div class="cam-adv-side">
+              <div class="cam-adv-k"></div>
+              <div class="cam-kr"><div class="cam-k" role="slider" tabindex="0" aria-label="Cường độ bộ màu" aria-valuemin="0" aria-valuemax="100"><i></i></div><span class="cam-kv"></span></div>
+              <div class="xy-temp cam-adv-tw"><span class="xy-lab">Nhiệt độ</span><div class="glow-slider cam-adv-temp" aria-label="Nhiệt độ màu"></div><span class="xy-num cam-adv-tv"></span></div>
+              <div class="cam-adv-btns">
+                <button class="cam-mini cam-guard" data-a="guard" aria-pressed="true" aria-label="Giữ màu da" title="Giữ màu da: vùng da không bị đổi màu / nhiệt độ"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M9 10h.01M15 10h.01M8.8 14.5c1.8 1.6 4.6 1.6 6.4 0"/></svg></button>
+                <button class="cam-mini" data-a="adv-reset" aria-label="Đặt lại" title="Đặt lại"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"/></svg></button>
+              </div>
+            </div>
+          </div>
+        </div></div>
         <div class="cam-tools">
           <button class="cam-chip" data-a="auto" aria-pressed="true" title="Tự nâng vùng giữa cho sáng như camera của máy, giữ chi tiết vùng sáng">☀ Sáng tự động</button>
           <button class="cam-chip" data-a="adv" aria-pressed="false" title="Nâng cao: màu, tông, cường độ bộ màu, nhiệt độ"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="14.5" cy="9.5" r="2" fill="currentColor"/></svg><span>Nâng cao</span></button>
@@ -108,18 +123,6 @@ export function createCamera(deps) {
           <button class="cam-shutter" data-a="shot" aria-label="Chụp"><i></i></button>
           <button class="cam-dbtn" data-a="drawer" data-d="dang" aria-pressed="false" aria-label="Dáng mẫu">${ICON.pose}<span class="cam-dl"></span></button>
           <button class="cam-ic cam-big" data-a="switch" aria-label="Đổi camera trước / sau">${ICON.flipCam}</button>
-        </div>
-      </div>
-      <div class="cam-adv" hidden>
-        <div class="cam-adv-pad xy-pad" aria-label="Màu (ngang) và Tông (dọc)"><span class="xy-tag cam-adv-tag" hidden></span><i class="cam-ax cam-ax-x">Màu</i><i class="cam-ax cam-ax-y">Tông</i></div>
-        <div class="cam-adv-side">
-          <div class="cam-adv-k"></div>
-          <div class="cam-kr"><div class="cam-k" role="slider" tabindex="0" aria-label="Cường độ bộ màu" aria-valuemin="0" aria-valuemax="100"><i></i></div><span class="cam-kv"></span></div>
-          <div class="xy-temp cam-adv-tw"><span class="xy-lab">Nhiệt độ</span><div class="glow-slider cam-adv-temp" aria-label="Nhiệt độ màu"></div><span class="xy-num cam-adv-tv"></span></div>
-          <div class="cam-adv-btns">
-            <button class="cam-mini cam-guard" data-a="guard" aria-pressed="true" aria-label="Giữ màu da" title="Giữ màu da: vùng da không bị đổi màu / nhiệt độ"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M9 10h.01M15 10h.01M8.8 14.5c1.8 1.6 4.6 1.6 6.4 0"/></svg></button>
-            <button class="cam-mini" data-a="adv-reset" aria-label="Đặt lại" title="Đặt lại"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"/></svg></button>
-          </div>
         </div>
       </div>
       <div class="cam-sheet" hidden></div>
@@ -165,7 +168,7 @@ export function createCamera(deps) {
     else if (a === 'drawer') setDrawer(drawer === b.dataset.d ? null : b.dataset.d);
     else if (a === 'look') { setLook(b.dataset.id || null); }
     else if (a === 'auto') { autoT.on = !autoT.on; autoT.ex = autoT.hi = 0; save(); syncBtns(); setLook(lookId); }
-    else if (a === 'adv') { adv = !adv; if (adv) drawer = null; save(); syncAdv(); }
+    else if (a === 'adv') setDrawer(drawer === 'adv' ? null : 'adv');
     else if (a === 'guard') { tune.guard = !tune.guard; save(); syncAdv(); setLook(lookId); }
     else if (a === 'adv-reset') { tune = { k: 100, tone: 0, color: 0, temp: 0, guard: tune.guard }; save(); syncAdv(); setLook(lookId); }
   }
@@ -179,6 +182,7 @@ export function createCamera(deps) {
     root.querySelector('[data-a="ai"]').setAttribute('aria-pressed', String(aiOn));
     root.querySelector('[data-a="flip"]').setAttribute('aria-pressed', String(flip));
     root.querySelector('.cam-dtools').hidden = !cur();
+    root.querySelector('.cam-dz').classList.toggle('open', !!drawer);
     for (const d of root.querySelectorAll('.cam-drawer')) { const on = d.dataset.d === drawer; d.classList.toggle('open', on); d.setAttribute('aria-hidden', String(!on)); }
     for (const d of root.querySelectorAll('[data-a="drawer"]')) d.setAttribute('aria-pressed', String(d.dataset.d === drawer));
     const [lb, pb] = root.querySelectorAll('.cam-dbtn .cam-dl');
@@ -186,7 +190,6 @@ export function createCamera(deps) {
     pb.textContent = cur() ? (cur().ten || 'Dáng') : 'Dáng';
     root.querySelector('.cam-zoom').classList.toggle('dim', !!drawer);
     root.querySelector('[data-a="auto"]').setAttribute('aria-pressed', String(autoT.on));
-    root.querySelector('.cam-adv').hidden = !adv;
     frame.classList.toggle('no-grid', !grid);
     video.classList.toggle('mirror', facing === 'user');
     root.querySelector('[data-a="lenses"]').hidden = !NC;
@@ -200,16 +203,19 @@ export function createCamera(deps) {
     if (!root) return;
     const [rw, rh] = RATIOS[ratioI], r = rw / rh;
     const top = root.querySelector('.cam-top').getBoundingClientRect().bottom;
-    const bottom = root.querySelector('.cam-bottom'), bot = bottom.offsetTop;   // offsetTop: không tính phần đã nâng (transform)
-    const W = innerWidth, availH = Math.max(100, bot - top);
+    const bottom = root.querySelector('.cam-bottom'), dz = root.querySelector('.cam-dz');
+    bottom.style.bottom = 'auto';   // đo chiều cao tự nhiên
+    const closedH = bottom.offsetHeight - dz.offsetHeight;   // cụm dưới khi mọi ngăn kéo đóng
+    const W = innerWidth, availH = Math.max(100, innerHeight - closedH - top);
     let w = W, h = W / r;
     if (h > availH) { h = availH; w = h * r; }
-    const fTop = top + (availH - h) / 2;
+    const fTop = top;
     frame.style.width = w + 'px'; frame.style.height = h + 'px';
     frame.style.left = (W - w) / 2 + 'px'; frame.style.top = fTop + 'px';
-    // cụm nút dưới (lọc màu, nút chụp…) nâng lên sát mép dưới ảnh; khoảng dư dồn xuống đáy màn hình
-    root.style.setProperty('--cam-bh', bottom.offsetHeight + 'px');
-    root.style.setProperty('--cam-lift', Math.max(0, Math.round(bot - (fTop + h) - 4)) + 'px');
+    // cụm dưới phủ từ mép ảnh tới đáy: hàng công cụ sát ảnh, nút chụp nằm giữa phần còn lại; ngăn kéo mở thì lấy chỗ của phần đó
+    bottom.style.top = Math.round(fTop + h) + 'px'; bottom.style.bottom = '0';
+    free = Math.max(0, innerHeight - (fTop + h) - closedH);
+    fitDrawer();
     if (ncOn) NC.setRect(frame.getBoundingClientRect());
     syncBtns(); refresh();
   }
@@ -467,7 +473,7 @@ export function createCamera(deps) {
     const evCap = () => caps.exposureCompensation && caps.exposureCompensation.max > caps.exposureCompensation.min ? caps.exposureCompensation : null;
     frame.addEventListener('pointerdown', (e) => {
       if (e.target.closest('button')) return;
-      if (drawer) { setDrawer(null); return; }
+      if (drawer && drawer !== 'adv') { setDrawer(null); return; }
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pts.size === 2 && zoomCaps) { clearTimeout(longT); p0 = null; drag = false; pinch = { d0: Math.max(20, dist()), z0: zoom }; return; }
       if (!e.isPrimary) return;
@@ -802,16 +808,24 @@ export function createCamera(deps) {
   /** Mở / đóng ngăn kéo Màu hoặc Dáng (chỉ một cái mở một lúc; mở thì đóng ô Nâng cao). */
   function setDrawer(d) {
     drawer = d || null;
-    if (drawer && adv) { adv = false; save(); }
+    const a = drawer === 'adv';
+    if (a !== adv) { adv = a; save(); }
     syncAdv();
+    fitDrawer();
     const el = drawer && root.querySelector(drawer === 'mau' ? '.cam-looks .cam-look.on' : '.cam-poses .cam-pose.on');
     el?.scrollIntoView({ inline: 'center', block: 'nearest' });
     if (drawer === 'mau') drawThumbs();
   }
+  /** Ngăn kéo cao hơn chỗ trống dưới đáy thì phần dư đè lên mép dưới ảnh (không đẩy nút chụp ra ngoài màn hình). */
+  function fitDrawer() {
+    if (!root) return;
+    const inn = root.querySelector('.cam-dz-in'), need = drawer ? inn.scrollHeight : 0;
+    root.querySelector('.cam-dz').style.marginTop = -Math.max(0, Math.ceil(need - free)) + 'px';
+  }
   /** Thanh cường độ trong ngăn kéo Màu (chỉ khi đang dùng một bộ màu). */
   function syncDk() {
     const dk = root.querySelector('.cam-dk'); if (!dk) return;
-    dk.hidden = !lookId;
+    if (dk.hidden !== !lookId) { dk.hidden = !lookId; requestAnimationFrame(fitDrawer); }
     if (!kS2) kS2 = slider01(root.querySelector('.cam-k2'), { onInput: (v) => { tune.k = v; syncDk(); setLook(lookId); }, onEnd: () => save() });
     kS2.set(lookId ? tune.k : 0);
     root.querySelector('.cam-kv2').textContent = lookId ? tune.k + '%' : '';
