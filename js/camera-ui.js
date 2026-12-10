@@ -25,6 +25,8 @@ const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const r1 = (v) => Math.round(v * 10) / 10;
 
 const ICON = {
+  looks: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="9" cy="9.5" r="5.2"/><circle cx="15" cy="9.5" r="5.2"/><circle cx="12" cy="14.6" r="5.2"/></svg>',
+  pose: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="4.8" r="2.2"/><path d="M12 8v6l-3 6.5M12 14l3 6.5M6.5 11.5 12 9l5.5 2.5"/></svg>',
   close: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   grid: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><path d="M9.2 3.5v17M14.8 3.5v17M3.5 9.2h17M3.5 14.8h17"/></svg>',
   timer: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 2M9.5 2.5h5"/></svg>',
@@ -41,7 +43,7 @@ export function createCamera(deps) {
   let stream = null, track = null, facing = 'environment', ratioI = 0, grid = true, torch = false, aiOn = false;
   let poseId = null, flip = false, shots = [], zoom = 1, zoomCaps = null;
   let sens = { pitch: null, roll: null, ok: false }, sensSign = 1, raf = 0, aiBusy = false, aiTimer = 0, lastLive = null, guideTab = 'mau';
-  let lookId = null, gl = null, glCv = null, lutsIn = new Set(), tab = 'mau', hintAt = 0, hintTxt = '';
+  let lookId = null, gl = null, glCv = null, lutsIn = new Set(), drawer = null, hintAt = 0, hintTxt = '', kS2 = null, thumbR = null, thumbBusy = false;
   // Nâng cao: một ô Màu (ngang, nhạt ↔ đậm) × Tông (dọc, sâu ↔ sáng mềm) + thanh cường độ bộ màu + nhiệt độ
   let tune = { k: 100, tone: 0, color: 0, temp: 0, guard: true }, adv = false, pad = null, tempS = null, kS = null, capR = null, padT = 0;
   let autoT = { on: true, ex: 0, hi: 0, at: 0 }, meterCv = null;
@@ -49,8 +51,8 @@ export function createCamera(deps) {
   // Bản Android: camera thuần (khung xem do Android vẽ phía sau trang) – xem js/native.js. Bản web: getUserMedia như cũ.
   const NC = deps.nativeCam || null;
   let nf = null, snapT = 0, ncOn = false, ncLook = undefined, offMeter = null;
-  try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); ratioI = s.ratioI || 0; grid = s.grid ?? true; poseId = s.poseId || null; lookId = s.lookId || null; tab = s.tab === 'dang' ? 'dang' : 'mau'; adv = !!s.adv; autoT.on = s.auto ?? true; timer = [0, 3, 10].includes(s.timer) ? s.timer : 0; if (s.tune) { const o = s.tune; tune = { k: o.k ?? 100, tone: o.tone ?? 0, color: o.color ?? Math.round((o.sat || 0) / 0.6), temp: o.temp || 0, guard: o.guard ?? true }; } } catch { /* bỏ qua */ }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ratioI, grid, poseId, lookId, tab, adv, tune, timer, auto: autoT.on })); } catch { /* bỏ qua */ } };
+  try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); ratioI = s.ratioI || 0; grid = s.grid ?? true; poseId = s.poseId || null; lookId = s.lookId || null; adv = !!s.adv; autoT.on = s.auto ?? true; timer = [0, 3, 10].includes(s.timer) ? s.timer : 0; if (s.tune) { const o = s.tune; tune = { k: o.k ?? 100, tone: o.tone ?? 0, color: o.color ?? Math.round((o.sat || 0) / 0.6), temp: o.temp || 0, guard: o.guard ?? true }; } } catch { /* bỏ qua */ }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ratioI, grid, poseId, lookId, adv, tune, timer, auto: autoT.on })); } catch { /* bỏ qua */ } };
 
   const poses = () => deps.listPoses();
   const cur = () => poses().find((t) => t.id === poseId) || null;
@@ -85,18 +87,26 @@ export function createCamera(deps) {
         <div class="cam-count" hidden></div>
       </div>
       <div class="cam-bottom">
-        <div class="cam-strip cam-looks"></div>
-        <div class="cam-strip cam-poses"></div>
+        <div class="cam-drawer" data-d="mau" aria-hidden="true">
+          <div class="cam-dk" hidden><span class="cam-dk-l">Cường độ</span><div class="cam-k cam-k2" role="slider" tabindex="0" aria-label="Cường độ bộ màu" aria-valuemin="0" aria-valuemax="100"><i></i></div><span class="cam-kv cam-kv2"></span></div>
+          <div class="cam-strip cam-looks"></div>
+        </div>
+        <div class="cam-drawer" data-d="dang" aria-hidden="true">
+          <div class="cam-strip cam-poses"></div>
+          <div class="cam-dtools">
+            <button class="cam-chip" data-a="flip" aria-pressed="false">⇋ Lật</button>
+            <button class="cam-chip" data-a="guide">${ICON.guide}<span>Cách tạo dáng</span></button>
+          </div>
+        </div>
         <div class="cam-tools">
-          <div class="cam-tabs"><button data-a="tab-b" data-t="mau">Màu</button><button data-a="tab-b" data-t="dang">Dáng</button></div>
           <button class="cam-chip" data-a="auto" aria-pressed="true" title="Tự nâng vùng giữa cho sáng như camera của máy, giữ chi tiết vùng sáng">☀ Sáng tự động</button>
           <button class="cam-chip" data-a="adv" aria-pressed="false" title="Nâng cao: màu, tông, cường độ bộ màu, nhiệt độ"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="14.5" cy="9.5" r="2" fill="currentColor"/></svg><span>Nâng cao</span></button>
-          <button class="cam-chip" data-a="flip" aria-pressed="false">⇋ Lật</button>
-          <button class="cam-chip" data-a="guide">${ICON.guide}<span>Cách tạo dáng</span></button>
         </div>
         <div class="cam-shoot">
           <button class="cam-thumb" data-a="thumb" aria-label="Mở ảnh vừa chụp để chỉnh"><span></span></button>
+          <button class="cam-dbtn" data-a="drawer" data-d="mau" aria-pressed="false" aria-label="Bộ màu">${ICON.looks}<span class="cam-dl"></span></button>
           <button class="cam-shutter" data-a="shot" aria-label="Chụp"><i></i></button>
+          <button class="cam-dbtn" data-a="drawer" data-d="dang" aria-pressed="false" aria-label="Dáng mẫu">${ICON.pose}<span class="cam-dl"></span></button>
           <button class="cam-ic cam-big" data-a="switch" aria-label="Đổi camera trước / sau">${ICON.flipCam}</button>
         </div>
       </div>
@@ -152,10 +162,10 @@ export function createCamera(deps) {
     else if (a === 'zoom') setZoom(+b.dataset.z);
     else if (a === 'sheet-close') sheet.hidden = true;
     else if (a === 'tab') { guideTab = b.dataset.t; openSheet(); }
-    else if (a === 'tab-b') { tab = b.dataset.t; save(); syncBtns(); syncAdv(); }
+    else if (a === 'drawer') setDrawer(drawer === b.dataset.d ? null : b.dataset.d);
     else if (a === 'look') { setLook(b.dataset.id || null); }
     else if (a === 'auto') { autoT.on = !autoT.on; autoT.ex = autoT.hi = 0; save(); syncBtns(); setLook(lookId); }
-    else if (a === 'adv') { adv = !adv; save(); syncAdv(); }
+    else if (a === 'adv') { adv = !adv; if (adv) drawer = null; save(); syncAdv(); }
     else if (a === 'guard') { tune.guard = !tune.guard; save(); syncAdv(); setLook(lookId); }
     else if (a === 'adv-reset') { tune = { k: 100, tone: 0, color: 0, temp: 0, guard: tune.guard }; save(); syncAdv(); setLook(lookId); }
   }
@@ -168,15 +178,15 @@ export function createCamera(deps) {
     const tb = root.querySelector('[data-a="timer"]'); tb.setAttribute('aria-pressed', String(timer > 0)); tb.querySelector('b').textContent = timer ? timer + 's' : '';
     root.querySelector('[data-a="ai"]').setAttribute('aria-pressed', String(aiOn));
     root.querySelector('[data-a="flip"]').setAttribute('aria-pressed', String(flip));
-    root.querySelector('[data-a="flip"]').hidden = tab !== 'dang' || !cur();
-    root.querySelector('[data-a="guide"]').hidden = tab !== 'dang' || !cur();
-    root.querySelector('.cam-looks').hidden = tab !== 'mau';
-    root.querySelector('.cam-poses').hidden = tab !== 'dang';
-    for (const t of root.querySelectorAll('[data-a="tab-b"]')) t.classList.toggle('on', t.dataset.t === tab);
-    root.querySelector('[data-a="adv"]').hidden = tab !== 'mau';
-    root.querySelector('[data-a="auto"]').hidden = tab !== 'mau';
+    root.querySelector('.cam-dtools').hidden = !cur();
+    for (const d of root.querySelectorAll('.cam-drawer')) { const on = d.dataset.d === drawer; d.classList.toggle('open', on); d.setAttribute('aria-hidden', String(!on)); }
+    for (const d of root.querySelectorAll('[data-a="drawer"]')) d.setAttribute('aria-pressed', String(d.dataset.d === drawer));
+    const [lb, pb] = root.querySelectorAll('.cam-dbtn .cam-dl');
+    lb.textContent = lookId ? (deps.looks().find((l) => l.id === lookId)?.ten || lookId) : 'Màu';
+    pb.textContent = cur() ? (cur().ten || 'Dáng') : 'Dáng';
+    root.querySelector('.cam-zoom').classList.toggle('dim', !!drawer);
     root.querySelector('[data-a="auto"]').setAttribute('aria-pressed', String(autoT.on));
-    root.querySelector('.cam-adv').hidden = !(adv && tab === 'mau');
+    root.querySelector('.cam-adv').hidden = !adv;
     frame.classList.toggle('no-grid', !grid);
     video.classList.toggle('mirror', facing === 'user');
     root.querySelector('[data-a="lenses"]').hidden = !NC;
@@ -198,6 +208,7 @@ export function createCamera(deps) {
     frame.style.width = w + 'px'; frame.style.height = h + 'px';
     frame.style.left = (W - w) / 2 + 'px'; frame.style.top = fTop + 'px';
     // cụm nút dưới (lọc màu, nút chụp…) nâng lên sát mép dưới ảnh; khoảng dư dồn xuống đáy màn hình
+    root.style.setProperty('--cam-bh', bottom.offsetHeight + 'px');
     root.style.setProperty('--cam-lift', Math.max(0, Math.round(bot - (fTop + h) - 4)) + 'px');
     if (ncOn) NC.setRect(frame.getBoundingClientRect());
     syncBtns(); refresh();
@@ -254,7 +265,7 @@ export function createCamera(deps) {
   async function pullFrames() {
     clearTimeout(snapT);
     if (!ncOn) return;
-    const need = aiOn || (adv && tab === 'mau');   // đo sáng tự động do Android tự làm
+    const need = aiOn || adv;   // đo sáng tự động do Android tự làm
     if (need) {
       const img = await NC.snap(aiOn ? 384 : 160);
       if (img && ncOn) { nf?.img.close?.(); nf = { img, w: img.width, h: img.height }; } else img?.close?.();
@@ -456,6 +467,7 @@ export function createCamera(deps) {
     const evCap = () => caps.exposureCompensation && caps.exposureCompensation.max > caps.exposureCompensation.min ? caps.exposureCompensation : null;
     frame.addEventListener('pointerdown', (e) => {
       if (e.target.closest('button')) return;
+      if (drawer) { setDrawer(null); return; }
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pts.size === 2 && zoomCaps) { clearTimeout(longT); p0 = null; drag = false; pinch = { d0: Math.max(20, dist()), z0: zoom }; return; }
       if (!e.isPrimary) return;
@@ -745,6 +757,7 @@ export function createCamera(deps) {
     if (id !== lookId) tune.k = 100;
     lookId = id; save();
     for (const c of root.querySelectorAll('.cam-look')) c.classList.toggle('on', (c.dataset.id || null) === id);
+    syncBtns();
     if (id) { try { await loadLut(id); } catch (e) { deps.toast('Không nạp được bộ màu', 2500); lookId = null; } }
     glDirty = true;
     if (NC) { pushNative(); syncAdv(); return; }
@@ -779,12 +792,55 @@ export function createCamera(deps) {
     const now = performance.now();
     if (pad && adv && now - padT > 1000) { padT = now; pad.setSource(glCv); }
   }
-  /** Bộ màu: chỉ hiện tên (nhẹ máy, không vẽ lại khung hình cho từng màu). */
+  /** Bộ màu: thẻ ảnh nhỏ (vẽ từ khung đang thấy mỗi lần mở ngăn kéo) + tên. */
+  const TW = 108, TH = 144;
   function renderLooks() {
     const el = root.querySelector('.cam-looks'), list = deps.looks();
-    const card = (l) => `<button class="cam-look ${(l?.id ?? null) === lookId ? 'on' : ''}" data-a="look" data-id="${esc(l?.id ?? '')}">${esc(l ? l.ten : 'Gốc')}</button>`;
+    const card = (l) => `<button class="cam-look ${(l?.id ?? null) === lookId ? 'on' : ''}" data-a="look" data-id="${esc(l?.id ?? '')}"><canvas width="${TW}" height="${TH}"></canvas><span>${esc(l ? l.ten : 'Gốc')}</span></button>`;
     el.innerHTML = card(null) + list.map(card).join('');
-    el.querySelector('.cam-look.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  }
+  /** Mở / đóng ngăn kéo Màu hoặc Dáng (chỉ một cái mở một lúc; mở thì đóng ô Nâng cao). */
+  function setDrawer(d) {
+    drawer = d || null;
+    if (drawer && adv) { adv = false; save(); }
+    syncAdv();
+    const el = drawer && root.querySelector(drawer === 'mau' ? '.cam-looks .cam-look.on' : '.cam-poses .cam-pose.on');
+    el?.scrollIntoView({ inline: 'center', block: 'nearest' });
+    if (drawer === 'mau') drawThumbs();
+  }
+  /** Thanh cường độ trong ngăn kéo Màu (chỉ khi đang dùng một bộ màu). */
+  function syncDk() {
+    const dk = root.querySelector('.cam-dk'); if (!dk) return;
+    dk.hidden = !lookId;
+    if (!kS2) kS2 = slider01(root.querySelector('.cam-k2'), { onInput: (v) => { tune.k = v; syncDk(); setLook(lookId); }, onEnd: () => save() });
+    kS2.set(lookId ? tune.k : 0);
+    root.querySelector('.cam-kv2').textContent = lookId ? tune.k + '%' : '';
+  }
+  /** Ảnh xem trước của từng bộ màu, vẽ từ một khung hình đang thấy (một lần mỗi lần mở ngăn kéo). */
+  async function drawThumbs() {
+    if (thumbBusy || drawer !== 'mau' || !deps.Renderer) return;
+    thumbBusy = true;
+    let bmp = null;
+    try {
+      if (ncOn) bmp = await NC.snap(320);
+      else if (video.readyState >= 2 && video.videoWidth) bmp = await createImageBitmap(video);
+      if (!bmp) return;
+      const bw = bmp.width, bh = bmp.height, R = TW / TH;
+      const c = bw / bh > R ? { x: (bw - bh * R) / 2, y: 0, w: bh * R, h: bh } : { x: 0, y: (bh - bw / R) / 2, w: bw, h: bw / R };
+      if (!thumbR) { const cv = new OffscreenCanvas(TW, TH); thumbR = { cv, r: new deps.Renderer(cv, { preserve: true }), luts: new Set() }; }
+      const { r } = thumbR;
+      r.setImage(bmp, true);
+      const flipH = !ncOn && facing === 'user', base = baseAdjust();
+      for (const b of root.querySelectorAll('.cam-look')) {
+        if (drawer !== 'mau') break;
+        const id = b.dataset.id || null;
+        if (id && !thumbR.luts.has(id)) { r.addLut(id, await deps.lut(id), deps.LUT_N); thumbR.luts.add(id); }
+        r.render({ lutId: id, intensity: id ? 1 : 0, adjust: deps.adjust(id, id ? 1 : 0, base), skinGuard: tune.guard ? 1 : 0, outSRGB: true, view: glView(bw, bh, c, flipH) });
+        b.querySelector('canvas').getContext('2d').drawImage(thumbR.cv, 0, 0);
+        await new Promise((ok) => requestAnimationFrame(ok));   // không giật khung xem
+      }
+    } catch (e) { console.warn('ảnh xem trước bộ màu', e); }
+    finally { bmp?.close?.(); thumbBusy = false; }
   }
   // ---------- Nâng cao: ô XY (ngang = cường độ màu, dọc = độ sáng) + nhiệt độ ----------
   function buildAdv() {
@@ -835,7 +891,8 @@ export function createCamera(deps) {
   function syncAdv() {
     syncBtns();
     root.querySelector('[data-a="adv"]').setAttribute('aria-pressed', String(adv));
-    if (!(adv && tab === 'mau')) return;
+    syncDk();
+    if (!adv) return;
     buildAdv();
     root.querySelector('[data-a="guard"]').setAttribute('aria-pressed', String(tune.guard));
     pad?.set((tune.color + 100) / 200, (tune.tone + 100) / 200);
