@@ -44,6 +44,7 @@ export function createCamera(deps) {
   let poseId = null, flip = false, shots = [], zoom = 1, zoomCaps = null;
   let sens = { pitch: null, roll: null, ok: false }, sensSign = 1, raf = 0, aiBusy = false, aiTimer = 0, lastLive = null, guideTab = 'mau';
   let lookId = null, gl = null, glCv = null, lutsIn = new Set(), drawer = null, free = 0, hintAt = 0, hintTxt = '', kS2 = null, thumbR = null, thumbBusy = false;
+  const DRAWER_H = 150;   // chỗ chừa sẵn cho ngăn kéo Màu (thanh cường độ + thẻ) để nút chụp không phải dời chỗ
   // Nâng cao: một ô Màu (ngang, nhạt ↔ đậm) × Tông (dọc, sâu ↔ sáng mềm) + thanh cường độ bộ màu + nhiệt độ
   let tune = { k: 100, tone: 0, color: 0, temp: 0, guard: true }, adv = false, pad = null, tempS = null, kS = null, capR = null, padT = 0;
   let autoT = { on: true, ex: 0, hi: 0, at: 0 }, meterCv = null;
@@ -204,7 +205,8 @@ export function createCamera(deps) {
     const [rw, rh] = RATIOS[ratioI], r = rw / rh;
     const top = root.querySelector('.cam-top').getBoundingClientRect().bottom;
     const bottom = root.querySelector('.cam-bottom'), dz = root.querySelector('.cam-dz');
-    bottom.style.bottom = 'auto';   // đo chiều cao tự nhiên
+    const shoot = root.querySelector('.cam-shoot');
+    bottom.style.bottom = 'auto'; shoot.style.paddingBottom = '';   // đo chiều cao tự nhiên
     const closedH = bottom.offsetHeight - dz.offsetHeight;   // cụm dưới khi mọi ngăn kéo đóng
     const W = innerWidth, availH = Math.max(100, innerHeight - closedH - top);
     let w = W, h = W / r;
@@ -214,7 +216,12 @@ export function createCamera(deps) {
     frame.style.left = (W - w) / 2 + 'px'; frame.style.top = fTop + 'px';
     // cụm dưới phủ từ mép ảnh tới đáy: hàng công cụ sát ảnh, nút chụp nằm giữa phần còn lại; ngăn kéo mở thì lấy chỗ của phần đó
     bottom.style.top = Math.round(fTop + h) + 'px'; bottom.style.bottom = '0';
-    free = Math.max(0, innerHeight - (fTop + h) - closedH);
+    // nút chụp đứng yên dù ngăn kéo mở hay đóng: giữ sẵn một khoảng cho ngăn kéo ngay dưới hàng công cụ,
+    // phần thừa (khung vuông, màn dài) chia đều để nút chụp không dạt xuống đáy
+    const extra = Math.max(0, innerHeight - (fTop + h) - closedH);
+    const lift = Math.max(0, Math.round((extra - DRAWER_H) / 2));
+    shoot.style.paddingBottom = 10 + lift + 'px';
+    free = extra - lift;
     fitDrawer();
     if (ncOn) NC.setRect(frame.getBoundingClientRect());
     syncBtns(); refresh();
@@ -771,6 +778,16 @@ export function createCamera(deps) {
     glCv.hidden = !on; video.classList.toggle('under', on);
     syncAdv();
   }
+  /** Đang kéo ô XY / thanh trượt: gom mọi lần di tay trong một khung hình thành một lần đẩy thông số (không ghi bộ nhớ, không dựng lại nút). */
+  let tuneRaf = 0;
+  function tuneLive() {
+    if (tuneRaf) return;
+    tuneRaf = requestAnimationFrame(() => {
+      tuneRaf = 0; glDirty = true;
+      if (NC) pushNative();
+      else { const on = tuned() && !!ensureGl(); glCv.hidden = !on; video.classList.toggle('under', on); }
+    });
+  }
   /** Vùng video đang thấy, theo hệ toạ độ của bộ vẽ (gốc ở giữa ảnh). */
   function glView(vw, vh, r = cropRect(vw, vh), flipH = facing === 'user') {
     return { origin: [r.x - vw / 2, r.y - vh / 2], size: [r.w, r.h], ori: [vw, vh], theta: 0, k: 0, flip: flipH };
@@ -826,7 +843,7 @@ export function createCamera(deps) {
   function syncDk() {
     const dk = root.querySelector('.cam-dk'); if (!dk) return;
     if (dk.hidden !== !lookId) { dk.hidden = !lookId; requestAnimationFrame(fitDrawer); }
-    if (!kS2) kS2 = slider01(root.querySelector('.cam-k2'), { onInput: (v) => { tune.k = v; syncDk(); setLook(lookId); }, onEnd: () => save() });
+    if (!kS2) kS2 = slider01(root.querySelector('.cam-k2'), { onInput: (v) => { tune.k = v; syncDk(); tuneLive(); }, onEnd: () => save() });
     kS2.set(lookId ? tune.k : 0);
     root.querySelector('.cam-kv2').textContent = lookId ? tune.k + '%' : '';
   }
@@ -862,16 +879,16 @@ export function createCamera(deps) {
     pad = new deps.XYPad(root.querySelector('.cam-adv-pad'), {
       def: [0.5, 0.5],
       // ngang = Màu (nhạt ↔ đậm) · dọc = Tông (sâu, tương phản ↔ sáng, mềm); giữa = chuẩn
-      onInput: (x, y) => { tune.color = Math.round(x * 200 - 100); tune.tone = Math.round(y * 200 - 100); syncAdvText(); setLook(lookId); },
+      onInput: (x, y) => { tune.color = Math.round(x * 200 - 100); tune.tone = Math.round(y * 200 - 100); syncAdvText(); tuneLive(); },
       onEnd: () => save(),
       onReset: () => { tune.color = 0; tune.tone = 0; save(); syncAdv(); setLook(lookId); },
     });
     tempS = new deps.TempSlider(root.querySelector('.cam-adv-temp'), {
-      onInput: (v) => { tune.temp = v; syncAdvText(); setLook(lookId); },
+      onInput: (v) => { tune.temp = v; syncAdvText(); tuneLive(); },
       onEnd: () => save(),
     });
     kS = slider01(root.querySelector('.cam-k'), {
-      onInput: (v) => { tune.k = v; syncAdvText(); setLook(lookId); },
+      onInput: (v) => { tune.k = v; syncAdvText(); tuneLive(); },
       onEnd: () => save(),
     });
   }

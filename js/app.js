@@ -1742,6 +1742,7 @@ function onStraighten(v) {
 }
 
 // ---------- vẽ ----------
+const LITE_PX = 480000;   // trần số điểm ảnh khi đang kéo núm / chụm ảnh
 function fitCanvas() {
   if (!state.preview) return;
   const frame = $('#frame'), crop = state.tab === 'tab-crop';
@@ -1753,7 +1754,9 @@ function fitCanvas() {
   frame.style.left = Math.round(b.left) + 'px'; frame.style.top = Math.round(b.top) + 'px';
   const dpr0 = Math.min(window.devicePixelRatio || 1, 3), dpr = state.lowres || gesture.on ? Math.max(1, dpr0 * 0.5) : dpr0;
   const cvs = view.canvas, pw = cvs.width, ph = cvs.height;
-  const tw = Math.max(1, Math.min(4096, Math.round(cw * dpr))), th = Math.max(1, Math.min(4096, Math.round(ch * dpr)));
+  // lúc kéo còn giới hạn tổng số điểm ảnh (máy tính bảng màn lớn nặng gấp mấy lần điện thoại) – thả tay mới vẽ lại đủ nét
+  const lite = state.lowres || gesture.on, cap = lite ? Math.min(1, Math.sqrt(LITE_PX / Math.max(1, cw * dpr * ch * dpr))) : 1;
+  const tw = Math.max(1, Math.min(4096, Math.round(cw * dpr * cap))), th = Math.max(1, Math.min(4096, Math.round(ch * dpr * cap)));
   // đang chụm/kéo: giữ nguyên bộ đệm nếu cỡ gần đúng (đổi cỡ canvas WebGL mỗi khung rất tốn) – CSS tự giãn, thả tay mới vẽ lại nét
   const keep = gesture.on && pw > 1 && tw / pw > 0.6 && tw / pw < 1.35 && th / ph > 0.6 && th / ph < 1.35;
   if (!keep) view.resize(tw, th);
