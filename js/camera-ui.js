@@ -44,7 +44,6 @@ export function createCamera(deps) {
   let poseId = null, flip = false, shots = [], zoom = 1, zoomCaps = null;
   let sens = { pitch: null, roll: null, ok: false }, sensSign = 1, raf = 0, aiBusy = false, aiTimer = 0, lastLive = null, guideTab = 'mau';
   let lookId = null, gl = null, glCv = null, lutsIn = new Set(), drawer = null, free = 0, hintAt = 0, hintTxt = '', kS2 = null, thumbR = null, thumbBusy = false;
-  const DRAWER_H = 150;   // chỗ chừa sẵn cho ngăn kéo Màu (thanh cường độ + thẻ) để nút chụp không phải dời chỗ
   // Nâng cao: một ô Màu (ngang, nhạt ↔ đậm) × Tông (dọc, sâu ↔ sáng mềm) + thanh cường độ bộ màu + nhiệt độ
   let tune = { k: 100, tone: 0, color: 0, temp: 0, guard: true }, adv = false, pad = null, tempS = null, kS = null, capR = null, padT = 0;
   let autoT = { on: true, ex: 0, hi: 0, at: 0 }, meterCv = null;
@@ -89,17 +88,30 @@ export function createCamera(deps) {
         <div class="cam-count" hidden></div>
       </div>
       <div class="cam-bottom">
+        <div class="cam-tools">
+          <div class="cam-dk" hidden><span class="cam-dk-l">Cường độ</span><div class="cam-k cam-k2" role="slider" tabindex="0" aria-label="Cường độ bộ màu" aria-valuemin="0" aria-valuemax="100"><i></i></div><span class="cam-kv cam-kv2"></span></div>
+          <div class="cam-dtools" hidden>
+            <button class="cam-chip" data-a="flip" aria-pressed="false">⇋ Lật</button>
+            <button class="cam-chip" data-a="guide">${ICON.guide}<span>Cách tạo dáng</span></button>
+          </div>
+          <div class="cam-tmain">
+          <button class="cam-chip" data-a="auto" aria-pressed="true" title="Tự nâng vùng giữa cho sáng như camera của máy, giữ chi tiết vùng sáng">☀ Sáng tự động</button>
+          <button class="cam-chip" data-a="adv" aria-pressed="false" title="Nâng cao: màu, tông, cường độ bộ màu, nhiệt độ"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="14.5" cy="9.5" r="2" fill="currentColor"/></svg><span>Nâng cao</span></button>
+          </div>
+        </div>
+        <div class="cam-shoot">
+          <button class="cam-thumb" data-a="thumb" aria-label="Mở ảnh vừa chụp để chỉnh"><span></span></button>
+          <button class="cam-dbtn" data-a="drawer" data-d="mau" aria-pressed="false" aria-label="Bộ màu">${ICON.looks}<span class="cam-dl"></span></button>
+          <button class="cam-shutter" data-a="shot" aria-label="Chụp"><i></i></button>
+          <button class="cam-dbtn" data-a="drawer" data-d="dang" aria-pressed="false" aria-label="Dáng mẫu">${ICON.pose}<span class="cam-dl"></span></button>
+          <button class="cam-ic cam-big" data-a="switch" aria-label="Đổi camera trước / sau">${ICON.flipCam}</button>
+        </div>
         <div class="cam-dz"><div class="cam-dz-in">
         <div class="cam-drawer" data-d="mau" aria-hidden="true">
-          <div class="cam-dk" hidden><span class="cam-dk-l">Cường độ</span><div class="cam-k cam-k2" role="slider" tabindex="0" aria-label="Cường độ bộ màu" aria-valuemin="0" aria-valuemax="100"><i></i></div><span class="cam-kv cam-kv2"></span></div>
           <div class="cam-strip cam-looks"></div>
         </div>
         <div class="cam-drawer" data-d="dang" aria-hidden="true">
           <div class="cam-strip cam-poses"></div>
-          <div class="cam-dtools">
-            <button class="cam-chip" data-a="flip" aria-pressed="false">⇋ Lật</button>
-            <button class="cam-chip" data-a="guide">${ICON.guide}<span>Cách tạo dáng</span></button>
-          </div>
         </div>
           <div class="cam-drawer cam-adv" data-d="adv" aria-hidden="true">
             <div class="cam-adv-pad xy-pad" aria-label="Màu (ngang) và Tông (dọc)"><span class="xy-tag cam-adv-tag" hidden></span><i class="cam-ax cam-ax-x">Màu</i><i class="cam-ax cam-ax-y">Tông</i></div>
@@ -114,17 +126,6 @@ export function createCamera(deps) {
             </div>
           </div>
         </div></div>
-        <div class="cam-tools">
-          <button class="cam-chip" data-a="auto" aria-pressed="true" title="Tự nâng vùng giữa cho sáng như camera của máy, giữ chi tiết vùng sáng">☀ Sáng tự động</button>
-          <button class="cam-chip" data-a="adv" aria-pressed="false" title="Nâng cao: màu, tông, cường độ bộ màu, nhiệt độ"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="14.5" cy="9.5" r="2" fill="currentColor"/></svg><span>Nâng cao</span></button>
-        </div>
-        <div class="cam-shoot">
-          <button class="cam-thumb" data-a="thumb" aria-label="Mở ảnh vừa chụp để chỉnh"><span></span></button>
-          <button class="cam-dbtn" data-a="drawer" data-d="mau" aria-pressed="false" aria-label="Bộ màu">${ICON.looks}<span class="cam-dl"></span></button>
-          <button class="cam-shutter" data-a="shot" aria-label="Chụp"><i></i></button>
-          <button class="cam-dbtn" data-a="drawer" data-d="dang" aria-pressed="false" aria-label="Dáng mẫu">${ICON.pose}<span class="cam-dl"></span></button>
-          <button class="cam-ic cam-big" data-a="switch" aria-label="Đổi camera trước / sau">${ICON.flipCam}</button>
-        </div>
       </div>
       <div class="cam-sheet" hidden></div>
       <input type="file" accept="image/*" hidden class="cam-file">`;
@@ -182,7 +183,6 @@ export function createCamera(deps) {
     const tb = root.querySelector('[data-a="timer"]'); tb.setAttribute('aria-pressed', String(timer > 0)); tb.querySelector('b').textContent = timer ? timer + 's' : '';
     root.querySelector('[data-a="ai"]').setAttribute('aria-pressed', String(aiOn));
     root.querySelector('[data-a="flip"]').setAttribute('aria-pressed', String(flip));
-    root.querySelector('.cam-dtools').hidden = !cur();
     root.querySelector('.cam-dz').classList.toggle('open', !!drawer);
     for (const d of root.querySelectorAll('.cam-drawer')) { const on = d.dataset.d === drawer; d.classList.toggle('open', on); d.setAttribute('aria-hidden', String(!on)); }
     for (const d of root.querySelectorAll('[data-a="drawer"]')) d.setAttribute('aria-pressed', String(d.dataset.d === drawer));
@@ -197,6 +197,7 @@ export function createCamera(deps) {
     const n = shots.length;
     thumb.classList.toggle('has', n > 0);
     thumb.querySelector('span').textContent = n > 1 ? String(n) : '';
+    syncDk();
   }
 
   // ---------- khung: tỉ lệ đã chọn, đặt giữa khoảng trống giữa thanh trên và cụm nút dưới ----------
@@ -205,8 +206,7 @@ export function createCamera(deps) {
     const [rw, rh] = RATIOS[ratioI], r = rw / rh;
     const top = root.querySelector('.cam-top').getBoundingClientRect().bottom;
     const bottom = root.querySelector('.cam-bottom'), dz = root.querySelector('.cam-dz');
-    const shoot = root.querySelector('.cam-shoot');
-    bottom.style.bottom = 'auto'; shoot.style.paddingBottom = '';   // đo chiều cao tự nhiên
+    bottom.style.bottom = 'auto';   // đo chiều cao tự nhiên
     const closedH = bottom.offsetHeight - dz.offsetHeight;   // cụm dưới khi mọi ngăn kéo đóng
     const W = innerWidth, availH = Math.max(100, innerHeight - closedH - top);
     let w = W, h = W / r;
@@ -216,12 +216,8 @@ export function createCamera(deps) {
     frame.style.left = (W - w) / 2 + 'px'; frame.style.top = fTop + 'px';
     // cụm dưới phủ từ mép ảnh tới đáy: hàng công cụ sát ảnh, nút chụp nằm giữa phần còn lại; ngăn kéo mở thì lấy chỗ của phần đó
     bottom.style.top = Math.round(fTop + h) + 'px'; bottom.style.bottom = '0';
-    // nút chụp đứng yên dù ngăn kéo mở hay đóng: giữ sẵn một khoảng cho ngăn kéo ngay dưới hàng công cụ,
-    // phần thừa (khung vuông, màn dài) chia đều để nút chụp không dạt xuống đáy
-    const extra = Math.max(0, innerHeight - (fTop + h) - closedH);
-    const lift = Math.max(0, Math.round((extra - DRAWER_H) / 2));
-    shoot.style.paddingBottom = 10 + lift + 'px';
-    free = extra - lift;
+    // hàng công cụ + nút chụp nằm sát mép ảnh (dễ bấm); ngăn kéo mở vào khoảng trống bên dưới nút chụp
+    free = Math.max(0, innerHeight - (fTop + h) - closedH);
     fitDrawer();
     if (ncOn) NC.setRect(frame.getBoundingClientRect());
     syncBtns(); refresh();
@@ -833,16 +829,22 @@ export function createCamera(deps) {
     el?.scrollIntoView({ inline: 'center', block: 'nearest' });
     if (drawer === 'mau') drawThumbs();
   }
-  /** Ngăn kéo cao hơn chỗ trống dưới đáy thì phần dư đè lên mép dưới ảnh (không đẩy nút chụp ra ngoài màn hình). */
+  /** Nút chụp không bao giờ dời chỗ: ngăn kéo vừa khoảng trống dưới nút chụp thì mở ở đó,
+   *  không vừa (máy tính bảng, khung dài) thì mở lên trên hàng công cụ, phủ mép dưới ảnh. */
   function fitDrawer() {
     if (!root) return;
     const inn = root.querySelector('.cam-dz-in'), need = drawer ? inn.scrollHeight : 0;
-    root.querySelector('.cam-dz').style.marginTop = -Math.max(0, Math.ceil(need - free)) + 'px';
+    const up = need > free + 12;   // được lấn phần đệm 14px dưới đáy (không lấn vùng thanh điều hướng của máy)
+    root.querySelector('.cam-bottom').classList.toggle('dz-up', up);
+    root.querySelector('.cam-dz').style.marginTop = up ? -(need + 8) + 'px' : '0px';   // 8 = khoảng cách giữa các hàng
   }
-  /** Thanh cường độ trong ngăn kéo Màu (chỉ khi đang dùng một bộ màu). */
+  /** Hàng công cụ (giữa ảnh và nút chụp) đổi theo ngăn kéo: Màu → thanh cường độ, Dáng → Lật / Cách tạo dáng.
+   *  Ngăn kéo chỉ còn một dải thẻ nên vừa khoảng trống dưới nút chụp. */
   function syncDk() {
     const dk = root.querySelector('.cam-dk'); if (!dk) return;
-    if (dk.hidden !== !lookId) { dk.hidden = !lookId; requestAnimationFrame(fitDrawer); }
+    const showK = drawer === 'mau' && !!lookId, showD = drawer === 'dang' && !!cur();
+    dk.hidden = !showK; root.querySelector('.cam-dtools').hidden = !showD;
+    root.querySelector('.cam-tmain').hidden = showK || showD;
     if (!kS2) kS2 = slider01(root.querySelector('.cam-k2'), { onInput: (v) => { tune.k = v; syncDk(); tuneLive(); }, onEnd: () => save() });
     kS2.set(lookId ? tune.k : 0);
     root.querySelector('.cam-kv2').textContent = lookId ? tune.k + '%' : '';

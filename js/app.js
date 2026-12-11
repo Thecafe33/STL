@@ -8,6 +8,7 @@ import { markSVG, starSVG } from './mark.js';
 import { XYPad, TempSlider } from './ui/xypad.js';
 import { LensRuler, depthHist } from './ui/lensruler.js';
 import * as AI from './ai/segment.js';
+import * as Touch from './ai/touch.js';
 import * as Comp from './compose.js';
 import * as Pose from './pose.js';
 import * as Sil from './silhouette.js';
@@ -176,7 +177,8 @@ const state = {
   ai: { installed: false, weights: null, light: null, forImage: null, running: null, for: null, msg: '' },
   skin: { tone: 'off', k: 60 }, beauty: beautyDef(), spots: spotsDef(), beautyParam: 'auto', beautyTap: false, faceInstalled: false, proSec: 'da', up: 'off', upInstalled: false,
   bokeh: { mode: 'off', amount: 40, depth: 0.5, nl: 0.04, nr: 0.2, fl: 0.05, fr: 0.3, front: 55, back: 75 }, bokehParam: 'amount', bokehPick: false,
-  lens: { zone: false, peek: false, running: null, for: null },   // xoá phông ống kính: xem vùng nét (bật cố định / tạm khi kéo)
+  lens: { zone: false, peek: false, running: null, for: null },
+  touch: { installed: false, busy: false },   // tách vật theo điểm chạm (lấy nét trọn vật)   // xoá phông ống kính: xem vùng nét (bật cố định / tạm khi kéo)
   light: lightDef(), lightParam: 'k', lightPick: false,           // ánh sáng studio
 };
 let view, thumbR, p3Icc, dialI, dialA, dialS, dialB, pad, tempS, ruler;
@@ -855,7 +857,7 @@ function refreshAiNote(msg, step = 1) {
   if (msg) {   // đang chạy: vòng xoay + bước + thanh tiến độ (ước lượng theo thời gian, mỗi bước ~5 giây)
     const steps = l.vung.den_flash ? 2 : 1;
     el.classList.remove('cta'); el.classList.add('busy');
-    el.replaceChildren(document.createRange().createContextualFragment(markSVG({ n: 1, spin: true })),
+    el.replaceChildren(document.createRange().createContextualFragment(markSVG({ n: 1, cls: 'whirl' })),
       document.createTextNode(steps > 1 ? `${step}/${steps} · ${msg}` : msg),
       Object.assign(document.createElement('b'), { className: 'bar' }));
     const bar = el.querySelector('.bar'), a = (step - 1) / steps, b = (step - 0.08) / steps;
@@ -874,7 +876,7 @@ async function installAi() {
   busy(true, 'Đang tải mô-đun AI… 0%');
   try {
     await AI.install((f) => { busyText(`Đang tải mô-đun AI… ${Math.round(f * 100)}%`); });
-    state.ai.installed = true; toast('Đã tải xong mô-đun AI');
+    state.ai.installed = true; syncTouch(); toast('Đã tải xong mô-đun AI');
   } catch (e) { console.error(e); toast('Tải mô-đun AI thất bại: ' + e.message, 4000); }
   finally { busy(false); ensureRegions(); }
 }
@@ -1227,7 +1229,7 @@ async function needAi(why) {
   busy(true, 'Đang tải mô-đun AI… 0%');
   try {
     await AI.install((f) => { busyText(`Đang tải mô-đun AI… ${Math.round(f * 100)}%`); });
-    state.ai.installed = true; return true;
+    state.ai.installed = true; syncTouch(); return true;
   } catch (e) { toast('Tải mô-đun AI thất bại: ' + e.message, 4000); return false; }
   finally { busy(false); }
 }
@@ -2641,6 +2643,7 @@ function buildSkin() {
   dialSkin.onEnd = () => commit();
   for (const c of $$('#up-modes .chip')) c.addEventListener('click', () => { state.up = c.dataset.up; refreshUpUI(); });
   $('#up-install').addEventListener('click', installUp);
+  $('#touch-install').addEventListener('click', installTouch);
   Up.isInstalled().then((ok) => { state.upInstalled = ok; refreshUpUI(); });
   buildBeauty();
   for (const b of $$('#pro-sections .seg-btn')) b.addEventListener('click', () => {
@@ -2852,7 +2855,7 @@ function nToFrame(nx, ny) {
   return [(qx - v.origin[0]) / v.size[0] * fr.clientWidth, (qy - v.origin[1]) / v.size[1] * fr.clientHeight, fr.clientWidth / v.size[0]];
 }
 function depthAt(x, y) {
-  const it = batch.items[batch.active], L = it?.lens; if (!L) return null;
+  const it = batch.items[batch.active], L = it?.lensBase || it?.lens; if (!L) return null;
   const n = screenToN(x, y); if (!n) return null;
   const [nx, ny] = n;
   const px = Math.round(nx * (L.w - 1)), py = Math.round(ny * (L.h - 1)), vals = [];
@@ -2868,6 +2871,53 @@ function setFocusAt(x, y) {
   if (d == null) return;
   state.bokeh.depth = d; lensPeek(true); ruler?.set({ c: d });
   draw();
+  const n = screenToN(x, y);
+  if (n) objectFocus(batch.items[batch.active], n[0], n[1]);
+}
+/**
+ * Lấy nét trọn vật tại điểm (nx, ny): AI tách vật được chạm, cả vật về một độ sâu (js/ai/depthmap.js focusObject).
+ * Chạm vào nền (không ra vật nào) thì trả về bản đồ độ sâu gốc. auto: lần tự lấy nét đầu tiên.
+ */
+let touchSeq = 0;
+async function objectFocus(it, nx, ny, auto = false) {
+  if (!state.touch.installed || !it?.lensBase || state.media === 'video') return;
+  const seq = ++touchSeq, base = it.lensBase;
+  it.touchAt = [nx, ny];
+  state.touch.busy = true; refreshBokehUI();
+  try {
+    let r;
+    try {
+      const data = base.data.slice();
+      r = await lensWorker(await createImageBitmap(it.preview), { touch: { x: nx, y: ny, base: { data, w: base.w, h: base.h } } }, [data.buffer]);
+    } catch (e) {
+      console.warn('worker tách vật lỗi, chạy tại chỗ:', e);
+      const m = await Touch.objectMask(it.preview, nx, ny), DM = await import('./ai/depthmap.js');
+      r = m ? DM.focusObject(base, m, it.preview, nx, ny) : null;
+    }
+    if (seq !== touchSeq || it.lensBase !== base) return;
+    if (!r && auto) return;
+    it.lens = r ? { ...base, data: r.data } : base;
+    it.lensHist = depthHist(it.lens.data);
+    if (batch.items[batch.active] !== it) return;
+    view.setDepth(it.lens.data, it.lens.w, it.lens.h);
+    if (r) state.bokeh.depth = r.objT;
+    ruler?.set(rulerState()); ruler?.setHist(it.lensHist);
+    lensPeek(true); lensPeek(false); draw(); commit();
+  } catch (e) { console.warn('tách vật:', e); }
+  finally { if (seq === touchSeq) { state.touch.busy = false; refreshBokehUI(); } }
+}
+/** Mô-đun AI cài mới đã kèm mô hình tách vật: đọc lại trạng thái. */
+function syncTouch() { Touch.isInstalled().then((v) => { state.touch.installed = v; refreshBokehUI(); }).catch(() => {}); }
+async function installTouch() {
+  if (state.busy) return;
+  busy(true, 'Đang tải mô-đun tách vật… 0%');
+  try {
+    await Touch.install((f) => { busyText(`Đang tải mô-đun tách vật… ${Math.round(f * 100)}%`); });
+    state.touch.installed = true; toast('Đã tải xong – chạm vào vật để lấy nét trọn vật');
+    const it = batch.items[batch.active];
+    if (it?.lensBase && !it.lensBase.person) objectFocus(it, ...(it.touchAt || [0.5, 0.56]), !it.touchAt);
+  } catch (e) { console.error(e); toast('Tải thất bại: ' + e.message, 4000); }
+  finally { busy(false); refreshBokehUI(); }
 }
 // xem vùng nét tạm thời: khi chạm lấy nét / kéo thông số, tự tắt sau khi thả tay
 let peekTimer = 0;
@@ -2917,7 +2967,12 @@ function refreshBokehUI() {
   $('#lens-ruler-wrap').classList.toggle('disabled', waiting);
   for (const c of $$('#bokeh-params .knob')) c.disabled = waiting;
   $('#bokeh-note').textContent = pick ? (off ? 'Chọn kiểu xoá phông' : 'Đổi kiểu xoá phông')
-    : state.lens.running ? 'Đang đo độ sâu…' : !state.ai.installed ? 'Cần mô-đun AI' : waiting ? 'Chưa có độ sâu' : isZone ? 'Kéo mép' : 'Chạm ảnh để lấy nét';
+    : state.lens.running ? 'Đang đo độ sâu…' : !state.ai.installed ? 'Cần mô-đun AI' : waiting ? 'Chưa có độ sâu' : isZone ? 'Kéo mép'
+    : state.touch.busy ? 'Đang tách vật…' : state.touch.installed ? 'Chạm vào vật để lấy nét trọn vật' : 'Chạm ảnh để lấy nét';
+  // đã có mô-đun AI nhưng chưa có mô-đun tách vật (máy cài từ bản cũ): mời tải thêm
+  const ti = $('#touch-install');
+  ti.hidden = !(depth && !pick && state.ai.installed && !state.touch.installed && state.media !== 'video');
+  if (!ti.hidden && !ti.dataset.mb) Touch.sizeMB().then((mb) => { ti.dataset.mb = mb; ti.innerHTML = starSVG() + `Tải mô-đun tách vật (~${mb}MB) – giữ nét trọn vật được chạm`; });
 }
 function knobValue(k) {
   const b = state.bokeh;
@@ -2952,7 +3007,7 @@ function initBokeh() {
 function depthReady() { return state.ai.installed; }
 
 // đo độ sâu (luồng nền) cho ảnh đang chọn – chỉ khi đang dùng xoá phông ống kính
-function lensWorker(bitmap) {
+function lensWorker(bitmap, job = { lens: true }, transfer = []) {
   getAiWorker();
   const id = ++aiJob;
   return new Promise((resolve, reject) => {
@@ -2960,7 +3015,7 @@ function lensWorker(bitmap) {
     const fail = (e) => { done(); aiWorker?.terminate(); aiWorker = null; reject(e instanceof Error ? e : new Error(e?.message || 'worker')); };
     const msg = (e) => { const d = e.data; if (d.id !== id) return; done(); if (d.error) reject(new Error(d.error)); else resolve(d.depth); };
     aiWorker.addEventListener('message', msg); aiWorker.addEventListener('error', fail);
-    aiWorker.postMessage({ id, bitmap, lens: true, aiState: nativeAi.state }, [bitmap]);
+    aiWorker.postMessage({ id, bitmap, ...job, aiState: nativeAi.state }, [bitmap, ...transfer]);
   });
 }
 async function lensHere() {
@@ -2982,13 +3037,15 @@ async function ensureLens() {
       let L;
       try { L = await lensWorker(await createImageBitmap(it.preview)); }
       catch (e) { console.warn('worker độ sâu lỗi, chạy tại chỗ:', e); L = await lensHere(); }
-      it.lens = L; it.lensHist = depthHist(L.data);
+      it.lens = it.lensBase = L; it.lensHist = depthHist(L.data);
       if (batch.items[batch.active] === it) {
         view.setDepth(L.data, L.w, L.h);
         // lần đầu: lấy nét vào người (nếu có), không thì vùng giữa ảnh
         if (!it.lensFocused) { state.bokeh.depth = lensFocusDef(); it.lensFocused = true; lensPeek(true); lensPeek(false); }
         ruler.set(rulerState()); ruler.setHist(it.lensHist);
       }
+      // không có người: tách trọn vật ở giữa ảnh (thú cưng, đồ vật) để lấy nét cả vật, không nét nửa vời theo độ sâu
+      if (!L.person && !it.touchAt) objectFocus(it, 0.5, 0.56, true);
     } catch (e) { console.error(e); toast('Đo độ sâu lỗi: ' + e.message, 3500); }
     finally {
       state.lens.running = null; state.lens.for = null; syncVeil(); refreshBokehUI(); draw();
@@ -3284,6 +3341,7 @@ async function main() {
   try { await loadLooks(); } catch (e) { console.error('nạp bộ màu lỗi', e); }
   buildCards();
   try { state.ai.installed = await AI.isInstalled(); } catch { state.ai.installed = false; }
+  Touch.isInstalled().then((v) => { state.touch.installed = v; refreshBokehUI(); }).catch(() => {});
   $('#ai-note').addEventListener('click', installAi);
   state.lookId = null;
   selectLook(state.lookId); selectAdjust('exposure'); refreshCropUI();

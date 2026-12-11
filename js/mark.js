@@ -53,7 +53,8 @@ export const starSVG = (cls = '') => `<svg class="st3${cls ? ' ' + cls : ''}" vi
 
 /** Các vòng bằng div (border-radius) – xoay bằng transform nên chạy trên GPU, không vẽ lại cả vùng ảnh. */
 export function markRings(n = 4) {
-  return rings(n, 1).map((e, k) => `<i class="vr" style="--a:${(e.a * 100).toFixed(2)}%;--b:${(e.b * 100).toFixed(2)}%;--r:${e.rot.toFixed(1)}deg;--i:${k}"></i>`).join('')
-    + '<i class="vr vr-o"></i>'
-    + `<svg class="vr-star" viewBox="-1 -1 2 2" aria-hidden="true"><path d="${starPath(1, 0.17)}" fill="currentColor"/></svg>`;
+  // khung ngoài <i> đứng yên (vị trí + góc nghiêng của vòng), chỉ <b> bên trong xoay 0→180° bằng keyframes cố định
+  return rings(n, 1).map((e, k) => `<i class="vr" style="--a:${(e.a * 100).toFixed(2)}%;--b:${(e.b * 100).toFixed(2)}%;--r:${e.rot.toFixed(1)}deg;--i:${k}"><b></b></i>`).join('')
+    + '<i class="vr vr-o"><b></b></i><i class="vr-glow"></i>'
+    + `<i class="vr-star"><svg viewBox="-1 -1 2 2" aria-hidden="true"><path d="${starPath(1, 0.17)}" fill="currentColor"/></svg></i>`;
 }

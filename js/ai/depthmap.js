@@ -3,7 +3,7 @@
 //  2. có mặt nạ người: cả người về cùng một độ sâu (trung vị trong người) -> lấy nét người là nét trọn người,
 //     viền tách theo mặt nạ AI (đã mượt viền) – không lem nền vào tóc/áo
 // Đầu ra: { data: Uint8Array (0 xa .. 255 gần), w, h, subj (độ sâu của người 0..1 hoặc null), center (độ sâu giữa ảnh) }
-import { boxFilter } from './segment.js';
+import { boxFilter, resizeBilinear } from './segment.js';
 
 function guided(I, p, w, h, r, eps) {
   const n = w * h, Ip = new Float32Array(n), II = new Float32Array(n);
@@ -217,7 +217,7 @@ export function refineDepth(d, source, w, h, seg) {
   const R = Math.max(w, h);
   let q = guided(I, d, w, h, Math.max(3, Math.round(R * 0.012)), 4e-3);
   q = guided(I, q, w, h, Math.max(2, Math.round(R * 0.004)), 1e-3);
-  let subj = null;
+  let subj = null, person = false;
   // gom từng vật nhô lên về một độ sâu (giữ 20% lồi lõm để vẫn có chút khối)
   const obj = popObjects(q, w, h, I);
   if (obj) {
@@ -236,7 +236,7 @@ export function refineDepth(d, source, w, h, seg) {
     for (let y = Math.max(0, Math.round(by0 - ey)); y <= Math.min(h - 1, Math.round(by1 + ey)); y += 2)
       for (let x = Math.max(0, Math.round(bx0 - ex)); x <= Math.min(w - 1, Math.round(bx1 + ex)); x += 2) if (seg.data[4 * (y * w + x)] < 25) around.push(q[y * w + x]);
     const spBg = around.length > 50 ? percentile(around, 0.7) : 0;   // phía gần của nền (lan can, cỏ) – không để trời kéo mức nền xuống
-    if (sp != null) subj = sp;
+    if (sp != null) { subj = sp; person = true; }
     // AI hay kéo người "nổi" lên gần hơn chỗ họ đứng / ngồi. Người chạm đất (đáy người không chạm mép dưới ảnh)
     // -> neo người vào độ sâu của nền ngay quanh chỗ chạm: người và bậc thang / mặt đường chỗ đó nét cùng nhau.
     const c = sp != null ? contactDepth(q, seg, w, h) : null;
@@ -254,5 +254,39 @@ export function refineDepth(d, source, w, h, seg) {
   // độ sâu vùng giữa – phần dưới khung (chỗ thường có chủ thể) khi không có người
   const mid = [];
   for (let y = Math.floor(h * 0.4); y < h * 0.75; y += 2) for (let x = Math.floor(w * 0.35); x < w * 0.65; x += 2) mid.push(q[y * w + x]);
-  return { data: out, w, h, subj, center: percentile(mid, 0.5) };
+  return { data: out, w, h, subj, person, center: percentile(mid, 0.5) };
+}
+
+/**
+ * Lấy nét trọn một vật (mặt nạ từ js/ai/touch.js): mọi điểm của vật về cùng độ sâu t của chỗ được chạm,
+ * viền mặt nạ bám theo viền ảnh (guided filter). Vật quá nhỏ / gần như cả ảnh (chạm vào nền) -> null.
+ * @param {{data: Uint8Array, w, h}} L  bản đồ độ sâu gốc (0 xa .. 255 gần)
+ * @param {{data: Float32Array, w, h}} m mặt nạ 0..1 (cỡ bất kỳ)
+ * @returns {{data: Uint8Array, w, h, objT: number}|null}
+ */
+export function focusObject(L, m, source, nx, ny) {
+  const { w, h } = L, n = w * h;
+  const M = resizeBilinear(m.data, m.w, m.h, w, h);
+  let area = 0; for (let i = 0; i < n; i++) if (M[i] > 0.5) area++;
+  if (area < n * 0.003 || area > n * 0.7) return null;
+  // độ sâu nơi chạm: trung vị ô 7×7, chỉ lấy điểm thuộc vật
+  const px = Math.round(nx * (w - 1)), py = Math.round(ny * (h - 1)), vals = [];
+  for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+    const x = Math.min(w - 1, Math.max(0, px + dx)), y = Math.min(h - 1, Math.max(0, py + dy)), i = y * w + x;
+    if (M[i] > 0.5) vals.push(L.data[i]);
+  }
+  if (!vals.length) return null;   // chạm trúng khe, mặt nạ không ôm điểm chạm
+  vals.sort((a, b) => a - b);
+  const t = vals[vals.length >> 1];
+  const cv = new OffscreenCanvas(w, h), ctx = cv.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(source, 0, 0, w, h);
+  const p = ctx.getImageData(0, 0, w, h).data, I = new Float32Array(n);
+  for (let i = 0; i < n; i++) I[i] = (0.2126 * p[4 * i] + 0.7152 * p[4 * i + 1] + 0.0722 * p[4 * i + 2]) / 255;
+  const S = guided(I, M, w, h, Math.max(2, Math.round(Math.max(w, h) * 0.004)), 1e-3);
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const u = Math.min(1, Math.max(0, (S[i] - 0.3) / 0.4)), s = u * u * (3 - 2 * u);
+    out[i] = Math.round(L.data[i] * (1 - s) + t * s);
+  }
+  return { data: out, w, h, objT: t / 255 };
 }

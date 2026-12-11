@@ -13,8 +13,10 @@ export const AI_FILES = [
   // độ sâu (đèn flash ảo)
   'ort/ort.wasm.min.mjs', 'ort/ort-wasm-simd-threaded.mjs', 'ort/ort-wasm-simd-threaded.wasm',
   'depth_anything_v2_small_w8.onnx',
+  // tách vật theo điểm chạm (xoá phông: lấy nét trọn vật – js/ai/touch.js)
+  'magic_touch.tflite',
 ];
-const SIZE_MB = 62;
+const SIZE_MB = 68;
 // bản Android: tách người + độ sâu chạy bằng GPU của máy (LiteRT), chỉ cần 2 file mô hình
 const NATIVE = ['seg', 'depth'];
 
@@ -25,7 +27,8 @@ export async function isInstalled() {
   if (nativeAi.on && !inWorkerCtx()) { await nativeAi.status(); return NATIVE.every((m) => nativeAi.has(m)); }
   try {
     const c = await caches.open(CACHE);
-    for (const f of AI_FILES) if (!(await c.match(BASE + f))) return false;
+    // mô hình tách vật là phần thêm sau: máy đã cài từ bản cũ vẫn tính là có mô-đun AI (nút tải riêng trong Xoá phông)
+    for (const f of AI_FILES) if (f !== 'magic_touch.tflite' && !(await c.match(BASE + f))) return false;
     return true;
   } catch { return false; }
 }
@@ -33,7 +36,9 @@ export async function isInstalled() {
 /** Tải mô-đun về cache, báo tiến độ 0..1. */
 export async function install(onProgress = () => {}) {
   if (nativeAi.on) {
-    await nativeAi.download(NATIVE, onProgress);
+    await nativeAi.download(NATIVE, (f) => onProgress(f * 0.8));
+    // tách vật theo điểm chạm chạy bằng bản web (mediapipe/) – tải kèm
+    try { const T = await import('./touch.js'); await T.install((f) => onProgress(0.8 + f * 0.2)); } catch (e) { console.warn('tách vật:', e); }
     // bản Android không còn cần mô hình bản web (đã tải ở bản cũ) – xoá cho nhẹ máy
     try { const c = await caches.open(CACHE); for (const f of ['selfie_multiclass.tflite', 'depth_anything_v2_small_w8.onnx']) await c.delete(BASE + f); } catch { /* bỏ qua */ }
     return;
@@ -53,7 +58,7 @@ export async function install(onProgress = () => {}) {
 
 export async function uninstall() { segmenter?.close?.(); segmenter = null; await nativeAi.remove(); await caches.delete(CACHE); }
 /** Dung lượng cần tải (MB): bản Android chỉ tải mô hình chạy bằng GPU */
-export const sizeMB = nativeAi.on ? 66 : SIZE_MB;
+export const sizeMB = nativeAi.on ? 82 : SIZE_MB;
 const inWorkerCtx = () => typeof document === 'undefined';
 
 async function load() {

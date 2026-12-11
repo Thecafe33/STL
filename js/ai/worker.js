@@ -3,6 +3,7 @@
 // Vào:  { id, bitmap: ImageBitmap, light: bool, lens?: bool, aiState?: mô hình có sẵn trên Android }
 // Ra:   { id, stage: 'seg', weights }  ->  { id, stage: 'done', light } | { id, stage: 'none' } | { id, error }
 //       lens: { id, stage: 'lens', depth: {data, w, h, subj, center} } (xoá phông theo độ sâu – có hay không có người)
+//       touch: { id, stage: 'touch', depth: {data, w, h, objT} | null } (lấy nét trọn vật được chạm – js/ai/touch.js)
 //       studio: { id, stage: 'studio', geo: {g1, g2, w, h, box} | null, weights } (ánh sáng studio – js/ai/studio.js)
 let mods = null;
 async function load() {
@@ -17,10 +18,17 @@ async function load() {
 let queue = Promise.resolve();
 self.onmessage = (e) => { if (e.data?.aiRpcReply == null) queue = queue.then(() => run(e.data)); };
 
-async function run({ id, bitmap, light, lens, studio, aiState }) {
+async function run({ id, bitmap, light, lens, studio, touch, aiState }) {
   try {
     const { AI, Depth, Light, DM, N, St } = await load();
     N.nativeAi.setState(aiState);   // bản Android: mô hình nào chạy được bằng GPU của máy
+    if (touch) {   // lấy nét trọn vật được chạm: { x, y, base: bản đồ độ sâu gốc }
+      const T = await import(new URL('./touch.js', self.location.href).href);
+      const m = await T.objectMask(bitmap, touch.x, touch.y);
+      const depth = m ? DM.focusObject(touch.base, m, bitmap, touch.x, touch.y) : null;
+      self.postMessage({ id, stage: 'touch', depth }, depth ? [depth.data.buffer] : []);
+      return;
+    }
     if (lens) {
       const seg = await AI.segment(bitmap, 1024);
       const s = Math.min(1, 1024 / Math.max(bitmap.width, bitmap.height));
