@@ -66,7 +66,7 @@
 
   <main class="stage">
     <section class="empty">
-      <h1 id="empty-title" class="sr-only">Chọn ảnh hoặc video để bắt đầu</h1>
+      <svg class="mk idle empty-mk" viewBox="-1 -1 2 2" aria-hidden="true"><circle r="0.9575" fill="none" stroke="currentColor" stroke-width="0.085"/><g class="mk-e" style="--r:52.0deg;--i:0"><ellipse rx="0.7852" ry="0.3639" fill="none" stroke="currentColor" stroke-width="0.075"/></g><g class="mk-e" style="--r:42.5deg;--i:1"><ellipse rx="0.8282" ry="0.5123" fill="none" stroke="currentColor" stroke-width="0.075"/></g><g class="mk-e" style="--r:33.0deg;--i:2"><ellipse rx="0.8713" ry="0.6607" fill="none" stroke="currentColor" stroke-width="0.075"/></g><g class="mk-e" style="--r:23.5deg;--i:3"><ellipse rx="0.9144" ry="0.8091" fill="none" stroke="currentColor" stroke-width="0.075"/></g><path class="mk-star" d="M0.0000 -0.2873 Q0.0423 -0.0244 0.2488 0.1436 Q0.0000 0.0488 -0.2488 0.1436 Q-0.0423 -0.0244 0.0000 -0.2873Z" fill="currentColor"/></svg><h1 id="empty-title" class="sr-only">Chọn ảnh hoặc video để bắt đầu</h1>
       <div class="empty-btns"><button class="btn primary" data-open>Chọn ảnh / video</button><button class="btn" data-camera>Chụp ảnh</button><button class="btn" id="btn-install" hidden>Cài app</button></div>
     </section>
     <div id="viewer" class="viewer">
@@ -85,8 +85,8 @@
         </div>
         <button id="match-ref" class="match-ref" type="button" hidden title="Ảnh mẫu dùng để ghép – chạm để phóng to / thu nhỏ"><img alt=""><span>Mẫu</span></button>
         <div id="ai-veil" class="ai-veil" hidden aria-live="polite">
-          <div class="veil-dots" aria-hidden="true"></div>
-          <div class="veil-pill"><span class="veil-bounce" aria-hidden="true"><i></i><i></i><i></i></span><span id="ai-veil-text">AI đang xử lý…</span></div>
+          <div class="veil-mark" aria-hidden="true"><i class="vr" style="--a:82.00%;--b:38.00%;--r:52.0deg;--i:0"></i><i class="vr" style="--a:86.50%;--b:53.50%;--r:42.5deg;--i:1"></i><i class="vr" style="--a:91.00%;--b:69.00%;--r:33.0deg;--i:2"></i><i class="vr" style="--a:95.50%;--b:84.50%;--r:23.5deg;--i:3"></i><i class="vr vr-o"></i><svg class="vr-star" viewBox="-1 -1 2 2" aria-hidden="true"><path d="M0.0000 -1.0000 Q0.1472 -0.0850 0.8660 0.5000 Q0.0000 0.1700 -0.8660 0.5000 Q-0.1472 -0.0850 0.0000 -1.0000Z" fill="currentColor"/></svg></div>
+          <div class="veil-pill"><svg class="mk spin" viewBox="-1 -1 2 2" aria-hidden="true"><circle r="0.9250" fill="none" stroke="currentColor" stroke-width="0.15"/><g class="mk-e" style="--r:52.0deg;--i:0"><ellipse rx="0.7585" ry="0.3515" fill="none" stroke="currentColor" stroke-width="0.13"/></g><path class="mk-star" d="M0.0000 -0.3145 Q0.0463 -0.0267 0.2724 0.1573 Q0.0000 0.0535 -0.2724 0.1573 Q-0.0463 -0.0267 0.0000 -0.3145Z" fill="currentColor"/></svg><span id="ai-veil-text">AI đang xử lý…</span></div>
         </div>
         <div id="spot-ui" class="spot-ui" hidden></div>
         <div id="light-ui" class="light-ui" hidden aria-hidden="true"><i class="lr"></i><i class="ld"></i></div>
@@ -239,7 +239,7 @@
       <div id="sec-phong" class="pro-sec" hidden>
       <div id="bokeh-modes" class="chips">
         <button class="chip" data-mode="off">Tắt</button>
-        <button class="chip" data-mode="depth">✦ Ống kính (AI)</button>
+        <button class="chip" data-mode="depth"><svg class="st3" viewBox="-1 -1.08 2 2" aria-hidden="true"><path d="M0.0000 -1.0000 Q0.1732 -0.1000 0.8660 0.5000 Q0.0000 0.2000 -0.8660 0.5000 Q-0.1732 -0.1000 0.0000 -1.0000Z" fill="currentColor"/></svg>Ống kính (AI)</button>
       </div>
       <div id="bokeh-params" class="chips" hidden></div>
       <div class="row-head">
@@ -299,13 +299,13 @@
     <nav class="tabs glass pill" role="tablist">
       <button class="tab-btn" role="tab" aria-selected="true" data-tab="tab-looks">Màu</button>
       <button class="tab-btn" role="tab" aria-selected="false" data-tab="tab-adjust">Chỉnh</button>
-      <button class="tab-btn tab-star" role="tab" aria-selected="false" data-tab="tab-bokeh" aria-label="Tông da và xoá phông"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 1.5c.5 5.6 4.9 10 10.5 10.5-5.6.5-10 4.9-10.5 10.5C11.5 16.9 7.1 12.5 1.5 12 7.1 11.5 11.5 7.1 12 1.5Z" fill="currentColor"/></svg></button>
+      <button class="tab-btn tab-star" role="tab" aria-selected="false" data-tab="tab-bokeh" aria-label="Tông da và xoá phông"><svg class="mk" viewBox="-1 -1 2 2" aria-hidden="true"><circle r="0.9250" fill="none" stroke="currentColor" stroke-width="0.15"/><g class="mk-e" style="--r:52.0deg;--i:0"><ellipse rx="0.7585" ry="0.3515" fill="none" stroke="currentColor" stroke-width="0.13"/></g><path class="mk-star" d="M0.0000 -0.3145 Q0.0463 -0.0267 0.2724 0.1573 Q0.0000 0.0535 -0.2724 0.1573 Q-0.0463 -0.0267 0.0000 -0.3145Z" fill="currentColor"/></svg></button>
       <button class="tab-btn" role="tab" aria-selected="false" data-tab="tab-crop">Cắt</button>
     </nav>
   </section>
 
   <input id="file" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" multiple hidden>
-  <div id="busy" class="busy" hidden><div class="glass card busy-card"><span class="spinner"></span><span id="busy-text">Đang xử lý…</span><button id="busy-cancel" class="btn small" hidden>Huỷ</button></div></div>
+  <div id="busy" class="busy" hidden><div class="glass card busy-card"><svg class="mk spin prog busy-mk" viewBox="-1 -1 2 2" aria-hidden="true"><circle class="mk-track" r="0.9575" fill="none" stroke="currentColor" stroke-width="0.085"/><circle class="mk-prog" r="0.9575" fill="none" stroke="currentColor" stroke-width="0.085" pathLength="1" stroke-linecap="round"/><g class="mk-e" style="--r:52.0deg;--i:0"><ellipse rx="0.7852" ry="0.3639" fill="none" stroke="currentColor" stroke-width="0.075"/></g><g class="mk-e" style="--r:39.3deg;--i:1"><ellipse rx="0.8426" ry="0.5617" fill="none" stroke="currentColor" stroke-width="0.075"/></g><g class="mk-e" style="--r:26.7deg;--i:2"><ellipse rx="0.9001" ry="0.7596" fill="none" stroke="currentColor" stroke-width="0.075"/></g><path class="mk-star" d="M0.0000 -0.2873 Q0.0423 -0.0244 0.2488 0.1436 Q0.0000 0.0488 -0.2488 0.1436 Q-0.0423 -0.0244 0.0000 -0.2873Z" fill="currentColor"/></svg><span id="busy-text">Đang xử lý…</span><button id="busy-cancel" class="btn small" hidden>Huỷ</button></div></div>
   <div id="export-sheet" class="sheet-wrap" hidden>
     <div class="sheet glass card" role="dialog" aria-labelledby="export-title">
       <div id="export-title" class="sheet-title">Lưu ảnh</div>

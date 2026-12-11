@@ -4,6 +4,7 @@ import { buildMatch, bakeLut, crispness } from './colormatch.js';
 import { decode, shrink, detectColorSpace, injectIcc, fileName, readCamera, isPocket } from './image-io.js';
 import { RATIOS, oriSize, rotatedHalf, inside, fit, maxRect } from './geom.js';
 import { Dial } from './ui/dial.js';
+import { markSVG, starSVG } from './mark.js';
 import { XYPad, TempSlider } from './ui/xypad.js';
 import { LensRuler, depthHist } from './ui/lensruler.js';
 import * as AI from './ai/segment.js';
@@ -49,7 +50,7 @@ function skinParams() {
 }
 // ---------- làm đẹp khuôn mặt (AI điểm mốc mặt) ----------
 const BEAUTY = [
-  { id: 'auto', ten: '✦ Tự động', mo: 'Xoá mụn + mịn da + bớt râu cùng lúc' },
+  { id: 'auto', ten: 'Tự động', ai: 1, mo: 'Xoá mụn + mịn da + bớt râu cùng lúc' },
   { id: 'smooth', ten: 'Mịn da', mo: 'Mịn vùng loang lổ (mặt, cổ), giữ lỗ chân lông' },
   { id: 'spot', ten: 'Xoá mụn', mo: 'Xoá mụn, thâm, nốt ruồi (mặt, cổ) · bật ✎ rồi chạm ảnh để xoá / giữ từng chỗ' },
   { id: 'beard', ten: 'Xoá râu', mo: 'Bớt râu lún phún, vùng râu xanh' },
@@ -204,12 +205,21 @@ function syncVeil(matching = null) {
   const seg = state.ai.running && state.ai.for === state.full, lens = state.lens.running && it && state.lens.for === it, geo = !!it?.geoRun;
   const on = !!(seg || lens || geo) && state.media !== 'video' || veilMatch;
   $('#ai-veil').hidden = !on;
+  document.body.classList.toggle('ai-run', on);   // tab ✦: dấu logo xoay khi AI đang chạy
   if (on) $('#ai-veil-text').textContent = veilMatch ? 'Đang ghép màu theo ảnh mẫu…' : lens ? 'Đang đo chiều sâu…' : geo && !seg ? 'Đang dựng khối 3D cho ánh sáng…' : (state.ai.msg || 'Đang tách chủ thể…');
 }
 function busy(on, text = 'Đang xử lý…', onCancel = null) {
-  state.busy = on; $('#busy').hidden = !on; $('#busy-text').textContent = text;
+  state.busy = on; $('#busy').hidden = !on; busyText(text);
   const c = $('#busy-cancel'); c.hidden = !(on && onCancel); c.onclick = onCancel;
 }
+/** Chữ trong hộp chờ; có "…NN%" ở cuối thì vòng ngoài của dấu logo chạy theo phần trăm. */
+function busyText(t) {
+  $('#busy-text').textContent = t;
+  const m = /(\d+)%/.exec(t), mk = $('#busy .mk');
+  mk?.classList.toggle('has-p', !!m);
+  if (m) mk.style.setProperty('--p', String(Math.min(100, +m[1]) / 100));
+}
+const escH = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const sign = (v) => (v > 0 ? '+' + v : String(v));
 function showValue(el, text, unit) { el.innerHTML = dotText(text) + (unit ? `<span class="pct">${unit}</span>` : ''); }
 
@@ -845,7 +855,7 @@ function refreshAiNote(msg, step = 1) {
   if (msg) {   // đang chạy: vòng xoay + bước + thanh tiến độ (ước lượng theo thời gian, mỗi bước ~5 giây)
     const steps = l.vung.den_flash ? 2 : 1;
     el.classList.remove('cta'); el.classList.add('busy');
-    el.replaceChildren(Object.assign(document.createElement('i'), { className: 'spin' }),
+    el.replaceChildren(document.createRange().createContextualFragment(markSVG({ n: 1, spin: true })),
       document.createTextNode(steps > 1 ? `${step}/${steps} · ${msg}` : msg),
       Object.assign(document.createElement('b'), { className: 'bar' }));
     const bar = el.querySelector('.bar'), a = (step - 1) / steps, b = (step - 0.08) / steps;
@@ -854,16 +864,16 @@ function refreshAiNote(msg, step = 1) {
     return;
   }
   el.classList.remove('busy');
-  if (!state.ai.installed) { el.textContent = `✦ Tải mô-đun AI (${AI.sizeMB}MB) để có đủ ${l.ten}`; el.classList.add('cta'); return; }
+  if (!state.ai.installed) { el.innerHTML = starSVG() + escH(`Tải mô-đun AI (${AI.sizeMB}MB) để có đủ ${l.ten}`); el.classList.add('cta'); return; }
   el.classList.remove('cta');
-  el.textContent = state.ai.weights && state.ai.forImage === state.full ? `✦ ${l.ten} đầy đủ: đã tách chủ thể${state.ai.light ? ' + đèn flash' : ''}` : `✦ ${l.ten}: chưa có người trong ảnh`;
+  el.innerHTML = starSVG() + escH(state.ai.weights && state.ai.forImage === state.full ? `${l.ten} đầy đủ: đã tách chủ thể${state.ai.light ? ' + đèn flash' : ''}` : `${l.ten}: chưa có người trong ảnh`);
 }
 async function installAi() {
   if (state.ai.installed || state.busy) return;
   if (!confirm(`Tải mô-đun AI (tách chủ thể + đo độ sâu, ~${AI.sizeMB}MB)? Chỉ tải 1 lần, sau đó dùng offline.`)) return;
   busy(true, 'Đang tải mô-đun AI… 0%');
   try {
-    await AI.install((f) => { $('#busy-text').textContent = `Đang tải mô-đun AI… ${Math.round(f * 100)}%`; });
+    await AI.install((f) => { busyText(`Đang tải mô-đun AI… ${Math.round(f * 100)}%`); });
     state.ai.installed = true; toast('Đã tải xong mô-đun AI');
   } catch (e) { console.error(e); toast('Tải mô-đun AI thất bại: ' + e.message, 4000); }
   finally { busy(false); ensureRegions(); }
@@ -1216,7 +1226,7 @@ async function needAi(why) {
   if (!confirm(`${why}\nCần tải mô-đun AI tách người (~${AI.sizeMB}MB, chỉ tải 1 lần, sau đó dùng offline). Tải ngay?`)) return false;
   busy(true, 'Đang tải mô-đun AI… 0%');
   try {
-    await AI.install((f) => { $('#busy-text').textContent = `Đang tải mô-đun AI… ${Math.round(f * 100)}%`; });
+    await AI.install((f) => { busyText(`Đang tải mô-đun AI… ${Math.round(f * 100)}%`); });
     state.ai.installed = true; return true;
   } catch (e) { toast('Tải mô-đun AI thất bại: ' + e.message, 4000); return false; }
   finally { busy(false); }
@@ -1493,7 +1503,7 @@ async function needPoseAi(withSeg) {
   busy(true, 'Đang tải mô-đun AI… 0%');
   try {
     const steps = [!seg && AI.install, !pose && AIPose.install].filter(Boolean);
-    for (let i = 0; i < steps.length; i++) await steps[i]((f) => { $('#busy-text').textContent = `Đang tải mô-đun AI… ${Math.round((i + f) / steps.length * 100)}%`; });
+    for (let i = 0; i < steps.length; i++) await steps[i]((f) => { busyText(`Đang tải mô-đun AI… ${Math.round((i + f) / steps.length * 100)}%`); });
     if (!seg) state.ai.installed = true;
     return true;
   } catch (e) { toast('Tải mô-đun AI thất bại: ' + e.message, 4000); return false; }
@@ -2105,7 +2115,7 @@ function openSaveSheet() {
       mo = `${size.w}×${size.h} · H.264 High · ${Video.bitrateFor(30) / 1e6}–${Video.bitrateFor(60) / 1e6} Mbps · giữ số hình/giây (tối đa 60) · tiếng AAC giữ nguyên · ~${Math.max(1, Math.round(mb))}MB`;
     }
     const warn = (p.ratio && !ratioMatches(p.ratio) ? `<span class="export-warn">Sẽ đổi khung sang ${p.ratio}</span>` : '')
-      + (!video && upPlan(p) ? `<span class="export-up">✦ Phóng to AI → ${size.w}×${size.h}</span>` : '');
+      + (!video && upPlan(p) ? `<span class="export-up">${starSVG()}Phóng to AI → ${size.w}×${size.h}</span>` : '');
     b.innerHTML = `<span class="export-name">${p.ten}</span><span class="export-sub">${mo}</span>${warn}`;
     b.addEventListener('click', async () => {
       closeSaveSheet();
@@ -2243,7 +2253,7 @@ function refreshUpUI() {
   for (const c of $$('#up-modes .chip')) c.classList.toggle('active', c.dataset.up === state.up);
   const ib = $('#up-install');
   ib.hidden = state.upInstalled || state.up === 'off';
-  if (!ib.hidden) Up.sizeMB().then((mb) => { ib.textContent = `✦ Tải mô-đun phóng to AI (~${mb}MB) – 1 lần, dùng offline`; });
+  if (!ib.hidden) Up.sizeMB().then((mb) => { ib.innerHTML = starSVG() + `Tải mô-đun phóng to AI (~${mb}MB) – 1 lần, dùng offline`; });
   const note = $('#up-note');
   if (!state.full) { note.textContent = 'Áp khi lưu ảnh'; return; }
   const v = currentView('export'), w = Math.round(v.size[0]), h = Math.round(v.size[1]);
@@ -2256,7 +2266,7 @@ async function installUp() {
   if (state.busy) return;
   busy(true, 'Đang tải mô-đun phóng to… 0%');
   try {
-    await Up.install((f) => { $('#busy-text').textContent = `Đang tải mô-đun phóng to… ${Math.round(f * 100)}%`; });
+    await Up.install((f) => { busyText(`Đang tải mô-đun phóng to… ${Math.round(f * 100)}%`); });
     state.upInstalled = true; loupeKey = ''; toast('Đã tải xong mô-đun phóng to AI');
   } catch (e) { console.error(e); toast('Tải thất bại: ' + e.message, 4000); }
   finally { busy(false); refreshUpUI(); }
@@ -2334,7 +2344,7 @@ async function saveVideoNative(p) {
     const res = await nativeVideo.export({
       path, w, h, name, view: ev, adjust: effectiveAdjust(), lut, n: lut ? LUT_N : 0,
       intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0,
-    }, (f) => { $('#busy-text').textContent = `Đang xuất video… ${Math.round(f * 100)}%`; });
+    }, (f) => { busyText(`Đang xuất video… ${Math.round(f * 100)}%`); });
     if (res?.cancelled) { toast('Đã huỷ xuất video'); return true; }
     if (!res.saved && res.out) saveToGallery(res.out, name).catch((e) => toast('Lưu lỗi: ' + (e?.message || e), 4000));
     shareBin?.push({ path: res.path, name, mime: 'video/mp4' });
@@ -2367,7 +2377,7 @@ async function saveVideo(p) {
     const res = await Video.exportVideo(d, {
       w, h, srcScale: Math.min(1, Math.max(w / ev.size[0], h / ev.size[1])), signal: sig,
       render: (src) => { r.setImage(src, true); r.render(look); return off; },
-      onProgress: (f) => { $('#busy-text').textContent = `Đang xuất video… ${Math.round(f * 100)}%`; },
+      onProgress: (f) => { busyText(`Đang xuất video… ${Math.round(f * 100)}%`); },
     });
     r.gl.getExtension('WEBGL_lose_context')?.loseContext();
     if (!res) { toast('Đã huỷ xuất video'); return; }
@@ -2412,7 +2422,7 @@ async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
     const stp = studioParams();
     if (stp) r.setStudio(batch.items[batch.active].geo);
     r.render({ lutId: lr.lutId, region: lr.region, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(), view: v, outSRGB: social, focus: focusParams(), flashArea: flashArea(), skin: skinParams(), beauty: bp, studio: stp });
-    $('#busy-text').textContent = (idx ? `Ảnh ${idx}/${batch.items.length}: ` : '') + 'đang thu nhỏ & nén nét…';
+    busyText((idx ? `Ảnh ${idx}/${batch.items.length}: ` : '') + 'đang thu nhỏ & nén nét…');
     let jpg, src = off;
     if (upF) {   // AI ×4 trên vùng ảnh gốc, rồi thu nhỏ đúng cỡ xuất bằng bộ lọc sắc nét
       const c2 = document.createElement('canvas'); c2.width = rw; c2.height = rh;
@@ -2421,12 +2431,12 @@ async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
       busy(true, 'Đang phóng to AI…', () => { sig.cancel = true; });
       const big = await Up.upscale4(x2.getImageData(0, 0, rw, rh), (f) => {
         const el = (performance.now() - t0) / 1000, left = f > 0.02 ? el / f - el : 0;
-        $('#busy-text').textContent = (idx ? `Ảnh ${idx}/${batch.items.length}: ` : '') + `phóng to AI… ${Math.round(f * 100)}%` + (left > 3 ? ` · còn ~${Math.ceil(left)} giây` : '');
+        busyText((idx ? `Ảnh ${idx}/${batch.items.length}: ` : '') + `phóng to AI… ${Math.round(f * 100)}%` + (left > 3 ? ` · còn ~${Math.ceil(left)} giây` : ''));
       }, sig);
       busy(true, 'Đang thu nhỏ & nén nét…');
       const c4 = document.createElement('canvas'); c4.width = big.width; c4.height = big.height;
       c4.getContext('2d').putImageData(big, 0, 0); src = c4;
-      $('#busy-text').textContent = 'Đang thu nhỏ & nén nét…';
+      busyText('Đang thu nhỏ & nén nét…');
     }
     try { jpg = await encodeSharp(src, w, h, { quality: social ? 92 : 95 }); }
     catch (e) {   // dự phòng: bộ nén của trình duyệt
@@ -2666,7 +2676,7 @@ function buildBeauty() {
   const wrap = $('#beauty-chips');
   for (const t of BEAUTY) {
     const b = document.createElement('button');
-    b.className = 'chip'; b.type = 'button'; b.dataset.id = t.id; b.textContent = t.ten;
+    b.className = 'chip'; b.type = 'button'; b.dataset.id = t.id; b.innerHTML = (t.ai ? starSVG() : '') + t.ten;
     b.addEventListener('click', () => { state.beautyParam = t.id; if (t.id !== 'spot') state.beautyTap = false; refreshBeautyUI(); syncSpotMarks(); });
     wrap.appendChild(b);
   }
@@ -2727,7 +2737,7 @@ function refreshBeautyUI() {
   $('#beauty-note').textContent = note;
   const ib = $('#beauty-install');
   ib.hidden = state.faceInstalled || state.media === 'video';
-  if (!ib.hidden) Face.sizeMB().then((mb) => { ib.textContent = `✦ Tải mô-đun khuôn mặt (~${mb}MB) – 1 lần, dùng offline`; });
+  if (!ib.hidden) Face.sizeMB().then((mb) => { ib.innerHTML = starSVG() + `Tải mô-đun khuôn mặt (~${mb}MB) – 1 lần, dùng offline`; });
   const tap = $('#beauty-tap');
   tap.hidden = id !== 'spot' || !faceOf();
   tap.setAttribute('aria-pressed', String(state.beautyTap)); tap.classList.toggle('on', state.beautyTap);
@@ -2739,7 +2749,7 @@ async function installFace() {
   if (state.busy || state.faceInstalled) return;
   busy(true, 'Đang tải mô-đun khuôn mặt… 0%');
   try {
-    await Face.install((f) => { $('#busy-text').textContent = `Đang tải mô-đun khuôn mặt… ${Math.round(f * 100)}%`; });
+    await Face.install((f) => { busyText(`Đang tải mô-đun khuôn mặt… ${Math.round(f * 100)}%`); });
     state.faceInstalled = true; toast('Đã tải xong mô-đun khuôn mặt');
   } catch (e) { console.error(e); toast('Tải thất bại: ' + e.message, 4000); }
   finally { busy(false); refreshBeautyUI(); ensureFace(); }
@@ -2875,7 +2885,7 @@ function refreshBokehUI() {
   $('#bokeh-modes').hidden = !pick; $('#bokeh-params').hidden = pick;
   for (const c of $$('#bokeh-modes .chip')) c.classList.toggle('active', c.dataset.mode === b.mode);
   const mb = $('#bokeh-mode-btn');
-  mb.hidden = pick; mb.textContent = '✦ Ống kính';
+  mb.hidden = pick; mb.innerHTML = starSVG() + 'Ống kính';
   const wrap = $('#bokeh-params');
   if (wrap.dataset.set !== b.mode) {
     wrap.dataset.set = b.mode;

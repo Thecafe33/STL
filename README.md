@@ -3,7 +3,7 @@
 Web app (PWA) chỉnh màu ảnh **chạy offline hoàn toàn** trên Android, tối ưu cho ảnh từ Poco F9 Ultra / Redmi K100 Pro Max.
 Ảnh không bao giờ rời khỏi máy.
 
-## Tính năng (phiên bản 1.0)
+## Tính năng (phiên bản 1.1)
 - Mở ảnh JPG / PNG / WebP, tự nhận Display P3 hay sRGB
 - 3 bộ màu: **S1** (film nắng), **S2** (kiểu Classic Chrome – biển, tông xanh), **S3** (kiểu Classic Chrome – da người)
 - Thanh cường độ dạng vạch (kéo ngang, chạm đúp về 100%)
@@ -21,6 +21,8 @@ Web app (PWA) chỉnh màu ảnh **chạy offline hoàn toàn** trên Android, t
 4. Sau 1–2 phút, app có ở `https://thecafe33.github.io/STL/`
 5. Mở link bằng Chrome trên điện thoại → bấm **Cài app** ở màn hình đầu (hoặc menu ⋮ → **Cài đặt ứng dụng**)
 6. Giữ tay lên biểu tượng STL ở màn hình chính → **Chụp ảnh** để mở thẳng camera
+
+Trong app, `js/mark.js` vẽ lại dấu logo cho biểu tượng AI (sao 3 cánh), vòng chờ / tải (vòng xoay ngược chiều, vòng ngoài chạy theo %) và lớp phủ "AI đang xử lý" trên ảnh.
 
 Logo: quả cầu vòng xoắn + sao 3 cánh, nguồn `tools/logo/logo.html` → `node tools/logo/render.js` xuất lại icon web (`assets/icons/`) và icon/màn chờ Android (`android/app/src/main/res/`).
 
