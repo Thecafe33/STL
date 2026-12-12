@@ -45,15 +45,18 @@ export function createCamera(deps) {
   let sens = { pitch: null, roll: null, ok: false }, sensSign = 1, raf = 0, aiBusy = false, aiTimer = 0, lastLive = null, guideTab = 'mau';
   let lookId = null, gl = null, glCv = null, lutsIn = new Set(), drawer = null, free = 0, hintAt = 0, hintTxt = '', kS2 = null, thumbR = null, thumbBusy = false;
   // Nâng cao: một ô Màu (ngang, nhạt ↔ đậm) × Tông (dọc, sâu ↔ sáng mềm) + thanh cường độ bộ màu + nhiệt độ
-  let tune = { k: 100, tone: 0, color: 0, temp: 0, guard: true }, adv = false, pad = null, tempS = null, kS = null, capR = null, padT = 0;
+  let tune = { k: 100, tone: 0, color: 0, temp: 0, guard: true }, adv = false, txSel = 'soft', kS3 = null;
+  // Kết cấu (mịn da / toả sáng / hạt phim, 0..100) + tông da – chỉ là phép tính GPU trên khung hình, không chạy AI lúc chụp
+  let tex = { soft: 0, glow: 0, grain: 0 }, skin = { tone: 'off', k: 60 };
+  let pad = null, tempS = null, kS = null, capR = null, padT = 0;
   let autoT = { on: true, ex: 0, hi: 0, at: 0 }, meterCv = null;
   let timer = 0, countT = 0, caps = {}, af = { ev: 0, lock: false, t: 0 }, focusEl = null, countEl = null;
   // Bản Android: camera thuần (khung xem do Android vẽ phía sau trang) – xem js/native.js. Bản web: getUserMedia như cũ.
   const NC = deps.nativeCam || null;
   let nf = null, snapT = 0, ncOn = false, ncLook = undefined, offMeter = null;
-  try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); ratioI = s.ratioI || 0; grid = s.grid ?? true; poseId = s.poseId || null; lookId = s.lookId || null; adv = !!s.adv; autoT.on = s.auto ?? true; timer = [0, 3, 10].includes(s.timer) ? s.timer : 0; if (s.tune) { const o = s.tune; tune = { k: o.k ?? 100, tone: o.tone ?? 0, color: o.color ?? Math.round((o.sat || 0) / 0.6), temp: o.temp || 0, guard: o.guard ?? true }; } } catch { /* bỏ qua */ }
+  try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); ratioI = s.ratioI || 0; grid = s.grid ?? true; poseId = s.poseId || null; lookId = s.lookId || null; adv = !!s.adv; autoT.on = s.auto ?? true; timer = [0, 3, 10].includes(s.timer) ? s.timer : 0; if (s.tune) { const o = s.tune; tune = { k: o.k ?? 100, tone: o.tone ?? 0, color: o.color ?? Math.round((o.sat || 0) / 0.6), temp: o.temp || 0, guard: o.guard ?? true }; } if (s.tex) tex = { soft: +s.tex.soft || 0, glow: +s.tex.glow || 0, grain: +s.tex.grain || 0 }; if (s.skin?.tone) skin = { tone: s.skin.tone, k: s.skin.k ?? 60 }; } catch { /* bỏ qua */ }
   if (adv) drawer = 'adv';
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ratioI, grid, poseId, lookId, adv, tune, timer, auto: autoT.on })); } catch { /* bỏ qua */ } };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ratioI, grid, poseId, lookId, adv, tune, timer, auto: autoT.on, tex, skin })); } catch { /* bỏ qua */ } };
 
   const poses = () => deps.listPoses();
   const cur = () => poses().find((t) => t.id === poseId) || null;
@@ -96,6 +99,7 @@ export function createCamera(deps) {
           </div>
           <div class="cam-tmain">
           <button class="cam-chip" data-a="auto" aria-pressed="true" title="Tự nâng vùng giữa cho sáng như camera của máy, giữ chi tiết vùng sáng">☀ Sáng tự động</button>
+          <button class="cam-chip" data-a="tex" aria-pressed="false" title="Kết cấu: mịn da, toả sáng, hạt phim, tông da"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M8.5 10.5h.01M12 8.5h.01M15.5 10.5h.01M10 14h.01M14 14h.01M12 16.5h.01" stroke-width="2.6"/></svg><span>Kết cấu</span></button>
           <button class="cam-chip" data-a="adv" aria-pressed="false" title="Nâng cao: màu, tông, cường độ bộ màu, nhiệt độ"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="14.5" cy="9.5" r="2" fill="currentColor"/></svg><span>Nâng cao</span></button>
           </div>
         </div>
@@ -113,6 +117,16 @@ export function createCamera(deps) {
         <div class="cam-drawer" data-d="dang" aria-hidden="true">
           <div class="cam-strip cam-poses"></div>
         </div>
+          <div class="cam-drawer cam-tex" data-d="tex" aria-hidden="true">
+            <div class="cam-txs" role="tablist">
+              <button class="cam-tx" data-a="tx" data-k="soft" role="tab">Mịn da<b></b></button>
+              <button class="cam-tx" data-a="tx" data-k="glow" role="tab">Toả sáng<b></b></button>
+              <button class="cam-tx" data-a="tx" data-k="grain" role="tab">Hạt phim<b></b></button>
+              <button class="cam-tx" data-a="tx" data-k="skin" role="tab">Tông da<b></b></button>
+            </div>
+            <div class="cam-kr cam-txk"><div class="cam-k cam-k3" role="slider" tabindex="0" aria-label="Độ mạnh" aria-valuemin="0" aria-valuemax="100"><i></i></div><span class="cam-kv cam-kv3"></span></div>
+            <div class="cam-skins"></div>
+          </div>
           <div class="cam-drawer cam-adv" data-d="adv" aria-hidden="true">
             <div class="cam-adv-pad xy-pad" aria-label="Màu (ngang) và Tông (dọc)"><span class="xy-tag cam-adv-tag" hidden></span><i class="cam-ax cam-ax-x">Màu</i><i class="cam-ax cam-ax-y">Tông</i></div>
             <div class="cam-adv-side">
@@ -171,6 +185,9 @@ export function createCamera(deps) {
     else if (a === 'look') { setLook(b.dataset.id || null); }
     else if (a === 'auto') { autoT.on = !autoT.on; autoT.ex = autoT.hi = 0; save(); syncBtns(); setLook(lookId); }
     else if (a === 'adv') setDrawer(drawer === 'adv' ? null : 'adv');
+    else if (a === 'tex') setDrawer(drawer === 'tex' ? null : 'tex');
+    else if (a === 'tx') { txSel = b.dataset.k; syncTex(); }
+    else if (a === 'skin') { skin.tone = b.dataset.id; txSel = 'skin'; save(); syncTex(); setLook(lookId); }
     else if (a === 'guard') { tune.guard = !tune.guard; save(); syncAdv(); setLook(lookId); }
     else if (a === 'adv-reset') { tune = { k: 100, tone: 0, color: 0, temp: 0, guard: tune.guard }; save(); syncAdv(); setLook(lookId); }
   }
@@ -191,6 +208,7 @@ export function createCamera(deps) {
     pb.textContent = cur() ? (cur().ten || 'Dáng') : 'Dáng';
     root.querySelector('.cam-zoom').classList.toggle('dim', !!drawer);
     root.querySelector('[data-a="auto"]').setAttribute('aria-pressed', String(autoT.on));
+    root.querySelector('[data-a="tex"]').setAttribute('aria-pressed', String(drawer === 'tex' || texOn()));
     frame.classList.toggle('no-grid', !grid);
     video.classList.toggle('mirror', facing === 'user');
     root.querySelector('[data-a="lenses"]').hidden = !NC;
@@ -716,7 +734,13 @@ export function createCamera(deps) {
     gl.addLut(id, await deps.lut(id), deps.LUT_N); lutsIn.add(id);
   }
   /** Đang có chỉnh màu (bộ màu / sáng / nhiệt độ)? Có thì vẽ bằng WebGL, không thì hiện thẳng video cho nhẹ máy. */
-  const tuned = () => !!lookId || tune.tone !== 0 || tune.temp !== 0 || tune.color !== 0 || autoT.on;
+  const texOn = () => tex.soft > 0 || tex.glow > 0 || tex.grain > 0 || skinOpt() !== null;
+  const tuned = () => !!lookId || tune.tone !== 0 || tune.temp !== 0 || tune.color !== 0 || autoT.on || texOn();
+  /** Tông da cho bộ vẽ (đoán da theo màu, không AI) – cùng bảng tông với trình sửa. */
+  function skinOpt() {
+    const t = skin.tone !== 'off' && skin.k > 0 ? (deps.skinTones || []).find((x) => x.id === skin.tone && x.h != null) : null;
+    return t ? { k: skin.k / 100, h: t.h * Math.PI / 180, hk: t.hk, c: t.c, l: t.l, ai: false } : null;
+  }
   /** Tông (−100..100) → các chỉnh của bộ vẽ. Lên: sáng hơn, mở vùng tối, mềm. Xuống: tối hơn, vùng tối sâu, tương phản. */
   function toneAdjust(t) {
     if (t >= 0) return { exposure: 0.25 * t, shadows: 0.5 * t, highlights: -0.1 * t, contrast: -0.15 * t };
@@ -729,8 +753,8 @@ export function createCamera(deps) {
   }
   const renderOpts = () => ({
     lutId: lookId, intensity: lookId ? tune.k / 100 : 0,
-    adjust: deps.adjust(lookId, lookId ? tune.k / 100 : 0, baseAdjust()),
-    skinGuard: tune.guard ? 1 : 0,
+    adjust: { ...deps.adjust(lookId, lookId ? tune.k / 100 : 0, baseAdjust()), ...tex },
+    skinGuard: tune.guard ? 1 : 0, skin: skinOpt(),
     outSRGB: true,
   });
   // ---------- sáng tự động ----------
@@ -828,6 +852,7 @@ export function createCamera(deps) {
     const el = drawer && root.querySelector(drawer === 'mau' ? '.cam-looks .cam-look.on' : '.cam-poses .cam-pose.on');
     el?.scrollIntoView({ inline: 'center', block: 'nearest' });
     if (drawer === 'mau') drawThumbs();
+    if (drawer === 'tex') syncTex();
   }
   /** Nút chụp không bao giờ dời chỗ: ngăn kéo vừa khoảng trống dưới nút chụp thì mở ở đó,
    *  không vừa (máy tính bảng, khung dài) thì mở lên trên hàng công cụ, phủ mép dưới ảnh. */
@@ -848,6 +873,41 @@ export function createCamera(deps) {
     if (!kS2) kS2 = slider01(root.querySelector('.cam-k2'), { onInput: (v) => { tune.k = v; syncDk(); tuneLive(); }, onEnd: () => save() });
     kS2.set(lookId ? tune.k : 0);
     root.querySelector('.cam-kv2').textContent = lookId ? tune.k + '%' : '';
+  }
+  /** Ngăn Kết cấu: chọn mục (Mịn da / Toả sáng / Hạt phim / Tông da) → một thanh độ mạnh; dải màu da để chọn tông. */
+  function syncTex() {
+    if (!root) return;
+    const box = root.querySelector('.cam-skins');
+    if (!box.childElementCount) {
+      box.innerHTML = (deps.skinTones || []).map((t) => `<button class="cam-sk" data-a="skin" data-id="${t.id}">${t.sw ? `<i style="background:${t.sw}"></i>` : '<i class="off"></i>'}<span>${t.id === 'off' ? 'Không' : t.ten}</span></button>`).join('');
+    }
+    const val = (k) => (k === 'skin' ? (skin.tone !== 'off' ? skin.k : 0) : tex[k]);
+    for (const c of root.querySelectorAll('.cam-tx')) {
+      const k = c.dataset.k, v = val(k);
+      c.setAttribute('aria-selected', String(k === txSel));
+      c.querySelector('b').textContent = v > 0 ? String(v) : '';
+    }
+    for (const c of box.querySelectorAll('.cam-sk')) c.classList.toggle('on', c.dataset.id === skin.tone);
+    box.classList.toggle('show', txSel === 'skin');
+    if (!kS3) kS3 = slider01(root.querySelector('.cam-k3'), {
+      onInput: (v) => { if (txSel === 'skin') skin.k = v; else tex[txSel] = v; syncTexVals(); tuneLive(); },
+      onEnd: () => { save(); setLook(lookId); },
+      dbl: 0,
+    });
+    const off = txSel === 'skin' && skin.tone === 'off';
+    root.querySelector('.cam-k3').classList.toggle('off', off);
+    kS3.set(off ? 0 : txSel === 'skin' ? skin.k : tex[txSel]);
+    syncTexVals();
+    if (drawer === 'tex') fitDrawer();
+  }
+  function syncTexVals() {
+    const off = txSel === 'skin' && skin.tone === 'off';
+    root.querySelector('.cam-kv3').textContent = off ? '–' : String(txSel === 'skin' ? skin.k : tex[txSel]);
+    for (const c of root.querySelectorAll('.cam-tx')) {
+      const k = c.dataset.k, v = k === 'skin' ? (skin.tone !== 'off' ? skin.k : 0) : tex[k];
+      c.querySelector('b').textContent = v > 0 ? String(v) : '';
+    }
+    root.querySelector('[data-a="tex"]').setAttribute('aria-pressed', String(drawer === 'tex' || texOn()));
   }
   /** Ảnh xem trước của từng bộ màu, vẽ từ một khung hình đang thấy (một lần mỗi lần mở ngăn kéo). */
   async function drawThumbs() {
@@ -901,7 +961,7 @@ export function createCamera(deps) {
     const emit = (v) => { if (v === api.v) return; api.set(v); o.onInput(v); };
     host.addEventListener('pointerdown', (e) => {
       if (id !== null || host.classList.contains('off')) return; id = e.pointerId; host.setPointerCapture(id); e.preventDefault();
-      const now = performance.now(); if (now - last < 300) { last = 0; emit(100); o.onEnd(); return; } last = now;
+      const now = performance.now(); if (now - last < 300) { last = 0; emit(o.dbl ?? 100); o.onEnd(); return; } last = now;
       host.classList.add('active'); emit(val(e));
     });
     host.addEventListener('pointermove', (e) => { if (e.pointerId === id) emit(val(e)); });
@@ -944,7 +1004,10 @@ export function createCamera(deps) {
   async function pushNative() {
     if (!ncOn) return;
     const o = renderOpts(), a = o.adjust;
-    NC.params({ exposure: a.exposure, contrast: a.contrast, highlights: a.highlights, shadows: a.shadows, saturation: a.saturation, temperature: a.temperature, guard: o.skinGuard, k: o.intensity });
+    const sk = o.skin;
+    NC.params({ exposure: a.exposure, contrast: a.contrast, highlights: a.highlights, shadows: a.shadows, saturation: a.saturation, temperature: a.temperature, guard: o.skinGuard, k: o.intensity,
+      soft: a.soft || 0, glow: a.glow || 0, grain: a.grain || 0,
+      skinK: sk ? sk.k : 0, skinH: sk ? sk.h : 0, skinHk: sk ? sk.hk : 0, skinC: sk ? sk.c : 1, skinL: sk ? sk.l : 0 });
     if (ncLook !== lookId) {
       const id = lookId; ncLook = id;
       if (!id) { NC.setLook(null); return; }
@@ -986,7 +1049,7 @@ export function createCamera(deps) {
     if (shots.length) {
       const f = shots, a = baseAdjust(); shots = [];
       const r = (v) => Math.round(v || 0);
-      deps.onPhotos(f, { lookId, k: tune.k, adjust: { exposure: r(a.exposure), contrast: r(a.contrast), highlights: r(a.highlights), shadows: r(a.shadows), saturation: r(a.saturation), temperature: r(a.temperature) } });
+      deps.onPhotos(f, { lookId, k: tune.k, adjust: { exposure: r(a.exposure), contrast: r(a.contrast), highlights: r(a.highlights), shadows: r(a.shadows), saturation: r(a.saturation), temperature: r(a.temperature), ...tex }, skin: skinOpt() ? { ...skin } : null });
     }
   }
   function finish() { if (shots.length) close(); }

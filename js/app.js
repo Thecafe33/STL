@@ -159,7 +159,13 @@ const ADJUST = [
   { id: 'sun', label: 'Nắng', min: -100, max: 100 },
   { id: 'flash', label: 'Flash', min: -100, max: 100 },
   { id: 'sharpen', label: 'Làm nét', min: 0, max: 100 },
+  // kết cấu
+  { id: 'soft', label: 'Mịn da', min: 0, max: 100 },
+  { id: 'glow', label: 'Toả sáng', min: 0, max: 100 },
+  { id: 'grain', label: 'Hạt phim', min: 0, max: 100 },
 ];
+/** Mịn da dùng mặt nạ da của AI khi ảnh này đã được tách (không chạy AI mới chỉ vì mịn da nếu chưa cài mô-đun). */
+const softAI = () => state.media !== 'video' && !!(state.ai.weights && state.ai.forImage === state.full);
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -243,7 +249,7 @@ function commit(now = false) {
 function restore(i) {
   history.i = i;
   const s = JSON.parse(history.list[i]);
-  Object.assign(state, { lookId: s.lookId, intensity: s.intensity, adjust: s.adjust, geo: s.geo, bokeh: bokehFix(s.bokeh) || state.bokeh, skin: s.skin || { tone: 'off', k: 60 }, beauty: s.beauty || beautyDef(), spots: s.spots || spotsDef(), light: s.light || lightDef() });
+  Object.assign(state, { lookId: s.lookId, intensity: s.intensity, adjust: { ...DEFAULT_ADJUST, ...s.adjust }, geo: s.geo, bokeh: bokehFix(s.bokeh) || state.bokeh, skin: s.skin || { tone: 'off', k: 60 }, beauty: s.beauty || beautyDef(), spots: s.spots || spotsDef(), light: s.light || lightDef() });
   refreshAll(); updateHistoryButtons(); propagateShared();
 }
 function updateHistoryButtons() {
@@ -815,7 +821,7 @@ async function aiRunHere(light, onSeg) {
 async function ensureRegions() {
   const l = lookOf();
   if (state.media === 'video') return refreshAiNote();
-  const needSkin = state.skin.tone !== 'off';
+  const needSkin = state.skin.tone !== 'off' || (state.adjust.soft || 0) > 0;   // tông da / mịn da: tách da bằng mô-đun AI sẵn có
   if ((!l?.vung && !needSkin) || !state.preview) return refreshAiNote();
   if (!state.ai.installed) return refreshAiNote();
   // đã có mặt nạ; Gx7 cần thêm ánh sáng mà chưa có (lần trước chạy cho tông da) -> chạy lại
@@ -907,19 +913,19 @@ function selectAdjust(id) {
   state.adjustParam = id;
   const a = ADJUST.find((x) => x.id === id);
   $('#adjust-title').textContent = a.label;
-  dialA.configure({ min: a.min, max: a.max, value: state.adjust[id], def: 0 });
+  dialA.configure({ min: a.min, max: a.max, value: state.adjust[id] || 0, def: 0 });
   refreshAdjustUI();
 }
 function refreshAdjustUI() {
   for (const c of $$('#adjust-chips .knob')) {
-    const id = c.dataset.id, v = state.adjust[id], a = ADJUST.find((x) => x.id === id), on = id === state.adjustParam;
+    const id = c.dataset.id, v = state.adjust[id] || 0, a = ADJUST.find((x) => x.id === id), on = id === state.adjustParam;
     if (on && !c.classList.contains('active')) c.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
     c.classList.toggle('active', on);
     c.classList.toggle('changed', v !== 0);
     c.querySelector('.kv').textContent = a.min < 0 ? sign(v) : String(v);
     setKnob(c, v, a.min, a.max);
   }
-  showValue($('#adjust-value'), sign(state.adjust[state.adjustParam]));
+  showValue($('#adjust-value'), sign(state.adjust[state.adjustParam] || 0));
   $('#btn-cmp-one').disabled = !state.adjust[state.adjustParam];
   padSync();
 }
@@ -1608,13 +1614,15 @@ function initCamera() {
       const look = t.lookId && state.looks.some((l) => l.id === t.lookId) ? t.lookId : null;
       if (look) state.intensity[look] = t.k ?? 100;
       for (const [k, v] of Object.entries(t.adjust || {})) state.adjust[k] = Math.max(-100, Math.min(100, v || 0));
+      if (t.skin && SKIN_TONES.some((x) => x.id === t.skin.tone)) state.skin = { tone: t.skin.tone, k: t.skin.k ?? 60 };
       state.lookId = look; refreshAll(); commit(true);
+      if (state.skin.tone !== 'off' || state.adjust.soft > 0) ensureRegions();
     },
     looks: () => state.looks.filter((l) => !l.adaptive && !l.temp),
     lut: async (id) => { await lutsReady; return lutData(state.looks.find((l) => l.id === id)); },
     get LUT_N() { return LUT_N; },
     adjust: (id, k, base) => ({ ...effectiveAdjust(id, k, { ...DEFAULT_ADJUST, ...base }), sharpen: 0 }),
-    Renderer, DEFAULT_ADJUST, XYPad, TempSlider,
+    Renderer, DEFAULT_ADJUST, XYPad, TempSlider, skinTones: SKIN_TONES,
     save: (blob, name) => download(blob, name), savePlace: SAVE_PLACE, nativeCam,
     toast,
   });
@@ -1844,7 +1852,7 @@ function renderNow() {
       focus: orig || state.tab === 'tab-crop' || state.cmpOne === 'bokeh' ? null : focusParams(), flashArea: flashArea(),
       skin: orig || state.cmpOne === 'skin' ? null : skinParams(),
       beauty: orig || state.cmpOne === 'beauty' ? null : beautyParams(),
-      studio: orig || state.cmpOne === 'light' ? null : studioParams(),
+      studio: orig || state.cmpOne === 'light' ? null : studioParams(), softAI: softAI(),
     });
     // nút so sánh từng phần: chỉ bật khi phần đó đang có tác dụng
     $('#btn-cmp-one').disabled = !state.adjust[state.adjustParam];
@@ -2375,10 +2383,11 @@ async function saveVideo(p) {
     if (d.audio && !d.aIsAac) toast('Âm thanh không phải AAC – video xuất ra sẽ không có tiếng', 4000);
     const { w, h } = videoOutSize(p), ev = currentView('export');
     const off = new OffscreenCanvas(w, h), r = await exportRenderer(off);
+    let vSeed = 0;
     const look = { lutId: state.lookId, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(), view: ev, outSRGB: true };
     const res = await Video.exportVideo(d, {
       w, h, srcScale: Math.min(1, Math.max(w / ev.size[0], h / ev.size[1])), signal: sig,
-      render: (src) => { r.setImage(src, true); r.render(look); return off; },
+      render: (src) => { r.setImage(src, true); r.render({ ...look, seed: ++vSeed }); return off; },   // hạt phim đổi theo từng khung
       onProgress: (f) => { busyText(`Đang xuất video… ${Math.round(f * 100)}%`); },
     });
     r.gl.getExtension('WEBGL_lose_context')?.loseContext();
@@ -2408,7 +2417,7 @@ async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
     if (state.lookId) r.addLut(state.lookId, await lutData(state.looks.find((l) => l.id === state.lookId)), LUT_N);
     const lr = state.lookId ? lookRender() : { lutId: null, region: null };
     const sp = skinParams();
-    if (sp?.ai && !lr.region) r.setMask(state.ai.weights.data, state.ai.weights.w, state.ai.weights.h);
+    if ((sp?.ai || (softAI() && effectiveAdjust().soft > 0)) && !lr.region) r.setMask(state.ai.weights.data, state.ai.weights.w, state.ai.weights.h);
     if (lr.region) {
       const l = lookOf();
       r.addLut(lr.lutId, await lutData({ id: lr.lutId, file: l.vung.lut }), LUT_N);
@@ -2423,7 +2432,7 @@ async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
     const bp = beautyParams(); if (bp) r.setFace(faceOf());
     const stp = studioParams();
     if (stp) r.setStudio(batch.items[batch.active].geo);
-    r.render({ lutId: lr.lutId, region: lr.region, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(), view: v, outSRGB: social, focus: focusParams(), flashArea: flashArea(), skin: skinParams(), beauty: bp, studio: stp });
+    r.render({ lutId: lr.lutId, region: lr.region, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(), view: v, outSRGB: social, focus: focusParams(), flashArea: flashArea(), skin: skinParams(), beauty: bp, studio: stp, softAI: softAI() });
     busyText((idx ? `Ảnh ${idx}/${batch.items.length}: ` : '') + 'đang thu nhỏ & nén nét…');
     let jpg, src = off;
     if (upF) {   // AI ×4 trên vùng ảnh gốc, rồi thu nhỏ đúng cỡ xuất bằng bộ lọc sắc nét
@@ -3283,7 +3292,7 @@ async function main() {
     min: -100, max: 100, value: 0, def: 0,
     onInput: (v) => { state.adjust[state.adjustParam] = v; refreshAdjustUI(); draw(); renderThumbs(150); },
   });
-  dialA.onEnd = () => commit();
+  dialA.onEnd = () => { commit(); if (state.adjustParam === 'soft' && state.adjust.soft > 0) ensureRegions(); };
   dialS = new Dial($('#dial-straighten'), { min: -90, max: 90, value: 0, def: 0, ppu: 7, onInput: onStraighten });
   dialS.onEnd = () => commit();
 

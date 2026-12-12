@@ -16,6 +16,19 @@ vec3 eotf(vec3 v) { v = max(v, 0.0); return mix(v / 12.92, pow((v + 0.055) / 1.0
 vec3 oetf(vec3 v) { v = clamp(v, 0.0, 1.0); return mix(v * 12.92, 1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, v)); }
 `;
 
+// Hạt phim (dùng chung cho bản Android – StlCameraPlugin.java chép y hệt): trả về nhiễu ~ độ lệch chuẩn 1.
+// cell = cỡ hạt tính bằng điểm ảnh đang vẽ; < 1 nghĩa là mỗi điểm ảnh gộp nhiều hạt -> biên độ giảm theo cell.
+const GRAIN = `
+float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float grainN(vec2 px, float cell) {
+  if (cell <= 1.0) return (hash12(px) + hash12(px + 17.31) - 1.0) * 2.45 * max(cell, 0.15);
+  vec2 g = px / cell, i = floor(g), f = fract(g);
+  f = f * f * (3.0 - 2.0 * f);
+  float v = mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y);
+  return (v - 0.5) * 5.2;
+}
+`;
+
 const FRAG1 = `#version 300 es
 precision highp float;
 precision highp sampler3D;
@@ -37,6 +50,7 @@ uniform float uSkinGuard;      // giữ màu da khi đổi nhiệt độ / độ
 uniform float uSkinK;          // cường độ 0..1 (0 = tắt)
 uniform vec4 uSkinT;           // (sắc đích rad, tỉ lệ kéo sắc, hệ số độ đậm, cộng độ sáng)
 uniform bool uSkinAI;          // có mặt nạ da của AI (kênh R của uMask)
+uniform int uSoftOn;           // mịn da (kết cấu): 0 tắt · 1 đoán da theo màu · 2 dùng mặt nạ da AI – ghi trọng số da vào outLight.b
 uniform float uLutSize, uIntensity;
 uniform bool uHasLut, uSrcSRGB;
 // hình học: vùng hiển thị trong hệ toạ độ ảnh đã xoay 90°/lật (gốc ở tâm ảnh, đơn vị pixel ảnh gốc)
@@ -306,6 +320,15 @@ void main() {
     coc = zoneG * (fr ? uDepthFB.x : uDepthFB.y);
   }
   if (vUv.x < uSplit) { outColor = vec4(c, 0.0); return; }
+  if (uSoftOn > 0) {
+    // trọng số da (theo ảnh vào, trước khi chỉnh màu) cho mịn da ở lượt 2
+    vec3 lab0 = toLab(eotf(c));
+    float C0 = length(lab0.yz), d0 = mod(atan(lab0.z, lab0.y) - 0.873 + 3.14159265, 6.2831853) - 3.14159265;
+    float sw = uSoftOn == 2
+      ? texture(uMask, n).r * exp(-pow(d0 / 0.9, 2.0))
+      : exp(-pow(d0 / 0.42, 2.0)) * smoothstep(0.015, 0.035, C0) * (1.0 - smoothstep(0.13, 0.19, C0));
+    outLight.b = sw * smoothstep(0.18, 0.32, lab0.x) * (1.0 - smoothstep(0.94, 0.99, lab0.x));
+  }
 
   // --- chỉnh cơ bản ---
   // giữ màu da: vùng có sắc da (tính trên ảnh vào) không bị đổi nhiệt độ / độ đậm
@@ -450,6 +473,9 @@ uniform vec4 uSm;              // làm mịn giữ cạnh (da, áo, tóc, nền)
 uniform sampler2D uLightTex;
 uniform bool uLightOn;
 uniform float uDetLod1, uDetLod2;
+uniform float uSoft, uSoftLod1, uSoftLod2;   // mịn da (kết cấu): trọng số da ở uLightTex.b
+uniform float uGlow, uGlowLod1, uGlowLod2;   // toả sáng: vùng sáng loang nhẹ như kính lọc khuếch tán
+uniform float uGrain, uGrainCell, uGrainSeed; // hạt phim: cỡ hạt theo điểm ảnh màn hình
 float blurL(float lod, vec2 uv) {
   vec2 o = uTexel * exp2(lod); vec3 Yw = vec3(0.2290, 0.6917, 0.0793);
   return dot(textureLod(uTex, uv, lod).rgb, Yw) * 0.4
@@ -463,6 +489,7 @@ vec3 p3ToSrgb(vec3 l) {
               dot(vec3(-0.042057, 1.042057, 0.0), l),
               dot(vec3(-0.019638, -0.078636, 1.098274), l));
 }
+${GRAIN}
 void main() {
   vec2 uv = vec2(vUv.x, 1.0 - vUv.y); // texture trung gian lưu theo chiều GL
   vec4 c4 = textureLod(uTex, uv, 0.0);
@@ -485,6 +512,16 @@ void main() {
       vec4 lt = textureLod(uLightTex, uv, 0.0);
       vec3 lin = eotf(c) * exp2((lt.r - 0.5) * 8.0) + lt.g / 10.0 * vec3(1.0, 0.93, 0.85);
       c = oetf(clamp(lin, 0.0, 1.0));
+    }
+  }
+  // mịn da: bớt chi tiết biên độ nhỏ (lỗ chân lông, loang lổ) trên da, giữ cạnh lớn – không làm nhoè
+  if (uSoft > 0.0 && vUv.x >= uSplit) {
+    float sk = textureLod(uLightTex, uv, 0.0).b * uSoft;
+    if (sk > 0.002) {
+      float L = dot(c, vec3(0.2290, 0.6917, 0.0793));
+      float d1 = L - blurL(uSoftLod1, uv), d2 = L - blurL(uSoftLod2, uv);
+      float Ln = L - sk * (0.9 * d1 * exp(-(d1 * d1) / (0.045 * 0.045)) + 0.55 * d2 * exp(-(d2 * d2) / (0.06 * 0.06)));
+      c = clamp(c * (clamp(Ln, 0.0, 1.0) / max(L, 1e-4)), 0.0, 1.0);
     }
   }
   // nắng: theo độ sáng TRUNG BÌNH VÙNG (bán kính lớn) – vùng vừa (mặt đất, cỏ, hoa) sáng lên + ấm nhẹ,
@@ -524,11 +561,28 @@ void main() {
     float d = dot(c - b, vec3(0.2290, 0.6917, 0.0793)); // chỉ làm nét độ sáng, không sinh viền màu
     c = clamp(c + sharpZone * uSharpen * d, 0.0, 1.0);
   }
+  // toả sáng: phần sáng loang ra quanh nó (2 bán kính), tương phản dịu đi một chút – tính trong ánh sáng tuyến tính
+  if (uGlow > 0.0 && vUv.x >= uSplit) {
+    vec3 lin = eotf(c);
+    vec3 b1 = eotf(textureLod(uTex, uv, uGlowLod1).rgb), b2 = eotf(textureLod(uTex, uv, uGlowLod2).rgb);
+    vec3 Yw = vec3(0.2290, 0.6917, 0.0793);
+    vec3 hl = b1 * smoothstep(0.35, 0.95, dot(b1, Yw)) * 0.45 + b2 * smoothstep(0.3, 0.9, dot(b2, Yw)) * 0.55;
+    lin = mix(lin, lin * 0.9 + b2 * 0.1, uGlow * 0.6) + hl * uGlow * 0.55;
+    lin = lin * (1.0 + 0.35 * uGlow) / (1.0 + 0.35 * uGlow * lin);   // vai mềm: 1 vẫn là 1, không cháy
+    c = oetf(clamp(lin, 0.0, 1.0));
+  }
+  // hạt phim: nhiễu độ sáng, rõ nhất ở vùng trung tính; ảnh nhỏ hơn cỡ hạt thì hạt mịn lại (trung bình nhiều hạt)
+  if (uGrain > 0.0 && vUv.x >= uSplit) {
+    float L = dot(c, vec3(0.2290, 0.6917, 0.0793));
+    float g = grainN(gl_FragCoord.xy + uGrainSeed * vec2(37.0, 91.0), uGrainCell);
+    float amp = uGrain * 0.06 * (0.3 + 2.8 * L * (1.0 - L));
+    c = clamp(c + g * amp, 0.0, 1.0);
+  }
   if (uOutSRGB) c = oetf(p3ToSrgb(eotf(c)));
   outColor = vec4(c, 1.0);
 }`;
 
-export const DEFAULT_ADJUST = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, temperature: 0, clarity: 0, sun: 0, flash: 0, sharpen: 0 };
+export const DEFAULT_ADJUST = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, temperature: 0, clarity: 0, sun: 0, flash: 0, sharpen: 0, soft: 0, glow: 0, grain: 0 };
 
 const FACE_TEX = ['m1', 'm2', 'm3', 'low', 'fill', 'ref'];   // mặt nạ khuôn mặt (js/ai/face.js) → ô texture 6..11
 const FACE_UNI = ['uFaceM1', 'uFaceM2', 'uFaceM3', 'uFaceLow', 'uFaceFill', 'uFaceRef'];
@@ -545,14 +599,15 @@ export class Renderer {
     this.maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     this.p1 = this.#program(FRAG1, ['uImage', 'uLut', 'uLutSize', 'uIntensity', 'uHasLut', 'uSrcSRGB', 'uOrigin', 'uSize', 'uOriSize', 'uTheta', 'uK', 'uFlip', 'uBg',
       'uExposure', 'uContrast', 'uHighlights', 'uShadows', 'uSaturation', 'uTemp', 'uSplit', 'uFlash', 'uFlashC', 'uFlashR',
-      'uFocusMode', 'uDepth', 'uFocusDepth', 'uLensLim', 'uLensRamp', 'uDepthFB', 'uZone', 'uMask', 'uCurves', 'uRegion', 'uLight', 'uLightOn', 'uSkinK', 'uSkinT', 'uSkinAI', 'uSkinGuard',
+      'uFocusMode', 'uDepth', 'uFocusDepth', 'uLensLim', 'uLensRamp', 'uDepthFB', 'uZone', 'uMask', 'uCurves', 'uRegion', 'uLight', 'uLightOn', 'uSkinK', 'uSkinT', 'uSkinAI', 'uSkinGuard', 'uSoftOn',
       'uFace', 'uFaceRect', 'uFaceM1', 'uFaceM2', 'uFaceM3', 'uFaceLow', 'uFaceFill', 'uFaceRef', 'uImgAsp', 'uSmallR', 'uSmooth', 'uUnder', 'uBrow', 'uTeeth', 'uEyes',
       'uLipK', 'uLipGloss', 'uLipL', 'uBlushK', 'uLipLab', 'uBlushLab', 'uSpotT', 'uBeard', 'uSpotN', 'uSpot',
       'uStudio', 'uGeo', 'uGeo2', 'uLDir', 'uLK', 'uLK2', 'uLK3', 'uLSpot', 'uLBg', 'uHeadN', 'uHead', 'uHeadA', 'uAsp']);
     this.pb = this.#program(FRAGB, ['uSrc', 'uTexel', 'uRadius', 'uBoost']);
     this.depthTex = null;
     this.p2 = this.#program(FRAG2, ['uTex', 'uTexel', 'uSharpen', 'uOutSRGB', 'uSplit', 'uClarity', 'uClarityLod', 'uSun', 'uSunLod',
-      'uRegionTex', 'uRegionDetail', 'uDet1', 'uDet2', 'uDetLod1', 'uDetLod2', 'uSm', 'uLightTex', 'uLightOn']);
+      'uRegionTex', 'uRegionDetail', 'uDet1', 'uDet2', 'uDetLod1', 'uDetLod2', 'uSm', 'uLightTex', 'uLightOn',
+      'uSoft', 'uSoftLod1', 'uSoftLod2', 'uGlow', 'uGlowLod1', 'uGlowLod2', 'uGrain', 'uGrainCell', 'uGrainSeed']);
     this.maskTex = null; this.curves = new Map();
     this.#quad();
     this.imageTex = null;
@@ -769,7 +824,7 @@ export class Renderer {
   /**
    * studio (ánh sáng): { dir [x, y, z], k [4], k2 [4], k3 [4], spot [4], bg [4], heads [{cx, cy, rx, ry, a}] } – xem uniform uLK*
    */
-  render({ lutId = null, intensity = 1, adjust = DEFAULT_ADJUST, view, outSRGB, bg = [0, 0, 0], split = -1, focus = null, flashArea = null, region = null, skin = null, skinGuard = 0, beauty = null, studio = null }) {
+  render({ lutId = null, intensity = 1, adjust = DEFAULT_ADJUST, view, outSRGB, bg = [0, 0, 0], split = -1, focus = null, flashArea = null, region = null, skin = null, skinGuard = 0, beauty = null, studio = null, softAI = false, seed = 0 }) {
     const gl = this.gl;
     if (!this.imageTex || !view) return;
     const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
@@ -820,7 +875,9 @@ export class Renderer {
     const regionOn = !!(region && lut && this.maskTex && this.curves.get(region.curvesId));
     gl.uniform1i(u.uRegion, regionOn ? 1 : 0);
     const skinAI = !!(skin && skin.ai && this.maskTex);
-    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, regionOn || skinAI ? this.maskTex : null); gl.uniform1i(u.uMask, 3);
+    const soft = Math.max(0, (adjust.soft || 0) / 100), softM = soft > 0 && softAI && !!this.maskTex;
+    gl.uniform1i(u.uSoftOn, soft > 0 ? (softM ? 2 : 1) : 0);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, regionOn || skinAI || softM ? this.maskTex : null); gl.uniform1i(u.uMask, 3);
     gl.uniform1f(u.uSkinK, skin ? skin.k : 0);
     gl.uniform1f(u.uSkinGuard, skinGuard);
     gl.uniform1i(u.uSkinAI, skinAI ? 1 : 0);
@@ -856,7 +913,23 @@ export class Renderer {
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, srcTex); gl.uniform1i(this.p2.u.uTex, 0);
     const clarity = (adjust.clarity || 0) / 100;
     const sun = (adjust.sun || 0) / 100;
-    if (clarity !== 0 || sun !== 0) gl.generateMipmap(gl.TEXTURE_2D);
+    const glow = Math.max(0, (adjust.glow || 0) / 100), grain = Math.max(0, (adjust.grain || 0) / 100);
+    if (clarity !== 0 || sun !== 0 || glow > 0 || soft > 0) gl.generateMipmap(gl.TEXTURE_2D);
+    {
+      // bán kính theo cạnh của ẢNH đang thấy (không theo khung) -> xem trước và ảnh xuất trông như nhau
+      const L = Math.log2, H = Math.max(w, h), S = Math.min(w, h);
+      gl.uniform1f(this.p2.u.uSoft, soft);
+      gl.uniform1f(this.p2.u.uSoftLod1, Math.max(0, L(0.0035 * H * 1.5)));
+      gl.uniform1f(this.p2.u.uSoftLod2, Math.max(0, L(0.011 * H * 1.5)));
+      gl.uniform1f(this.p2.u.uGlow, glow);
+      gl.uniform1f(this.p2.u.uGlowLod1, Math.max(0, L(0.012 * S * 1.5)));
+      gl.uniform1f(this.p2.u.uGlowLod2, Math.max(0, L(0.035 * S * 1.5)));
+      gl.uniform1f(this.p2.u.uGrain, grain);
+      // cỡ hạt ~ 1/1100 cạnh ngắn của ảnh gốc (tối thiểu 1.2 điểm ảnh gốc), đổi sang điểm ảnh đang vẽ
+      const ori = Math.min(view.ori[0], view.ori[1]), pxPer = w / view.size[0];
+      gl.uniform1f(this.p2.u.uGrainCell, Math.max(1.2, ori / 1100) * pxPer);
+      gl.uniform1f(this.p2.u.uGrainSeed, seed % 97);
+    }
     gl.uniform1f(this.p2.u.uSun, sun);
     gl.uniform1f(this.p2.u.uSunLod, Math.max(0, Math.log2(0.08 * Math.min(w, h) * 1.5))); // ~8% cạnh ngắn
     // bán kính làm mờ ~2% cạnh ngắn -> cùng cảm giác ở ảnh xem trước và ảnh xuất
