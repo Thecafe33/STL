@@ -422,6 +422,7 @@ public class StlCameraPlugin extends Plugin {
             r.pSkinHk = call.getFloat("skinHk", 0f);
             r.pSkinC = call.getFloat("skinC", 1f);
             r.pSkinL = call.getFloat("skinL", 0f);
+            r.pBase = call.getFloat("base", 0f) / 100f;
             glView.requestRender();
         }
         call.resolve();
@@ -567,8 +568,8 @@ public class StlCameraPlugin extends Plugin {
         final boolean apply = Boolean.TRUE.equals(call.getBoolean("apply", false));
         final String name = call.getString("name", "STL_" + System.currentTimeMillis() + ".jpg");
         final CamRenderer r = renderer;
-        final float[] prm = r == null ? new float[] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0 } : new float[] { r.pExposure, r.pContrast, r.pHighlights, r.pShadows, r.pSaturation, r.pTemp, r.pGuard, r.pIntensity,
-            r.pSoft, r.pGlow, r.pGrain, r.pSkinK, r.pSkinH, r.pSkinHk, r.pSkinC, r.pSkinL };
+        final float[] prm = r == null ? new float[] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0 } : new float[] { r.pExposure, r.pContrast, r.pHighlights, r.pShadows, r.pSaturation, r.pTemp, r.pGuard, r.pIntensity,
+            r.pSoft, r.pGlow, r.pGrain, r.pSkinK, r.pSkinH, r.pSkinHk, r.pSkinC, r.pSkinL, r.pBase };
         final byte[] lb = lutBytes;
         final int ln = lutN;
         if (capExec == null) capExec = Executors.newSingleThreadExecutor();
@@ -605,6 +606,27 @@ public class StlCameraPlugin extends Plugin {
                 }
             }
         );
+    }
+
+    /** Thêm EXIF Software = "STL 1.4.0" (như tagStl trong js/image-io.js) để trình sửa nhận ra ảnh đã có tông nền + bộ màu. */
+    static byte[] tagStl(byte[] j) {
+        if (j.length < 4 || (j[0] & 0xff) != 0xff || (j[1] & 0xff) != 0xd8) return j;
+        byte[] txt = "STL 1.4.0\0".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        ByteBuffer t = ByteBuffer.allocate(26 + txt.length).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        t.put(new byte[] { 0x49, 0x49, 0x2a, 0x00 }).putInt(8).putShort((short) 1);
+        t.putShort((short) 0x0131).putShort((short) 2).putInt(txt.length).putInt(26).putInt(0).put(txt);
+        byte[] tiff = t.array();
+        int len = 2 + 6 + tiff.length;
+        int at = ((j[2] & 0xff) == 0xff && (j[3] & 0xff) == 0xe0) ? 4 + (((j[4] & 0xff) << 8) | (j[5] & 0xff)) : 2;
+        byte[] o = new byte[j.length + 2 + len];
+        System.arraycopy(j, 0, o, 0, at);
+        int p = at;
+        o[p++] = (byte) 0xff; o[p++] = (byte) 0xe1; o[p++] = (byte) (len >> 8); o[p++] = (byte) len;
+        o[p++] = 'E'; o[p++] = 'x'; o[p++] = 'i'; o[p++] = 'f'; o[p++] = 0; o[p++] = 0;
+        System.arraycopy(tiff, 0, o, p, tiff.length);
+        p += tiff.length;
+        System.arraycopy(j, at, o, p, j.length - at);
+        return o;
     }
 
     private void process(PluginCall call, byte[] jpg, int rot, double aspect, boolean mir, boolean apply, String name, float[] prm, byte[] lb, int ln) {
@@ -664,6 +686,7 @@ public class StlCameraPlugin extends Plugin {
                 ByteArrayOutputStream bs = new ByteArrayOutputStream(1 << 22);
                 out.compress(Bitmap.CompressFormat.JPEG, 95, bs);
                 enc = bs.toByteArray();
+                if (out != up) enc = tagStl(enc);
             }
             boolean saved = false;
             if (Build.VERSION.SDK_INT >= 29) {
@@ -808,6 +831,7 @@ public class StlCameraPlugin extends Plugin {
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uGrainCell"), Math.max(1.2f, Math.min(W, H) / 1100f));
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uSkinK"), prm.length > 11 ? prm[11] : 0f);
             if (prm.length > 15) GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uSkinT"), prm[12], prm[13], prm[14], prm[15]);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uBase"), prm.length > 16 ? prm[16] : 0f);
             FloatBuffer q = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
             q.put(new float[] { -1, -1, 1, -1, -1, 1, 1, 1 }).position(0);
             int aPos = GLES20.glGetAttribLocation(prog, "aPos");
@@ -1023,6 +1047,7 @@ public class StlCameraPlugin extends Plugin {
         volatile int rotation = 90, extra = 0, bufW = 4, bufH = 3;
         volatile int rx, ry, rw, rh;
         volatile boolean mirror;
+        volatile float pBase;
         volatile float pExposure, pContrast, pHighlights, pShadows, pSaturation, pTemp, pGuard, pIntensity;
         volatile float pSoft, pGlow, pGrain, pSkinK, pSkinH, pSkinHk, pSkinC = 1f, pSkinL;
         // ảnh nhỏ cho mịn da / toả sáng: S1 cạnh dài 480, S2 cạnh dài 120 (theo hướng bộ đệm camera) – chỉ vẽ khi đang bật
@@ -1043,7 +1068,7 @@ public class StlCameraPlugin extends Plugin {
             "uniform mat4 uST; uniform vec4 uCrop; uniform float uRot, uMirror, uN, uHasLut;\n" +
             "uniform float uExposure, uContrast, uHighlights, uShadows, uSaturation, uTemp, uSkinGuard, uIntensity;\n" +
             "uniform sampler2D uS1, uS2; uniform mat4 uSST; uniform vec2 uT1, uT2;\n" +
-            "uniform float uSoft, uGlow, uGrain, uGrainCell, uSkinK; uniform vec4 uSkinT;\n" +
+            "uniform float uSoft, uGlow, uGrain, uGrainCell, uSkinK, uBase; uniform vec4 uSkinT;\n" +
             "vec3 eotf(vec3 v){ v = max(v, 0.0); return mix(v / 12.92, pow((v + 0.055) / 1.055, vec3(2.4)), step(0.04045, v)); }\n" +
             "vec3 oetf(vec3 v){ v = clamp(v, 0.0, 1.0); return mix(v * 12.92, 1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, v)); }\n" +
             "vec3 srgbToP3(vec3 l){ return vec3(dot(vec3(0.822462, 0.177538, 0.0), l), dot(vec3(0.033194, 0.966806, 0.0), l), dot(vec3(0.017083, 0.072397, 0.910520), l)); }\n" +
@@ -1061,6 +1086,11 @@ public class StlCameraPlugin extends Plugin {
             "  vec2 g = px / cell; vec2 i = floor(g); vec2 f = fract(g); f = f * f * (3.0 - 2.0 * f);\n" +
             "  float v = mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y);\n" +
             "  return (v - 0.5) * 5.2; }\n" +
+            // tông nền: chép y hệt BASE trong js/gl.js
+            "vec3 baseTone(vec3 c, float k){ float L = luma(c); float Lb = 1.0 - pow(max(1.0 - L, 0.0), 1.0 + 0.3 * k);\n" +
+            "  Lb += (Lb * Lb * (3.0 - 2.0 * Lb) - Lb) * 0.22 * k; c *= Lb / max(L, 1e-4);\n" +
+            "  float L2 = luma(c); float ch = max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b);\n" +
+            "  return clamp(L2 + (c - L2) * (1.0 + 0.25 * k * (1.0 - smoothstep(0.2, 0.6, ch))), 0.0, 1.0); }\n" +
             "vec3 s5(sampler2D t, vec2 p, vec2 o){ return texture2D(t, p).rgb * 0.4 + (texture2D(t, p + vec2(o.x, 0.0)).rgb + texture2D(t, p - vec2(o.x, 0.0)).rgb\n" +
             "  + texture2D(t, p + vec2(0.0, o.y)).rgb + texture2D(t, p - vec2(0.0, o.y)).rgb) * 0.15; }\n" +
             "vec3 lut(vec3 c){ float n = uN; float b = clamp(c.b, 0.0, 1.0) * (n - 1.0); float b0 = floor(b); float b1 = min(b0 + 1.0, n - 1.0);\n" +
@@ -1071,6 +1101,7 @@ public class StlCameraPlugin extends Plugin {
             "  if (uRot < 45.0) b = u; else if (uRot < 135.0) b = vec2(u.y, 1.0 - u.x); else if (uRot < 225.0) b = 1.0 - u; else b = vec2(1.0 - u.y, u.x);\n" +
             "  vec2 t = (uST * vec4(b.x, 1.0 - b.y, 0.0, 1.0)).xy;\n" +
             "  vec3 raw = texture2D(uCam, t).rgb; vec3 c = oetf(srgbToP3(eotf(raw)));\n" +
+            "  if (uBase > 0.0) c = baseTone(c, uBase);\n" +
             "  vec2 sp = (uSST * vec4(b.x, 1.0 - b.y, 0.0, 1.0)).xy;\n" +
             // mịn da: đoán da theo màu, bớt chi tiết biên độ nhỏ (so với ảnh nhỏ S1/S2), giữ cạnh lớn
             "  if (uSoft > 0.0) {\n" +
@@ -1223,6 +1254,7 @@ public class StlCameraPlugin extends Plugin {
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uGrainCell"), Math.max(0.5f, Math.min(rw, rh) / 1100f));
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uSkinK"), pSkinK);
             GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uSkinT"), pSkinH, pSkinHk, pSkinC, pSkinL);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uBase"), pBase);
             int aPos = GLES20.glGetAttribLocation(prog, "aPos");
             GLES20.glEnableVertexAttribArray(aPos);
             GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 0, quad);

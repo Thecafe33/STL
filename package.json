@@ -1,7 +1,7 @@
 {
   "name": "stl",
   "private": true,
-  "version": "1.3.1",
+  "version": "1.4.0",
   "description": "STL – See The Light (bản Android bọc bằng Capacitor)",
   "scripts": {
     "build:www": "node tools/build-www.mjs",

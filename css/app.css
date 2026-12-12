@@ -810,8 +810,9 @@ body.cam-open .toast { z-index: 1000; bottom: auto; top: calc(max(12px, env(safe
 .cam-drawer .cam-strip { padding: 2px 14px; }
 /* camera: ngăn Kết cấu – 4 mục, một thanh độ mạnh, dải tông da (khi chọn Tông da) */
 .cam-tex { padding: 8px 12px 10px !important; gap: 8px !important; }
-.cam-txs { display: flex; gap: 2px; padding: 2px; border-radius: 999px; background: rgba(255, 255, 255, 0.07); }
-.cam-tx { flex: 1; min-width: 0; height: 30px; border: 0; border-radius: 999px; background: none; color: rgba(255, 255, 255, 0.72); font-size: 12.5px; font-weight: 700; white-space: nowrap;
+.cam-txs { display: flex; gap: 2px; padding: 2px; border-radius: 999px; background: rgba(255, 255, 255, 0.07); overflow-x: auto; scrollbar-width: none; }
+.cam-txs::-webkit-scrollbar { display: none; }
+.cam-tx { flex: 1 0 auto; padding: 0 6px; height: 30px; border: 0; border-radius: 999px; background: none; color: rgba(255, 255, 255, 0.72); font-size: 12px; font-weight: 700; white-space: nowrap;
   display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
 .cam-tx[aria-selected="true"] { background: #fff; color: #111; }
 .cam-tx b { font-size: 10px; font-weight: 800; color: #ffd54a; font-variant-numeric: tabular-nums; }
@@ -886,3 +887,69 @@ body.cam-open .toast { z-index: 1000; bottom: auto; top: calc(max(12px, env(safe
 .mk.whirl, .ai-run .tab-star .mk { animation: mk-whirl 1.4s linear infinite; will-change: transform; }
 @keyframes mk-whirl { to { transform: rotate(360deg); } }
 .veil-pill .mk { width: 18px; height: 18px; flex: none; }
+
+
+/* ---------- máy ảnh: một hệ thống nút thống nhất ----------
+   - nền: kính tối cùng tông với trình sửa (viền mảnh 0.13 + ánh trên 0.16), không bóng gắt
+   - đang bật: ô nổi trắng mờ (như mục đang chọn của trình sửa), chữ/biểu tượng trắng đậm – không dùng màu nhấn riêng
+   - hình: nút biểu tượng tròn · nút chữ dạng viên · ô ảnh bo liên tục (squircle) · ngăn kéo bo 22px
+   - chữ: system-ui; nút chữ 13/600 · nhãn dưới nút 11/500 · tab 12.5/600 · số dùng chữ số đều */
+.cam { --cb: rgba(255, 255, 255, 0.09); --cb-line: inset 0 0 0 0.5px rgba(255, 255, 255, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  --cb-on: rgba(255, 255, 255, 0.24); --cb-on-line: inset 0 0 0 0.5px rgba(255, 255, 255, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 3px 10px rgba(0, 0, 0, 0.35); }
+.cam-top { background: linear-gradient(180deg, rgba(0, 0, 0, 0.38), rgba(0, 0, 0, 0)); }
+.cam-ic, .cam-chip, .cam-dbtn, .cam-mini {
+  border: 0; background: var(--cb); box-shadow: var(--cb-line); color: rgba(255, 255, 255, 0.94);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4); backdrop-filter: blur(20px) saturate(1.4);
+  transition: background 0.2s, box-shadow 0.2s, transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.cam-ic:active, .cam-chip:active, .cam-dbtn:active, .cam-mini:active { transform: scale(0.92); }
+.cam-ic[aria-pressed="true"], .cam-chip[aria-pressed="true"], .cam-dbtn[aria-pressed="true"], .cam-mini[aria-pressed="true"], .cam-ic.cam-timer[aria-pressed="true"] {
+  background: var(--cb-on); box-shadow: var(--cb-on-line); color: #fff; border: 0; }
+.cam-ic svg, .cam-chip svg, .cam-dbtn svg, .cam-mini svg { flex: none; stroke-width: 1.6; }
+.cam-ic { width: 40px; height: 40px; }
+.cam-txt { padding: 0 12px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cam-timer b { right: -2px; bottom: -2px; font-size: 10px; font-weight: 700; color: #fff; background: rgba(0, 0, 0, 0.6); border-radius: 6px; padding: 0 3px; text-shadow: none; }
+.cam-chip { height: 34px; padding: 0 14px 0 11px; gap: 6px; font-size: 13px; font-weight: 600; }
+.cam-dbtn { width: 48px; height: 48px; }
+.cam-dl { top: calc(100% + 5px); font-size: 11px; font-weight: 500; color: rgba(255, 255, 255, 0.62); }
+.cam-dbtn[aria-pressed="true"] .cam-dl { color: #fff; }
+.cam-mini { width: 34px; height: 34px; }
+/* nút chụp: vành trắng mảnh + khe tối + lõi trắng; nhấn thì lõi thu lại */
+.cam-shutter { width: 76px; height: 76px; border: 0; padding: 6px; background: none; box-shadow: inset 0 0 0 3px #fff; }
+.cam-shutter i { background: #fff; transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), border-radius 0.2s, background 0.2s; }
+.cam-shutter:active i { transform: scale(0.88); }
+/* ảnh vừa chụp: ô bo liên tục như ô bộ màu; chưa có ảnh: biểu tượng ảnh mờ */
+.cam-thumb { width: 48px; height: 48px; border: 0; border-radius: 13px; opacity: 1; background-color: var(--cb); box-shadow: var(--cb-line); transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.cam-thumb.has { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4); }
+.cam-thumb:not(.has) { background: center / 22px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='rgba(255,255,255,0.5)' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='5' width='16' height='14' rx='3.6'/%3E%3Cpath d='m4.6 16.6 4.6-4.4 3.8 3.6 2.4-2.2 4 3.6'/%3E%3Ccircle cx='15.4' cy='9.4' r='1.5'/%3E%3C/svg%3E"), var(--cb); }
+.cam-thumb span:not(:empty) { background: #fff; color: #111; font-weight: 700; }
+.cam-thumb:active { transform: scale(0.92); }
+@supports (corner-shape: squircle) { .cam-thumb { corner-shape: squircle; border-radius: 20px; } }
+.cam-big { width: 48px; height: 48px; }
+.cam-big svg { transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.cam-big:active svg { transform: rotate(-180deg); }
+/* mức phóng: một viên kính, mức đang dùng là ô nổi */
+.cam-zoom { gap: 2px; padding: 3px; border-radius: 999px; bottom: 12px; background: rgba(0, 0, 0, 0.32); box-shadow: var(--cb-line);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4); backdrop-filter: blur(20px) saturate(1.4); }
+.cam-zoom:empty { display: none; }
+.cam-zoom button { min-width: 34px; height: 28px; padding: 0 7px; background: none; -webkit-backdrop-filter: none; backdrop-filter: none;
+  color: rgba(255, 255, 255, 0.8); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; transition: background 0.2s, color 0.2s; }
+.cam-zoom button small { font-size: 0.85em; margin-left: 0.5px; }
+.cam-zoom button.on { background: var(--cb-on); box-shadow: var(--cb-on-line); color: #fff; }
+/* dải chọn trong ngăn kéo: cùng kiểu ô nổi */
+.cam-txs, .cam-tabs { background: rgba(255, 255, 255, 0.06); box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.1); border: 0; }
+.cam-tx, .cam-tabs button { font-size: 12.5px; font-weight: 600; color: rgba(255, 255, 255, 0.66); transition: background 0.2s, color 0.2s; }
+.cam-tx[aria-selected="true"], .cam-tabs button.on { background: var(--cb-on); box-shadow: var(--cb-on-line); color: #fff; }
+.cam-tx b, .cam-tx[aria-selected="true"] b { color: rgba(255, 255, 255, 0.6); font-weight: 600; }
+.cam-sk { border: 0; background: var(--cb); box-shadow: var(--cb-line); font-weight: 500; }
+.cam-sk.on { background: var(--cb-on); box-shadow: var(--cb-on-line); color: #fff; }
+.cam-look { font-weight: 500; color: rgba(255, 255, 255, 0.62); }
+.cam-look canvas { border-radius: 12px; transition: box-shadow 0.2s, transform 0.16s; }
+.cam-look:active canvas { transform: scale(0.94); }
+.cam-look.on { color: #fff; font-weight: 600; }
+.cam-look.on canvas { box-shadow: 0 0 0 1.5px #fff, 0 0 0 3.5px rgba(255, 255, 255, 0.18); }
+.cam-pose { font-weight: 500; color: rgba(255, 255, 255, 0.62); }
+.cam-pose svg, .cam-add > svg { border: 0; background: var(--cb); box-shadow: var(--cb-line); border-radius: 12px; }
+.cam-pose.on svg { border: 0; box-shadow: 0 0 0 1.5px #fff, 0 0 0 3.5px rgba(255, 255, 255, 0.18); }
+.cam-pose.on { color: #fff; font-weight: 600; }
+@supports (corner-shape: squircle) { .cam-pose svg, .cam-add > svg { corner-shape: squircle; border-radius: 18px; } }
+.cam-hint { background: rgba(0, 0, 0, 0.42); border: 0; box-shadow: var(--cb-line); font-weight: 500; }

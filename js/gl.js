@@ -29,6 +29,18 @@ float grainN(vec2 px, float cell) {
 }
 `;
 
+// tông nền (chép y hệt trong StlCameraPlugin.java): nâng vùng sáng (đầu trắng mềm, không cháy), thêm chút tương phản S
+// và độ tươi cho màu còn nhạt – đo từ ảnh máy gốc so với ảnh cảm biến thô cùng cảnh
+const BASE = `
+vec3 baseTone(vec3 c, float k) {
+  float L = luma(c);
+  float Lb = 1.0 - pow(max(1.0 - L, 0.0), 1.0 + 0.3 * k);
+  Lb += (Lb * Lb * (3.0 - 2.0 * Lb) - Lb) * 0.22 * k;
+  c *= Lb / max(L, 1e-4);
+  float L2 = luma(c), ch = max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b);
+  return clamp(L2 + (c - L2) * (1.0 + 0.25 * k * (1.0 - smoothstep(0.2, 0.6, ch))), 0.0, 1.0);
+}`;
+
 const FRAG1 = `#version 300 es
 precision highp float;
 precision highp sampler3D;
@@ -62,6 +74,7 @@ uniform vec3 uBg;
 uniform float uSplit; // < 0: tắt; 0..1: bên trái là ảnh gốc
 // chỉnh cơ bản (đã quy đổi)
 uniform float uExposure, uContrast, uHighlights, uShadows, uSaturation, uTemp;
+uniform float uBase;            // tông nền: bù ảnh cảm biến thô (ảnh chụp bằng STL) cho sáng/tươi như máy gốc – 0..1
 uniform float uFlash; uniform vec2 uFlashC, uFlashR;  // flash: sáng giữa khung (chủ thể), tối dần ra mép
 // phông: 0 tắt, 1 vùng tròn, 2 dải ngang, 3 bản đồ độ sâu (AI). Toạ độ trong hệ F (giống uOrigin)
 uniform int uFocusMode;
@@ -77,6 +90,7 @@ vec3 srgbToP3(vec3 l) {
               dot(vec3(0.017083, 0.072397, 0.910520), l));
 }
 float luma(vec3 c) { return dot(c, vec3(0.2290, 0.6917, 0.0793)); } // Y của Display P3
+${BASE}
 const mat3 P3_LMS = mat3(0.4813273, 0.2288381, 0.0839860, 0.4620679, 0.6532344, 0.2242728, 0.0564956, 0.1179544, 0.6922209);
 const mat3 LMS_P3 = mat3(3.1281110, -1.0911285, -0.0260136, -2.2570754, 2.4132671, -0.5080277, 0.1293048, -0.3221681, 1.5333166);
 const mat3 LMS_LAB = mat3(0.2104543, 1.9779985, 0.0259040, 0.7936178, -2.4285922, 0.7827718, -0.0040720, 0.4505937, -0.8086758);
@@ -320,6 +334,7 @@ void main() {
     coc = zoneG * (fr ? uDepthFB.x : uDepthFB.y);
   }
   if (vUv.x < uSplit) { outColor = vec4(c, 0.0); return; }
+  if (uBase > 0.0) c = baseTone(c, uBase);
   if (uSoftOn > 0) {
     // trọng số da (theo ảnh vào, trước khi chỉnh màu) cho mịn da ở lượt 2
     vec3 lab0 = toLab(eotf(c));
@@ -582,7 +597,7 @@ void main() {
   outColor = vec4(c, 1.0);
 }`;
 
-export const DEFAULT_ADJUST = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, temperature: 0, clarity: 0, sun: 0, flash: 0, sharpen: 0, soft: 0, glow: 0, grain: 0 };
+export const DEFAULT_ADJUST = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, temperature: 0, clarity: 0, sun: 0, flash: 0, sharpen: 0, soft: 0, glow: 0, grain: 0, base: 0 };
 
 const FACE_TEX = ['m1', 'm2', 'm3', 'low', 'fill', 'ref'];   // mặt nạ khuôn mặt (js/ai/face.js) → ô texture 6..11
 const FACE_UNI = ['uFaceM1', 'uFaceM2', 'uFaceM3', 'uFaceLow', 'uFaceFill', 'uFaceRef'];
@@ -598,7 +613,7 @@ export class Renderer {
     }
     this.maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     this.p1 = this.#program(FRAG1, ['uImage', 'uLut', 'uLutSize', 'uIntensity', 'uHasLut', 'uSrcSRGB', 'uOrigin', 'uSize', 'uOriSize', 'uTheta', 'uK', 'uFlip', 'uBg',
-      'uExposure', 'uContrast', 'uHighlights', 'uShadows', 'uSaturation', 'uTemp', 'uSplit', 'uFlash', 'uFlashC', 'uFlashR',
+      'uExposure', 'uBase', 'uContrast', 'uHighlights', 'uShadows', 'uSaturation', 'uTemp', 'uSplit', 'uFlash', 'uFlashC', 'uFlashR',
       'uFocusMode', 'uDepth', 'uFocusDepth', 'uLensLim', 'uLensRamp', 'uDepthFB', 'uZone', 'uMask', 'uCurves', 'uRegion', 'uLight', 'uLightOn', 'uSkinK', 'uSkinT', 'uSkinAI', 'uSkinGuard', 'uSoftOn',
       'uFace', 'uFaceRect', 'uFaceM1', 'uFaceM2', 'uFaceM3', 'uFaceLow', 'uFaceFill', 'uFaceRef', 'uImgAsp', 'uSmallR', 'uSmooth', 'uUnder', 'uBrow', 'uTeeth', 'uEyes',
       'uLipK', 'uLipGloss', 'uLipL', 'uBlushK', 'uLipLab', 'uBlushLab', 'uSpotT', 'uBeard', 'uSpotN', 'uSpot',
@@ -851,6 +866,7 @@ export class Renderer {
     gl.uniform1i(u.uFlip, view.flip ? 1 : 0);
     gl.uniform3f(u.uBg, bg[0], bg[1], bg[2]);
     gl.uniform1f(u.uExposure, adjust.exposure / 100 * 2);       // ±2 stop
+    gl.uniform1f(u.uBase, (adjust.base || 0) / 100);
     gl.uniform1f(u.uContrast, adjust.contrast / 100 * 0.5);
     gl.uniform1f(u.uHighlights, adjust.highlights / 100);
     gl.uniform1f(u.uShadows, adjust.shadows / 100);

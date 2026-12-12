@@ -3,7 +3,7 @@
 Web app (PWA) chỉnh màu ảnh **chạy offline hoàn toàn** trên Android, tối ưu cho ảnh từ Poco F9 Ultra / Redmi K100 Pro Max.
 Ảnh không bao giờ rời khỏi máy.
 
-## Tính năng (phiên bản 1.3)
+## Tính năng (phiên bản 1.4)
 - Mở ảnh JPG / PNG / WebP, tự nhận Display P3 hay sRGB
 - 3 bộ màu: **S1** (film nắng), **S2** (kiểu Classic Chrome – biển, tông xanh), **S3** (kiểu Classic Chrome – da người)
 - Thanh cường độ dạng vạch (kéo ngang, chạm đúp về 100%)
@@ -11,6 +11,7 @@ Web app (PWA) chỉnh màu ảnh **chạy offline hoàn toàn** trên Android, t
 - Làm đẹp khuôn mặt tự nhiên (tab ✦ → Làm đẹp, AI điểm mốc mặt chạy trên máy): Tự động (xoá mụn + mịn da + bớt râu), mịn da giữ lỗ chân lông (cả cổ), xoá mụn / thâm / nốt ruồi theo đúng hình đốm (tự tìm hoặc chạm từng chỗ), xoá râu, quầng mắt, son môi, má hồng, lông mày, răng, mắt sáng
 - Ánh sáng studio (tab ✦ → Ánh sáng): dựng khối 3D người từ độ sâu AI + điểm mốc đầu rồi chiếu đèn ảo – Studio, Tạo khối, Sân khấu (nền chìm đen, có bản trắng đen), Nền trắng, Viền sáng; kéo trên ảnh để đổi hướng đèn; Độ mạnh / Độ mềm / Nền. Mọi tính toán chạy trên máy
 - Xoá phông kiểu ống kính: chạm vào vật (chó mèo, đồ vật…) để giữ nét **trọn vật** – mô-đun tách vật theo điểm chạm (~6 MB, tải khi bấm); ảnh không có người thì tự lấy nét vật ở giữa
+- **Tông nền** (bật sẵn trong máy ảnh, ngăn Kết cấu): ảnh cảm biến mà app bên ngoài nhận được nhạt và tối vùng sáng hơn ảnh của máy ảnh gốc, nên STL bù lại (nâng vùng sáng, tương phản nhẹ, tươi màu còn nhạt) trước khi áp bộ màu – bộ màu ra giống nhau dù ảnh chụp bằng STL hay bằng máy. Ảnh STL lưu ra có thẻ EXIF `Software: STL …`; trình sửa nhận ra ảnh đã qua STL (không bù thêm), ảnh gốc `_goc` từ máy ảnh STL thì tự bật Tông nền, ảnh từ máy ảnh gốc giữ nguyên
 - Kết cấu (tab Chỉnh và ngăn **Kết cấu** của máy ảnh): **Mịn da** (bớt lỗ chân lông, loang lổ trên da, giữ cạnh – không làm nhoè), **Toả sáng** (vùng sáng loang nhẹ như kính lọc khuếch tán), **Hạt phim**; máy ảnh chọn được **Tông da** (Hồng hào, Trắng sứ, Đào, Ấm nắng…). Lúc chụp chỉ đoán da theo màu, không chạy AI; khi sửa ảnh thì dùng lại mặt nạ da của mô-đun AI đã có
 - Lưu ảnh chất lượng gốc vào **Download** (`STL_ngày_giờ_bộmàu.jpg`, gắn hồ sơ màu Display P3, không giữ GPS) hoặc **Chia sẻ**
 - Giao diện kính mờ sáng/tối (nền tối là bầu trời sao liền với màn mở đầu); điện thoại dọc và máy tính bảng xoay ngang

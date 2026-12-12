@@ -1,7 +1,7 @@
 // STL – See The Light · điều khiển giao diện
 import { Renderer, DEFAULT_ADJUST } from './gl.js';
 import { buildMatch, bakeLut, crispness } from './colormatch.js';
-import { decode, shrink, detectColorSpace, injectIcc, fileName, readCamera, isPocket } from './image-io.js';
+import { decode, shrink, detectColorSpace, injectIcc, fileName, readCamera, isPocket, tagStl } from './image-io.js';
 import { RATIOS, oriSize, rotatedHalf, inside, fit, maxRect } from './geom.js';
 import { Dial } from './ui/dial.js';
 import { markSVG, starSVG } from './mark.js';
@@ -159,6 +159,8 @@ const ADJUST = [
   { id: 'sun', label: 'Nắng', min: -100, max: 100 },
   { id: 'flash', label: 'Flash', min: -100, max: 100 },
   { id: 'sharpen', label: 'Làm nét', min: 0, max: 100 },
+  // bù ảnh cảm biến thô (ảnh gốc từ máy ảnh STL) cho sáng/tươi như máy gốc – tự bật khi mở ảnh gốc STL
+  { id: 'base', label: 'Tông nền', min: 0, max: 100 },
   // kết cấu
   { id: 'soft', label: 'Mịn da', min: 0, max: 100 },
   { id: 'glow', label: 'Toả sáng', min: 0, max: 100 },
@@ -1979,8 +1981,10 @@ async function decodeItem(file) {
   const { full, preview } = await decode(file, PREVIEW_MAX);
   if (Math.max(full.width, full.height) > view.maxTex) toast(`Ảnh rất lớn – sẽ xuất ở tối đa ${view.maxTex}px`);
   const viewSrc = null;   // bản đủ nét cho zoom – chỉ tạo/nạp khi phóng to (xem upgradeView)
-  const pocket = isPocket(readCamera(head), file.name);
-  return { file, full, preview, srcSRGB, viewSrc, pocket, thumb: await shrink(preview, THUMB_MAX), edit: null, pending: null,
+  const cam = readCamera(head), pocket = isPocket(cam, file.name);
+  // nguồn ảnh: 'stl' = ảnh STL đã xuất (có tông nền + bộ màu) · 'raw' = ảnh gốc cảm biến từ máy ảnh STL (cần tông nền) · 'device' = máy ảnh gốc/khác
+  const src = /^STL\b/.test(cam.software) ? 'stl' : /^STL_.*_goc\.jpe?g$/i.test(file.name) ? 'raw' : 'device';
+  return { file, full, preview, srcSRGB, viewSrc, pocket, src, thumb: await shrink(preview, THUMB_MAX), edit: null, pending: null,
     ai: { weights: null, light: null, done: false }, history: { list: [], i: -1 } };
 }
 /** Chuyển sang ảnh i: lưu trạng thái ảnh đang chọn, nạp ảnh i (ảnh, chỉnh sửa, mặt nạ AI, lịch sử). */
@@ -2002,6 +2006,7 @@ function activate(i, { silent = false } = {}) {
     resetEditState();
     const sh = it.pending || (batch.linked && prev ? sharedOf(prev) : null);
     if (sh) Object.assign(state, sh);
+    state.adjust = { ...state.adjust, base: it.src === 'raw' ? 100 : 0 };   // tông nền theo nguồn ảnh, không chép từ ảnh khác
   }
   state.ai.weights = it.ai.weights; state.ai.light = it.ai.light; state.ai.forImage = it.ai.done ? it.full : null;
   view.setMask(it.ai.weights?.data || null, it.ai.weights?.w, it.ai.weights?.h);
@@ -2100,7 +2105,8 @@ async function openFile(file, { append = false } = {}) {
     if (append && batch.linked) propagateShared();   // ảnh mới nhận chỉnh sửa của ảnh đang chọn
     renderBatchBar();
     if (append) toast(batch.linked ? `Đã thêm ${items.length} ảnh – áp chung chỉnh sửa của ảnh ${batch.active + 1}` : `Đã thêm ${items.length} ảnh`, 2800);
-    showHint('view', 'Giữ tay để xem gốc · chụm 2 ngón để zoom');
+    if (!append && items.length === 1 && items[0].src === 'stl') toast('Ảnh đã qua STL (có sẵn tông nền) – bộ màu áp thẳng lên ảnh', 2800);
+    else showHint('view', 'Giữ tay để xem gốc · chụm 2 ngón để zoom');
   } catch (e) {
     console.error(e);
     toast('Không mở được ảnh này. Hãy dùng JPG/PNG/WebP.', 3500);
@@ -2457,7 +2463,7 @@ async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
     }
     // gốc: giá trị P3 -> gắn hồ sơ Display P3 · mạng xã hội: sRGB, không cần hồ sơ
     if (!social) await p3Ready;
-    const bytes = social ? jpg : injectIcc(jpg, p3Icc);
+    const bytes = tagStl(social ? jpg : injectIcc(jpg, p3Icc));
     r.gl.getExtension('WEBGL_lose_context')?.loseContext();
     const name = fileName(state.lookId).replace(/\.jpg$/, (PRESET_TAG[p.id] ? `_${PRESET_TAG[p.id]}` : '') + (idx ? `_${idx}` : '') + '.jpg');
     download(new Blob([bytes], { type: 'image/jpeg' }), name);

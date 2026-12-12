@@ -96,6 +96,23 @@ export function injectIcc(jpeg, icc) {
   return concat([...head, iccSeg, ...kept, rest]);
 }
 
+/** Ảnh JPEG do STL tạo ra: thêm EXIF Software = "STL …" (đặt sau APP0 JFIF nếu có) để lần mở sau nhận ra ảnh đã qua STL. */
+export const STL_SOFTWARE = 'STL 1.4.0';   // > 4 byte: chuỗi nằm ngoài mục IFD
+export function tagStl(jpeg) {
+  const b = jpeg instanceof Uint8Array ? jpeg : new Uint8Array(jpeg);
+  if (b[0] !== 0xff || b[1] !== 0xd8 || /^STL\b/.test(readCamera(b).software)) return b;
+  const txt = new TextEncoder().encode(STL_SOFTWARE + '\0');
+  // "Exif\0\0" + TIFF II, IFD0: 1 mục (0x0131 ASCII) + IFD kế = 0, rồi chuỗi
+  const tiff = new Uint8Array(8 + 2 + 12 + 4 + txt.length), dv = new DataView(tiff.buffer);
+  tiff.set([0x49, 0x49, 0x2a, 0x00]); dv.setUint32(4, 8, true); dv.setUint16(8, 1, true);
+  dv.setUint16(10, 0x0131, true); dv.setUint16(12, 2, true); dv.setUint32(14, txt.length, true); dv.setUint32(18, 26, true);
+  dv.setUint32(22, 0, true); tiff.set(txt, 26);
+  const seg = new Uint8Array(4 + 6 + tiff.length), len = seg.length - 2;
+  seg.set([0xff, 0xe1, len >> 8, len & 0xff, 0x45, 0x78, 0x69, 0x66, 0, 0]); seg.set(tiff, 10);
+  const at = b[2] === 0xff && b[3] === 0xe0 ? 4 + ((b[4] << 8) | b[5]) : 2;
+  return concat([b.subarray(0, at), seg, b.subarray(at)]);
+}
+
 export function fileName(lookId) {
   const d = new Date(), p = (n) => String(n).padStart(2, '0');
   const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
@@ -107,7 +124,7 @@ export function fileName(lookId) {
  * Không có EXIF (ảnh gửi qua mạng xã hội thường bị xoá) -> { make: '', model: '' }.
  */
 export function readCamera(bytes) {
-  const out = { make: '', model: '' };
+  const out = { make: '', model: '', software: '' };
   try {
     if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return out;
     let p = 2;
@@ -120,10 +137,10 @@ export function readCamera(bytes) {
         const ifd = u32(4), n = u16(ifd);
         for (let i = 0; i < n; i++) {
           const e = ifd + 2 + i * 12, tag = u16(e), cnt = u32(e + 4);
-          if (tag !== 0x010f && tag !== 0x0110) continue;
+          if (tag !== 0x010f && tag !== 0x0110 && tag !== 0x0131) continue;
           const off = cnt <= 4 ? e + 8 : u32(e + 8);
           const s = new TextDecoder('latin1').decode(bytes.subarray(t + off, t + off + cnt)).replace(/\0.*$/s, '').trim();
-          if (tag === 0x010f) out.make = s; else out.model = s;
+          if (tag === 0x010f) out.make = s; else if (tag === 0x0110) out.model = s; else out.software = s;
         }
         return out;
       }
