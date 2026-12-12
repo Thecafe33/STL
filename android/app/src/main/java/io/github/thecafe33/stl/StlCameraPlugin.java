@@ -19,6 +19,10 @@ import java.io.FileOutputStream;
 import java.io.OutputStream;
 import androidx.annotation.OptIn;
 import androidx.camera.core.ExperimentalZeroShutterLag;
+import androidx.camera.camera2.interop.Camera2Interop;
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop;
+import android.hardware.camera2.CaptureRequest;
+import androidx.camera.core.TorchState;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
@@ -102,6 +106,13 @@ public class StlCameraPlugin extends Plugin {
     private int lutN;
     private DisplayManager.DisplayListener rotListener;
     private boolean front = false;
+    // Phóng từ 1,8x (thường là ống tele hoặc cắt số): chụp chất lượng cao (khử nhiễu, làm nét kỹ của máy) thay vì
+    // lấy khung có sẵn của luồng xem trước – khung đó khử nhiễu nhẹ nên ống tele nhỏ trong phòng tối bị loang màu.
+    private static final float HQ_ZOOM = 1.8f;
+    private boolean hq = false;
+    private float lastZoom = 1f;
+    private final android.os.Handler mainH = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable hqSwitch = this::applyHq;
 
     private GLSurfaceView glView;
     private CamRenderer renderer;
@@ -132,6 +143,9 @@ public class StlCameraPlugin extends Plugin {
 
     private void doStart(PluginCall call) {
         front = "user".equals(call.getString("facing", "environment"));
+        hq = false;
+        lastZoom = 1f;
+        mainH.removeCallbacks(hqSwitch);
         getActivity()
             .runOnUiThread(() -> {
                 try {
@@ -161,7 +175,7 @@ public class StlCameraPlugin extends Plugin {
         return wv.getDisplay() != null ? wv.getDisplay().getRotation() : Surface.ROTATION_0;
     }
 
-    @OptIn(markerClass = ExperimentalZeroShutterLag.class)
+    @OptIn(markerClass = { ExperimentalZeroShutterLag.class, ExperimentalCamera2Interop.class })
     private void bind() {
         provider.unbindAll();
         int rot = displayRotation();
@@ -169,13 +183,17 @@ public class StlCameraPlugin extends Plugin {
             .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
             .build();
         preview = new Preview.Builder().setResolutionSelector(ratio43).setTargetRotation(rot).build();
-        capture = new ImageCapture.Builder()
-            // chụp không độ trễ: máy giữ sẵn vài khung gần nhất; máy không hỗ trợ thì CameraX tự về chế độ nhanh
-            .setCaptureMode(ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG)
+        ImageCapture.Builder cb = new ImageCapture.Builder()
+            // 1x: chụp không độ trễ (máy giữ sẵn vài khung gần nhất; không hỗ trợ thì CameraX tự về chế độ nhanh)
+            // phóng xa: chụp chất lượng cao – xem HQ_ZOOM
+            .setCaptureMode(hq ? ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY : ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG)
             .setJpegQuality(95)
             .setResolutionSelector(ratio43)
-            .setTargetRotation(rot)
-            .build();
+            .setTargetRotation(rot);
+        if (hq) new Camera2Interop.Extender<>(cb)
+            .setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY)
+            .setCaptureRequestOption(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_HIGH_QUALITY);
+        capture = cb.build();
         analysis = new ImageAnalysis.Builder()
             .setResolutionSelector(
                 new ResolutionSelector.Builder()
@@ -206,6 +224,7 @@ public class StlCameraPlugin extends Plugin {
     public void stop(PluginCall call) {
         getActivity()
             .runOnUiThread(() -> {
+                mainH.removeCallbacks(hqSwitch);
                 if (provider != null) provider.unbindAll();
                 watchRotation(false);
                 camera = null;
@@ -412,13 +431,35 @@ public class StlCameraPlugin extends Plugin {
 
     @PluginMethod
     public void zoom(PluginCall call) {
-        if (camera != null) camera.getCameraControl().setZoomRatio(call.getFloat("v", 1f));
+        lastZoom = call.getFloat("v", 1f);
+        if (camera != null) camera.getCameraControl().setZoomRatio(lastZoom);
+        // qua ngưỡng phóng xa ↔ gần: đổi chế độ chụp khi đã ngừng phóng (kéo hai ngón không bị nháy liên tục)
+        mainH.removeCallbacks(hqSwitch);
+        if ((lastZoom >= HQ_ZOOM) != hq) mainH.postDelayed(hqSwitch, 450);
         JSObject r = new JSObject();
         if (camera != null && camera.getCameraInfo().getZoomState().getValue() != null) r.put(
             "zoom",
             camera.getCameraInfo().getZoomState().getValue().getZoomRatio()
         );
         call.resolve(r);
+    }
+
+    /** Dựng lại các luồng camera với chế độ chụp mới, giữ nguyên mức phóng, bù sáng, đèn. Chạy trên luồng chính. */
+    private void applyHq() {
+        boolean want = lastZoom >= HQ_ZOOM;
+        if (provider == null || camera == null || want == hq) return;
+        int evIdx = camera.getCameraInfo().getExposureState().getExposureCompensationIndex();
+        Integer torch = camera.getCameraInfo().getTorchState().getValue();
+        hq = want;
+        try {
+            bind();
+        } catch (Exception e) {
+            return;
+        }
+        if (camera == null) return;
+        camera.getCameraControl().setZoomRatio(lastZoom);
+        if (evIdx != 0) camera.getCameraControl().setExposureCompensationIndex(evIdx);
+        if (torch != null && torch == TorchState.ON) camera.getCameraControl().enableTorch(true);
     }
 
     @PluginMethod
