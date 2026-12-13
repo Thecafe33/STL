@@ -19,10 +19,17 @@ import java.io.FileOutputStream;
 import java.io.OutputStream;
 import androidx.annotation.OptIn;
 import androidx.camera.core.ExperimentalZeroShutterLag;
+import androidx.camera.camera2.interop.Camera2CameraInfo;
 import androidx.camera.camera2.interop.Camera2Interop;
+import androidx.camera.core.CameraInfo;
+import androidx.camera.core.FocusMeteringResult;
+import android.os.Handler;
+import android.os.Looper;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop;
 import android.hardware.camera2.CaptureRequest;
-import androidx.camera.core.TorchState;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
@@ -59,6 +66,8 @@ import androidx.camera.core.resolutionselector.AspectRatioStrategy;
 import androidx.camera.core.resolutionselector.ResolutionSelector;
 import androidx.camera.core.resolutionselector.ResolutionStrategy;
 import androidx.camera.lifecycle.ProcessCameraProvider;
+import androidx.camera.extensions.ExtensionMode;
+import androidx.camera.extensions.ExtensionsManager;
 import androidx.core.content.ContextCompat;
 import androidx.lifecycle.LifecycleOwner;
 import com.getcapacitor.JSArray;
@@ -96,7 +105,7 @@ import javax.microedition.khronos.opengles.GL10;
 public class StlCameraPlugin extends Plugin {
 
     private ProcessCameraProvider provider;
-    private Camera camera;
+    private volatile Camera camera;
     private Preview preview;
     private ImageCapture capture;
     private ImageAnalysis analysis;
@@ -106,13 +115,18 @@ public class StlCameraPlugin extends Plugin {
     private int lutN;
     private DisplayManager.DisplayListener rotListener;
     private boolean front = false;
-    // Phóng từ 1,8x (thường là ống tele hoặc cắt số): chụp chất lượng cao (khử nhiễu, làm nét kỹ của máy) thay vì
-    // lấy khung có sẵn của luồng xem trước – khung đó khử nhiễu nhẹ nên ống tele nhỏ trong phòng tối bị loang màu.
-    private static final float HQ_ZOOM = 1.8f;
-    private boolean hq = false;
-    private float lastZoom = 1f;
-    private final android.os.Handler mainH = new android.os.Handler(android.os.Looper.getMainLooper());
-    private final Runnable hqSwitch = this::applyHq;
+    // Ống tele riêng (máy cho app ngoài dùng như một camera độc lập): phóng tới tiêu cự của nó thì chuyển hẳn sang
+    // ống đó thay vì cắt số từ ống chính (cắt 5x từ ống chính mất rất nhiều chi tiết). Phần web chỉ thấy một dải phóng liền.
+    private String teleId;
+    private float teleK = 0f, teleMax = 1f, mainMin = 1f, mainMax = 1f;
+    private boolean onTele = false;
+    // lấy nét: chạm gần đây / khoá AE-AF thì giữ nguyên lúc chụp, còn lại lấy nét lại ngay trước khi chụp
+    private volatile long tapAt = 0;
+    private volatile boolean afLock = false;
+    // xử lý ảnh của chính máy (CameraX Extensions: Tự động / HDR – nhiều khung, khử nhiễu, tông như camera gốc) nếu hãng mở cho app khác
+    private ExtensionsManager extMgr;
+    private int extMode = -1;
+    private boolean extBroken = false;   // chế độ của hãng từng lỗi khi dựng: không thử lại trong lần chạy này
 
     private GLSurfaceView glView;
     private CamRenderer renderer;
@@ -143,9 +157,6 @@ public class StlCameraPlugin extends Plugin {
 
     private void doStart(PluginCall call) {
         front = "user".equals(call.getString("facing", "environment"));
-        hq = false;
-        lastZoom = 1f;
-        mainH.removeCallbacks(hqSwitch);
         getActivity()
             .runOnUiThread(() -> {
                 try {
@@ -155,9 +166,31 @@ public class StlCameraPlugin extends Plugin {
                         () -> {
                             try {
                                 provider = f.get();
-                                bind();
-                                watchRotation(true);
-                                call.resolve(state());
+                                Runnable go = () -> {
+                                    try {
+                                        bind();
+                                        watchRotation(true);
+                                        call.resolve(state());
+                                    } catch (Exception e) {
+                                        call.reject("Không mở được camera: " + e.getMessage());
+                                    }
+                                };
+                                if (extMgr != null) {
+                                    go.run();
+                                    return;
+                                }
+                                ListenableFuture<ExtensionsManager> ef = ExtensionsManager.getInstanceAsync(getContext(), provider);
+                                ef.addListener(
+                                    () -> {
+                                        try {
+                                            extMgr = ef.get();
+                                        } catch (Exception e) {
+                                            extMgr = null;
+                                        }
+                                        go.run();
+                                    },
+                                    ContextCompat.getMainExecutor(getContext())
+                                );
                             } catch (Exception e) {
                                 call.reject("Không mở được camera: " + e.getMessage());
                             }
@@ -183,14 +216,29 @@ public class StlCameraPlugin extends Plugin {
             .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
             .build();
         preview = new Preview.Builder().setResolutionSelector(ratio43).setTargetRotation(rot).build();
+        if (!front && teleK == 0f) findTele();
+        if (front || teleId == null) onTele = false;
+        CameraSelector base = front ? CameraSelector.DEFAULT_FRONT_CAMERA : onTele ? byId(teleId) : CameraSelector.DEFAULT_BACK_CAMERA;
+        CameraSelector sel = base;
+        extMode = -1;
+        if (extMgr != null && !extBroken) {
+            for (int m : new int[] { ExtensionMode.AUTO, ExtensionMode.HDR }) {
+                try {
+                    if (extMgr.isExtensionAvailable(base, m)) {
+                        sel = extMgr.getExtensionEnabledCameraSelector(base, m);
+                        extMode = m;
+                        break;
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
         ImageCapture.Builder cb = new ImageCapture.Builder()
-            // 1x: chụp không độ trễ (máy giữ sẵn vài khung gần nhất; không hỗ trợ thì CameraX tự về chế độ nhanh)
-            // phóng xa: chụp chất lượng cao – xem HQ_ZOOM
-            .setCaptureMode(hq ? ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY : ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG)
+            // luôn chụp chất lượng cao (khung chụp riêng, khử nhiễu mức cao) – khung lấy từ luồng xem trước (ZSL) nhiễu nặng khi ngược sáng
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
             .setJpegQuality(95)
             .setResolutionSelector(ratio43)
             .setTargetRotation(rot);
-        if (hq) new Camera2Interop.Extender<>(cb)
+        if (extMode < 0) new Camera2Interop.Extender<>(cb)
             .setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY)
             .setCaptureRequestOption(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_HIGH_QUALITY);
         capture = cb.build();
@@ -209,22 +257,95 @@ public class StlCameraPlugin extends Plugin {
         if (worker == null) worker = Executors.newSingleThreadExecutor();
         analysis.setAnalyzer(worker, this::analyze);
         preview.setSurfaceProvider(ContextCompat.getMainExecutor(getContext()), this::onSurfaceRequest);
-        CameraSelector sel = front ? CameraSelector.DEFAULT_FRONT_CAMERA : CameraSelector.DEFAULT_BACK_CAMERA;
+        boolean anaOk = true;
+        if (extMode >= 0) {
+            try {
+                anaOk = extMgr.isImageAnalysisSupported(base, extMode);
+            } catch (Exception e) {
+                anaOk = false;
+            }
+        }
         try {
-            camera = provider.bindToLifecycle((LifecycleOwner) getActivity(), sel, preview, capture, analysis);
+            if (anaOk) camera = provider.bindToLifecycle((LifecycleOwner) getActivity(), sel, preview, capture, analysis);
+            else throw new IllegalStateException("analysis");
         } catch (Exception e) {
-            // máy yếu không chạy được 3 luồng cùng lúc: bỏ luồng phân tích (mất đo sáng tự động / AI so dáng)
+            // máy yếu / chế độ của hãng không chạy được 3 luồng: bỏ luồng phân tích (mất đo sáng tự động / AI so dáng)
             provider.unbindAll();
             analysis = null;
-            camera = provider.bindToLifecycle((LifecycleOwner) getActivity(), sel, preview, capture);
+            try {
+                camera = provider.bindToLifecycle((LifecycleOwner) getActivity(), sel, preview, capture);
+            } catch (Exception e2) {
+                if (extMode < 0) throw e2;
+                // chế độ của hãng lỗi: dựng lại như thường
+                extBroken = true;
+                bind();
+            }
         }
+    }
+
+    /** Camera theo mã (Camera2) – dùng cho ống tele riêng. */
+    @OptIn(markerClass = ExperimentalCamera2Interop.class)
+    private static CameraSelector byId(String id) {
+        return new CameraSelector.Builder()
+            .addCameraFilter(list -> {
+                List<CameraInfo> o = new ArrayList<>();
+                for (CameraInfo ci : list) if (id.equals(Camera2CameraInfo.from(ci).getCameraId())) o.add(ci);
+                return o;
+            })
+            .build();
+    }
+
+    /** Tiêu cự quy đổi 35mm của một camera (0 nếu máy không báo). */
+    @OptIn(markerClass = ExperimentalCamera2Interop.class)
+    private static double eqMm(Camera2CameraInfo c) {
+        float[] fl = c.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
+        SizeF ss = c.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
+        if (fl == null || fl.length == 0 || ss == null) return 0;
+        return fl[0] * 43.27 / Math.hypot(ss.getWidth(), ss.getHeight());
+    }
+
+    /** Tìm ống tele sau (tiêu cự ≥ 1,8 lần ống chính) mà máy mở cho app ngoài. Không có thì teleId = null. */
+    @OptIn(markerClass = ExperimentalCamera2Interop.class)
+    private void findTele() {
+        teleK = -1f;
+        teleId = null;
+        try {
+            List<CameraInfo> all = provider.getAvailableCameraInfos();
+            List<CameraInfo> mains = CameraSelector.DEFAULT_BACK_CAMERA.filter(all);
+            if (mains.isEmpty()) return;
+            Camera2CameraInfo m = Camera2CameraInfo.from(mains.get(0));
+            double mm0 = eqMm(m);
+            if (mm0 <= 0) return;
+            for (CameraInfo ci : all) {
+                Camera2CameraInfo c = Camera2CameraInfo.from(ci);
+                Integer f = c.getCameraCharacteristic(CameraCharacteristics.LENS_FACING);
+                if (f == null || f != CameraCharacteristics.LENS_FACING_BACK || c.getCameraId().equals(m.getCameraId())) continue;
+                double k = eqMm(c) / mm0;
+                if (k >= 1.8 && k > teleK) {
+                    teleK = (float) k;
+                    teleId = c.getCameraId();
+                    float mx = 1f;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        Range<Float> zr = c.getCameraCharacteristic(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE);
+                        if (zr != null) mx = zr.getUpper();
+                    }
+                    if (mx <= 1f) {
+                        Float dz = c.getCameraCharacteristic(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM);
+                        if (dz != null) mx = dz;
+                    }
+                    teleMax = Math.max(1f, mx);
+                }
+            }
+        } catch (Exception e) {
+            teleId = null;
+        }
+        if (teleId == null) teleK = -1f;
     }
 
     @PluginMethod
     public void stop(PluginCall call) {
         getActivity()
             .runOnUiThread(() -> {
-                mainH.removeCallbacks(hqSwitch);
                 if (provider != null) provider.unbindAll();
                 watchRotation(false);
                 camera = null;
@@ -270,9 +391,16 @@ public class StlCameraPlugin extends Plugin {
         if (camera == null) return r;
         ZoomState z = camera.getCameraInfo().getZoomState().getValue();
         if (z != null) {
-            r.put("zoomMin", z.getMinZoomRatio());
-            r.put("zoomMax", z.getMaxZoomRatio());
-            r.put("zoom", z.getZoomRatio());
+            if (!onTele) {
+                mainMin = z.getMinZoomRatio();
+                mainMax = z.getMaxZoomRatio();
+            }
+            boolean tele = !front && teleId != null;
+            // dải phóng liền: ống chính (kể cả góc rộng nếu có) → ống tele (nhân thêm phóng số của nó)
+            r.put("zoomMin", tele ? mainMin : z.getMinZoomRatio());
+            r.put("zoomMax", tele ? Math.max(mainMax, teleK * teleMax) : z.getMaxZoomRatio());
+            r.put("zoom", onTele ? z.getZoomRatio() * teleK : z.getZoomRatio());
+            r.put("tele", tele ? teleK : 0);
         }
         ExposureState ex = camera.getCameraInfo().getExposureState();
         if (ex.isExposureCompensationSupported()) {
@@ -285,6 +413,7 @@ public class StlCameraPlugin extends Plugin {
         }
         r.put("torch", camera.getCameraInfo().hasFlashUnit());
         r.put("analysis", analysis != null);
+        r.put("ext", extMode == ExtensionMode.AUTO ? "auto" : extMode == ExtensionMode.HDR ? "hdr" : "");
         return r;
     }
 
@@ -432,35 +561,37 @@ public class StlCameraPlugin extends Plugin {
 
     @PluginMethod
     public void zoom(PluginCall call) {
-        lastZoom = call.getFloat("v", 1f);
-        if (camera != null) camera.getCameraControl().setZoomRatio(lastZoom);
-        // qua ngưỡng phóng xa ↔ gần: đổi chế độ chụp khi đã ngừng phóng (kéo hai ngón không bị nháy liên tục)
-        mainH.removeCallbacks(hqSwitch);
-        if ((lastZoom >= HQ_ZOOM) != hq) mainH.postDelayed(hqSwitch, 450);
-        JSObject r = new JSObject();
-        if (camera != null && camera.getCameraInfo().getZoomState().getValue() != null) r.put(
-            "zoom",
-            camera.getCameraInfo().getZoomState().getValue().getZoomRatio()
-        );
-        call.resolve(r);
-    }
-
-    /** Dựng lại các luồng camera với chế độ chụp mới, giữ nguyên mức phóng, bù sáng, đèn. Chạy trên luồng chính. */
-    private void applyHq() {
-        boolean want = lastZoom >= HQ_ZOOM;
-        if (provider == null || camera == null || want == hq) return;
-        int evIdx = camera.getCameraInfo().getExposureState().getExposureCompensationIndex();
-        Integer torch = camera.getCameraInfo().getTorchState().getValue();
-        hq = want;
-        try {
-            bind();
-        } catch (Exception e) {
+        final float v = call.getFloat("v", 1f);
+        // có ống tele riêng: tới tiêu cự của nó thì chuyển ống (lùi lại dưới 90% mới về ống chính – tránh nhảy qua lại khi chụm tay)
+        boolean want = !front && teleId != null && (onTele ? v >= teleK * 0.9f : v >= teleK * 0.98f);
+        if (want != onTele && provider != null) {
+            getActivity()
+                .runOnUiThread(() -> {
+                    onTele = want;
+                    afLock = false;
+                    tapAt = 0;
+                    try {
+                        bind();
+                    } catch (Exception e) {
+                        // ống tele không mở được: quay về ống chính, bỏ hẳn ống tele trong lần chạy này
+                        onTele = false;
+                        teleId = null;
+                        try {
+                            bind();
+                        } catch (Exception ignored) {}
+                    }
+                    if (camera != null) camera.getCameraControl().setZoomRatio(onTele ? Math.max(1f, v / teleK) : v);
+                    JSObject r = new JSObject();
+                    r.put("zoom", onTele ? Math.max(teleK, v) : v);
+                    call.resolve(r);
+                });
             return;
         }
-        if (camera == null) return;
-        camera.getCameraControl().setZoomRatio(lastZoom);
-        if (evIdx != 0) camera.getCameraControl().setExposureCompensationIndex(evIdx);
-        if (torch != null && torch == TorchState.ON) camera.getCameraControl().enableTorch(true);
+        if (camera != null) camera.getCameraControl().setZoomRatio(onTele ? Math.max(1f, v / teleK) : v);
+        JSObject r = new JSObject();
+        ZoomState z = camera != null ? camera.getCameraInfo().getZoomState().getValue() : null;
+        if (z != null) r.put("zoom", onTele ? Math.max(teleK, v) : z.getZoomRatio());
+        call.resolve(r);
     }
 
     @PluginMethod
@@ -492,6 +623,8 @@ public class StlCameraPlugin extends Plugin {
         }
         float x = call.getFloat("x", 0.5f), y = call.getFloat("y", 0.5f);
         boolean lock = Boolean.TRUE.equals(call.getBoolean("lock", false));
+        afLock = lock;
+        tapAt = System.currentTimeMillis();
         // khung đứng → toạ độ theo hướng cảm biến
         float bx, by;
         switch (renderer.rotation) {
@@ -568,44 +701,72 @@ public class StlCameraPlugin extends Plugin {
         final boolean apply = Boolean.TRUE.equals(call.getBoolean("apply", false));
         final String name = call.getString("name", "STL_" + System.currentTimeMillis() + ".jpg");
         final CamRenderer r = renderer;
-        final float[] prm = r == null ? new float[] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0 } : new float[] { r.pExposure, r.pContrast, r.pHighlights, r.pShadows, r.pSaturation, r.pTemp, r.pGuard, r.pIntensity,
-            r.pSoft, r.pGlow, r.pGrain, r.pSkinK, r.pSkinH, r.pSkinHk, r.pSkinC, r.pSkinL, r.pBase };
+        final float[] prm = r == null ? new float[] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0 } : new float[] { r.pExposure, r.pContrast, r.pHighlights, r.pShadows, r.pSaturation, r.pTemp, r.pGuard, r.pIntensity,
+            r.pSoft, r.pGlow, r.pGrain, r.pSkinK, r.pSkinH, r.pSkinHk, r.pSkinC, r.pSkinL, r.pBase, 0 };
+        // chế độ của hãng: ảnh chụp đã có tông như camera gốc → không bù Tông nền lần nữa (khung xem thì vẫn bù)
+        final boolean ext = extMode >= 0;
+        if (ext) prm[16] = 0f;
+        // khử nhiễu ảnh chụp khi máy không tự xử lý nhiều khung
+        prm[17] = ext ? 0f : 1f;
         final byte[] lb = lutBytes;
         final int ln = lutN;
         if (capExec == null) capExec = Executors.newSingleThreadExecutor();
         if (proc == null) proc = Executors.newSingleThreadExecutor();
-        capture.setTargetRotation(displayRotation());
-        capture.takePicture(
-            capExec,
-            new ImageCapture.OnImageCapturedCallback() {
-                @Override
-                public void onCaptureSuccess(@NonNull ImageProxy img) {
-                    byte[] jpg;
-                    int rot;
-                    try {
-                        ByteBuffer b = img.getPlanes()[0].getBuffer();
-                        b.rewind();
-                        jpg = new byte[b.remaining()];
-                        b.get(jpg);
-                        rot = img.getImageInfo().getRotationDegrees();
-                    } catch (Exception e) {
-                        call.reject("Chụp lỗi: " + e.getMessage());
-                        return;
-                    } finally {
-                        img.close(); // trả bộ đệm ngay để chụp tiếp được
+        final ImageCapture cap = capture;
+        final int rot0 = displayRotation();
+        Runnable fire = () -> {
+            cap.setTargetRotation(rot0);
+            cap.takePicture(
+                capExec,
+                new ImageCapture.OnImageCapturedCallback() {
+                    @Override
+                    public void onCaptureSuccess(@NonNull ImageProxy img) {
+                        byte[] jpg;
+                        int rot;
+                        try {
+                            ByteBuffer b = img.getPlanes()[0].getBuffer();
+                            b.rewind();
+                            jpg = new byte[b.remaining()];
+                            b.get(jpg);
+                            rot = img.getImageInfo().getRotationDegrees();
+                        } catch (Exception e) {
+                            call.reject("Chụp lỗi: " + e.getMessage());
+                            return;
+                        } finally {
+                            img.close(); // trả bộ đệm ngay để chụp tiếp được
+                        }
+                        notifyListeners("shutter", new JSObject());
+                        final byte[] fj = jpg;
+                        final int fr = rot;
+                        proc.execute(() -> process(call, fj, fr, aspect, mir, apply, name, prm, lb, ln, ext));
                     }
-                    notifyListeners("shutter", new JSObject());
-                    final byte[] fj = jpg;
-                    final int fr = rot;
-                    proc.execute(() -> process(call, fj, fr, aspect, mir, apply, name, prm, lb, ln));
-                }
 
-                @Override
-                public void onError(@NonNull ImageCaptureException e) {
-                    call.reject("Chụp lỗi: " + e.getMessage());
+                    @Override
+                    public void onError(@NonNull ImageCaptureException e) {
+                        call.reject("Chụp lỗi: " + e.getMessage());
+                    }
                 }
+            );
+        };
+        // Lấy nét lại ngay trước khi chụp (vùng giữa, rộng) nếu người dùng không vừa chạm lấy nét / khoá AE-AF:
+        // lấy nét liên tục của luồng xem trước hay dừng ở mức "gần nét" – nhất là khi phóng hoặc vật ở gần.
+        Camera cm = camera;
+        if (cm != null && !afLock && System.currentTimeMillis() - tapAt > 3500) {
+            AtomicBoolean done = new AtomicBoolean(false);
+            Runnable once = () -> {
+                if (done.compareAndSet(false, true)) fire.run();
+            };
+            try {
+                MeteringPoint p = new SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(0.5f, 0.5f, 0.3f);
+                ListenableFuture<FocusMeteringResult> f = cm
+                    .getCameraControl()
+                    .startFocusAndMetering(new FocusMeteringAction.Builder(p, FocusMeteringAction.FLAG_AF).setAutoCancelDuration(2, TimeUnit.SECONDS).build());
+                f.addListener(once, ContextCompat.getMainExecutor(getContext()));
+                new Handler(Looper.getMainLooper()).postDelayed(once, 800);
+            } catch (Exception e) {
+                once.run();
             }
-        );
+        } else fire.run();
     }
 
     /** Thêm EXIF Software = "STL 1.4.0" (như tagStl trong js/image-io.js) để trình sửa nhận ra ảnh đã có tông nền + bộ màu. */
@@ -629,7 +790,7 @@ public class StlCameraPlugin extends Plugin {
         return o;
     }
 
-    private void process(PluginCall call, byte[] jpg, int rot, double aspect, boolean mir, boolean apply, String name, float[] prm, byte[] lb, int ln) {
+    private void process(PluginCall call, byte[] jpg, int rot, double aspect, boolean mir, boolean apply, String name, float[] prm, byte[] lb, int ln, boolean ext) {
         Bitmap src = null, up = null, out = null;
         try {
             // giải mã (ảnh quá lớn thì lấy mẫu 1/2 cho an toàn bộ nhớ)
@@ -665,12 +826,26 @@ public class StlCameraPlugin extends Plugin {
             File[] old = dir.listFiles();
             if (old != null) for (File f : old) if (System.currentTimeMillis() - f.lastModified() > 120000) f.delete();
             long t = System.currentTimeMillis();
+            // khử nhiễu ngay trên bản gốc (bản mở trong trình sửa cũng sạch), rồi lượt áp màu không khử lại
+            if (prm.length > 17 && prm[17] > 0f) {
+                float[] np = new float[18];
+                np[14] = 1f;   // uSkinT.z (hệ số độ đậm da) = 1: không đổi
+                np[17] = prm[17];
+                Bitmap d = gpuApply(up, np, null, 0);
+                if (d != null) {
+                    up.recycle();
+                    up = d;
+                }
+                prm = prm.clone();
+                prm[17] = 0f;
+            }
             File origF = new File(dir, "O_" + t + ".jpg");
             try (FileOutputStream fo = new FileOutputStream(origF)) {
                 up.compress(Bitmap.CompressFormat.JPEG, 95, fo);
             }
             JSObject res = new JSObject();
             res.put("orig", fileUrl(origF));
+            res.put("ext", ext);
 
             out = up;
             if (apply) {
@@ -764,8 +939,8 @@ public class StlCameraPlugin extends Plugin {
             int prog = linkProgram(vs, fs);
             if (prog == 0) return null;
 
-            int[] tex = new int[5];
-            GLES20.glGenTextures(5, tex, 0);
+            int[] tex = new int[6];
+            GLES20.glGenTextures(6, tex, 0);
             texParams(tex[0]);
             GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, img, 0);
             texParams(tex[1]);
@@ -832,6 +1007,23 @@ public class StlCameraPlugin extends Plugin {
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uSkinK"), prm.length > 11 ? prm[11] : 0f);
             if (prm.length > 15) GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uSkinT"), prm[12], prm[13], prm[14], prm[15]);
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uBase"), prm.length > 16 ? prm[16] : 0f);
+            // bản 1/4 cho khử nhiễu (thu nhỏ = lấy trung bình → nhiễu giảm ~4 lần)
+            float cnr = prm.length > 17 ? prm[17] : 0f;
+            int cw4 = 1, ch4 = 1;
+            if (cnr > 0f) {
+                Bitmap b4 = shrink(img, Math.max(256, Math.max(W, H) / 4));
+                cw4 = b4.getWidth(); ch4 = b4.getHeight();
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE4);
+                texParams(tex[5]);
+                GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, b4, 0);
+                b4.recycle();
+                GLES20.glUseProgram(prog);
+            }
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE4);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, cnr > 0f ? tex[5] : 0);
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(prog, "uCN"), 4);
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(prog, "uTC"), 1f / cw4, 1f / ch4);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uCNR"), cnr);
             FloatBuffer q = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
             q.put(new float[] { -1, -1, 1, -1, -1, 1, 1, 1 }).position(0);
             int aPos = GLES20.glGetAttribLocation(prog, "aPos");
@@ -854,7 +1046,7 @@ public class StlCameraPlugin extends Plugin {
             Bitmap out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
             out.copyPixelsFromBuffer(all);
             GLES20.glDeleteFramebuffers(1, fb, 0);
-            GLES20.glDeleteTextures(5, tex, 0);
+            GLES20.glDeleteTextures(6, tex, 0);
             GLES20.glDeleteProgram(prog);
             return out;
         } catch (Throwable e) {
@@ -957,16 +1149,18 @@ public class StlCameraPlugin extends Plugin {
             hist[buf.get(y * rs + x * ps) & 255]++;
             n++;
         }
-        int acc = 0, med = 0;
+        int acc = 0, med = -1, hi = 255;
         for (int i = 0; i < 256; i++) {
             acc += hist[i];
-            if (acc >= n / 2) {
-                med = i;
+            if (med < 0 && acc >= n / 2) med = i;
+            if (acc >= n * 9 / 10) {
+                hi = i;
                 break;
             }
         }
         JSObject d = new JSObject();
-        d.put("med", med / 255.0);
+        d.put("med", Math.max(0, med) / 255.0);
+        d.put("hi", hi / 255.0);
         notifyListeners("meter", d);
     }
 
@@ -1069,6 +1263,7 @@ public class StlCameraPlugin extends Plugin {
             "uniform float uExposure, uContrast, uHighlights, uShadows, uSaturation, uTemp, uSkinGuard, uIntensity;\n" +
             "uniform sampler2D uS1, uS2; uniform mat4 uSST; uniform vec2 uT1, uT2;\n" +
             "uniform float uSoft, uGlow, uGrain, uGrainCell, uSkinK, uBase; uniform vec4 uSkinT;\n" +
+            "uniform sampler2D uCN; uniform vec2 uTC; uniform float uCNR;\n" +
             "vec3 eotf(vec3 v){ v = max(v, 0.0); return mix(v / 12.92, pow((v + 0.055) / 1.055, vec3(2.4)), step(0.04045, v)); }\n" +
             "vec3 oetf(vec3 v){ v = clamp(v, 0.0, 1.0); return mix(v * 12.92, 1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, v)); }\n" +
             "vec3 srgbToP3(vec3 l){ return vec3(dot(vec3(0.822462, 0.177538, 0.0), l), dot(vec3(0.033194, 0.966806, 0.0), l), dot(vec3(0.017083, 0.072397, 0.910520), l)); }\n" +
@@ -1100,9 +1295,19 @@ public class StlCameraPlugin extends Plugin {
             "void main(){ vec2 u = vUv; if (uMirror > 0.5) u.x = 1.0 - u.x; u = uCrop.xy + u * uCrop.zw; vec2 b;\n" +
             "  if (uRot < 45.0) b = u; else if (uRot < 135.0) b = vec2(u.y, 1.0 - u.x); else if (uRot < 225.0) b = 1.0 - u; else b = vec2(1.0 - u.y, u.x);\n" +
             "  vec2 t = (uST * vec4(b.x, 1.0 - b.y, 0.0, 1.0)).xy;\n" +
-            "  vec3 raw = texture2D(uCam, t).rgb; vec3 c = oetf(srgbToP3(eotf(raw)));\n" +
-            "  if (uBase > 0.0) c = baseTone(c, uBase);\n" +
+            "  vec3 raw = texture2D(uCam, t).rgb;\n" +
             "  vec2 sp = (uSST * vec4(b.x, 1.0 - b.y, 0.0, 1.0)).xy;\n" +
+            // khử nhiễu ảnh chụp (chỉ ảnh tĩnh): vùng phẳng lấy màu (và nửa độ sáng) từ bản 1/4 đã lọc; cạnh giữ nguyên
+            "  if (uCNR > 0.0) { vec2 o = uTC * 1.5;\n" +
+            "    vec3 a1 = texture2D(uCN, sp + vec2(o.x, 0.0)).rgb; vec3 a2 = texture2D(uCN, sp - vec2(o.x, 0.0)).rgb;\n" +
+            "    vec3 a3 = texture2D(uCN, sp + vec2(0.0, o.y)).rgb; vec3 a4 = texture2D(uCN, sp - vec2(0.0, o.y)).rgb;\n" +
+            "    vec3 bl = texture2D(uCN, sp).rgb * 0.4 + (a1 + a2 + a3 + a4) * 0.15;\n" +
+            "    float ed = length(vec2(luma(a1) - luma(a2), luma(a3) - luma(a4)));\n" +
+            "    float w = uCNR * (1.0 - smoothstep(0.03, 0.10, ed)); float Lr = luma(raw); float Lb = luma(bl);\n" +
+            "    vec3 r2 = clamp(bl * (mix(Lr, Lb, 0.5) / max(Lb, 1e-3)), 0.0, 1.0);\n" +
+            "    raw = mix(raw, r2, w); }\n" +
+            "  vec3 c = oetf(srgbToP3(eotf(raw)));\n" +
+            "  if (uBase > 0.0) c = baseTone(c, uBase);\n" +
             // mịn da: đoán da theo màu, bớt chi tiết biên độ nhỏ (so với ảnh nhỏ S1/S2), giữ cạnh lớn
             "  if (uSoft > 0.0) {\n" +
             "    vec3 lab0 = toLab(eotf(c)); float C0 = length(lab0.yz); float d0 = mod(atan(lab0.z, lab0.y) - 0.873 + 3.14159265, 6.2831853) - 3.14159265;\n" +
@@ -1255,6 +1460,8 @@ public class StlCameraPlugin extends Plugin {
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uSkinK"), pSkinK);
             GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uSkinT"), pSkinH, pSkinHk, pSkinC, pSkinL);
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uBase"), pBase);
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(prog, "uCN"), 2);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uCNR"), 0f);
             int aPos = GLES20.glGetAttribLocation(prog, "aPos");
             GLES20.glEnableVertexAttribArray(aPos);
             GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 0, quad);

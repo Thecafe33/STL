@@ -57,7 +57,7 @@ const ICON = {
 export function createCamera(deps) {
   let root = null, video, frame, ov, live, hint, strip, sheet, thumb, meter;
   let stream = null, track = null, facing = 'environment', ratioI = 0, grid = true, torch = false, aiOn = false;
-  let poseId = null, flip = false, shots = [], zoom = 1, zoomCaps = null;
+  let poseId = null, flip = false, shots = [], shotsExt = false, extTold = false, zoom = 1, zoomCaps = null;
   let sens = { pitch: null, roll: null, ok: false }, sensSign = 1, raf = 0, aiBusy = false, aiTimer = 0, lastLive = null, guideTab = 'mau';
   let lookId = null, gl = null, glCv = null, lutsIn = new Set(), drawer = null, free = 0, hintAt = 0, hintTxt = '', kS2 = null, thumbR = null, thumbBusy = false;
   // Nâng cao: một ô Màu (ngang, nhạt ↔ đậm) × Tông (dọc, sâu ↔ sáng mềm) + thanh cường độ bộ màu + nhiệt độ
@@ -301,10 +301,11 @@ export function createCamera(deps) {
       close(); return;
     }
     ncOn = true; ncLook = undefined;
-    offMeter?.(); offMeter = NC.onMeter((med) => { if (ncOn) { autoT.at = performance.now(); applyMeter(med); } });
+    offMeter?.(); offMeter = NC.onMeter((med, hi) => { if (ncOn) { autoT.at = performance.now(); applyMeter(med, hi); } });
     caps = { torch: !!st.torch };
+    if (st.ext && !extTold) { extTold = true; deps.toast(st.ext === 'hdr' ? 'Ảnh chụp dùng HDR của máy (nhiều khung, ít nhiễu)' : 'Ảnh chụp dùng xử lý tự động của máy (HDR/đêm, ít nhiễu)', 3000); }
     if (st.evMax > st.evMin) caps.exposureCompensation = { min: st.evMin, max: st.evMax, step: st.evStep || 0.1 };
-    zoomCaps = st.zoomMax > st.zoomMin ? { min: st.zoomMin, max: st.zoomMax } : null;
+    zoomCaps = st.zoomMax > st.zoomMin ? { min: st.zoomMin, max: st.zoomMax, tele: st.tele > 1 ? r1(st.tele) : 0 } : null;
     zoom = st.zoom || 1;
     af = { ev: 0, lock: false, t: 0 }; focusEl.hidden = true; glDirty = true;
     root.querySelector('[data-a="torch"]').hidden = !caps.torch;
@@ -351,7 +352,9 @@ export function createCamera(deps) {
   function renderZoom() {
     const z = root.querySelector('.cam-zoom');
     if (!zoomCaps || !(zoomCaps.max > 1.4)) { z.innerHTML = ''; return; }
-    const opts = [zoomCaps.min < 0.9 ? zoomCaps.min : null, 1, 2, zoomCaps.max >= 5 ? 5 : zoomCaps.max >= 3 ? 3 : null].filter((v) => v != null && v >= zoomCaps.min && v <= zoomCaps.max);
+    // có ống tele riêng: nút đúng tiêu cự của ống đó (ảnh quang học, không cắt số)
+    const tl = zoomCaps.tele;
+    const opts = [zoomCaps.min < 0.9 ? zoomCaps.min : null, 1, tl && tl < 2.6 ? null : 2, tl || (zoomCaps.max >= 5 ? 5 : zoomCaps.max >= 3 ? 3 : null)].filter((v) => v != null && v >= zoomCaps.min && v <= zoomCaps.max);
     // đang ở mức phóng lẻ (chụm ngón) thì hiện luôn mức đó
     if (!opts.some((v) => Math.abs(v - zoom) < 0.05)) { opts.push(zoom); opts.sort((a, b) => a - b); }
     z.innerHTML = opts.map((v) => `<button data-a="zoom" data-z="${v}" class="${Math.abs(v - zoom) < 0.05 ? 'on' : ''}">${r1(v)}<small>×</small></button>`).join('');
@@ -707,6 +710,7 @@ export function createCamera(deps) {
     try {
       const r = await NC.shoot({ aspect: frame.clientWidth / frame.clientHeight, mirror: facing === 'user', name, apply: tuned() });
       shots.push(new File([r.orig], `STL_${stamp}_goc.jpg`, { type: 'image/jpeg', lastModified: Date.now() }));
+      if (r.ext) shotsExt = true;   // ảnh đã qua xử lý của máy: trình sửa không bù Tông nền
       if (!r.saved && r.out) deps.save(r.out, name);
       if (r.thumb) thumb.style.backgroundImage = `url(${r.thumb})`;
       syncBtns();
@@ -795,20 +799,24 @@ export function createCamera(deps) {
     g.drawImage(fr.img, r.x, r.y, r.w, r.h, 0, 0, 48, 64);
     const d = g.getImageData(0, 0, 48, 64).data, hist = new Uint32Array(256);
     for (let i = 0; i < d.length; i += 4) hist[(d[i] * 54 + d[i + 1] * 183 + d[i + 2] * 19) >> 8]++;
-    let n = 0, med = 0; const half = d.length / 8;
-    for (let i = 0; i < 256; i++) { n += hist[i]; if (n >= half) { med = i / 255; break; } }
-    applyMeter(med);
+    let n = 0, med = -1, hi = 1; const all = d.length / 4;
+    for (let i = 0; i < 256; i++) { n += hist[i]; if (med < 0 && n >= all / 2) med = i / 255; if (n >= all * 0.9) { hi = i / 255; break; } }
+    applyMeter(Math.max(0, med), hi);
   }
   /** Trung vị độ sáng (0..1) → mức nâng sáng tự động (bản Android: Android tự đo, gửi lên mỗi ~0,4 giây). */
-  function applyMeter(med) {
+  function applyMeter(med, top) {
     if (!autoT.on || med == null) return;
     // Tông nền đã nâng vùng giữa: đo trên độ sáng SAU tông nền để không nâng hai lần (cháy sáng, lệch màu ở cạnh)
     const kb = (tex.base || 0) / 100;
-    if (kb > 0) { let L = 1 - (1 - med) ** (1 + 0.3 * kb); L += (L * L * (3 - 2 * L) - L) * 0.22 * kb; med = L; }
+    const bt = (v) => { if (!(kb > 0)) return v; let L = 1 - (1 - v) ** (1 + 0.3 * kb); L += (L * L * (3 - 2 * L) - L) * 0.22 * kb; return L; };
+    med = bt(med);
     const ev = Math.max(0, Math.min(0.8, Math.log2(lin(0.58) / Math.max(1e-3, lin(med)))));
     // cảnh tối hẳn (đêm) thì nâng ít lại cho đỡ nhiễu
     const evS = med < 0.12 ? ev * 0.5 : ev;
-    const ex = evS * 50, hi = -Math.min(45, evS * 55);
+    // cảnh sáng màu (tường trắng, đồ inox…): máy đo sáng kéo vùng trắng về xám → nâng theo vùng sáng nhất (10% sáng nhất ≈ trắng),
+    // phần nâng này không nén vùng sáng (để trắng ra trắng)
+    const evT = top == null ? 0 : Math.max(0, Math.min(0.6, Math.log2(lin(0.86) / Math.max(1e-3, lin(bt(top))))));
+    const ex = Math.max(evS, med > 0.3 ? evT : 0) * 50, hi = -Math.min(45, evS * 55);
     const k = Math.abs(ex - autoT.ex) > 15 ? 0.6 : 0.3;
     const nx = autoT.ex + (ex - autoT.ex) * k, nh = autoT.hi + (hi - autoT.hi) * k;
     if (Math.abs(nx - autoT.ex) > 0.3) { autoT.ex = nx; autoT.hi = nh; glDirty = true; }
@@ -1074,9 +1082,9 @@ export function createCamera(deps) {
     if (root) root.hidden = true;
     document.body.classList.remove('cam-open'); document.documentElement.classList.remove('cam-native');
     if (shots.length) {
-      const f = shots, a = baseAdjust(); shots = [];
+      const f = shots, a = baseAdjust(), ext = shotsExt; shots = []; shotsExt = false;
       const r = (v) => Math.round(v || 0);
-      deps.onPhotos(f, { lookId, k: tune.k, adjust: { exposure: r(a.exposure), contrast: r(a.contrast), highlights: r(a.highlights), shadows: r(a.shadows), saturation: r(a.saturation), temperature: r(a.temperature), ...tex }, skin: skinOpt() ? { ...skin } : null });
+      deps.onPhotos(f, { lookId, k: tune.k, adjust: { exposure: r(a.exposure), contrast: r(a.contrast), highlights: r(a.highlights), shadows: r(a.shadows), saturation: r(a.saturation), temperature: r(a.temperature), ...tex, ...(ext ? { base: 0 } : {}) }, skin: skinOpt() ? { ...skin } : null });
     }
   }
   function finish() { if (shots.length) close(); }

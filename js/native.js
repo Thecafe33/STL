@@ -143,7 +143,7 @@ export const nativeCam = isNative ? {
   /** Thông số chỉnh (thang -100..100 như bản web) + k (cường độ 0..1) + guard (0..1) – gọi mỗi lần kéo, rất nhẹ. */
   params: (o) => sendParams({ ...o }),
   /** Đo sáng do Android tính: cb(trung vị độ sáng 0..1) mỗi ~0,4 giây. */
-  onMeter(cb) { const h = cap.addListener('StlCamera', 'meter', (d) => cb(d?.med)); return () => h.remove(); },
+  onMeter(cb) { const h = cap.addListener('StlCamera', 'meter', (d) => cb(d?.med, d?.hi)); return () => h.remove(); },
   zoom: (v) => cam('zoom', { v }).catch(() => ({})),
   ev: (v) => cam('ev', { v }).catch(() => {}),
   torch: (on) => cam('torch', { on }).catch(() => {}),
@@ -156,7 +156,7 @@ export const nativeCam = isNative ? {
    */
   async shoot(o) {
     const r = await cam('shoot', o), get = async (u) => (await fetch(u)).blob();
-    return { orig: await get(r.orig), out: r.out ? await get(r.out) : null, saved: !!r.saved, thumb: r.thumb };
+    return { orig: await get(r.orig), out: r.out ? await get(r.out) : null, saved: !!r.saved, thumb: r.thumb, ext: !!r.ext };
   },
   /** Khung hình nhỏ mới nhất (đã xoay đứng) → ImageBitmap | null */
   async snap(max = 384) {
