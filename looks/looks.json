@@ -261,6 +261,14 @@
    "nhom": "Kun"
   },
   {
+   "id": "Icam",
+   "ten": "Icam",
+   "file": "Icam.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Máy ảnh thường trong trẻo: trắng sạch ngả kem nhẹ, da ấm hồng tự nhiên, gỗ và cỏ ngả vàng óng, trời xanh trong, tương phản vừa phải. Hợp: mọi cảnh hằng ngày, chân dung, du lịch.",
+   "nhom": "khac"
+  },
+  {
    "id": "Nik1",
    "ten": "Nik1",
    "file": "Nik1.png",
