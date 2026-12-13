@@ -834,7 +834,9 @@ body.cam-open .toast { z-index: 1000; bottom: auto; top: calc(max(12px, env(safe
 .cam-look.on { background: none; color: #fff; }
 .cam-look.on canvas { box-shadow: 0 0 0 2px #fff; }
 .cam-dk { display: flex; align-items: center; gap: 10px; padding: 0 22px; width: 100%; max-width: 420px; height: 32px; box-sizing: border-box; }
-.cam-tmain { display: flex; justify-content: center; gap: 8px; }
+.cam-tmain { display: flex; justify-content: center; gap: 6px; padding: 0 12px; max-width: 100%; box-sizing: border-box; }
+.cam-tmain .cam-chip { flex: none; white-space: nowrap; padding: 0 12px 0 10px; gap: 5px; }
+@media (max-width: 429px) { .cam-tmain { gap: 5px; padding: 0 8px; } .cam-tmain .cam-chip { padding: 0 9px 0 8px; gap: 4px; font-size: 12px; } }
 .cam-tmain[hidden] { display: none; }
 .cam-tools { min-height: 32px; }
 .cam-dk[hidden] { display: none; }

@@ -52,8 +52,12 @@ const ICON = {
   sun: ico('<circle cx="12" cy="12" r="3.6"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M5.6 18.4l1.6-1.6M16.8 7.2l1.6-1.6"/>', 16),
   tex: ico('<circle cx="12" cy="12" r="8.2"/><g fill="currentColor" stroke="none"><circle cx="12" cy="8.3" r="1.25"/><circle cx="15.2" cy="13.85" r="1.25"/><circle cx="8.8" cy="13.85" r="1.25"/><circle cx="12" cy="12" r="0.8"/></g>', 16),
   adv: ico('<rect x="4" y="4" width="16" height="16" rx="4.4"/><path d="M12 4v16M4 12h16" opacity=".4"/><circle cx="15" cy="9" r="2" fill="currentColor" stroke="none"/>', 16),
+  // Icam: nửa vòng tô = tông theo vùng (sáng / tối được cân riêng)
+  icam: ico('<circle cx="12" cy="12" r="8.2"/><path d="M12 3.8a8.2 8.2 0 0 1 0 16.4z" fill="currentColor" stroke="none"/>', 16),
   mirror: ico('<path d="M12 4v16" stroke-dasharray="1.6 2.6"/><path d="M9 7.5 4.5 16.5H9zM15 7.5l4.5 9H15z"/>', 16),
 };
+
+const ICAM = 'Icam';   // bộ màu có nút bật nhanh riêng (looks.json)
 
 export function createCamera(deps) {
   let root = null, video, frame, ov, live, hint, strip, sheet, thumb, meter;
@@ -121,7 +125,8 @@ export function createCamera(deps) {
             <button class="cam-chip" data-a="guide">${ICON.guide}<span>Cách tạo dáng</span></button>
           </div>
           <div class="cam-tmain">
-          <button class="cam-chip" data-a="auto" aria-pressed="true" title="Tự nâng vùng giữa cho sáng như camera của máy, giữ chi tiết vùng sáng">${ICON.sun}<span>Sáng tự động</span></button>
+          <button class="cam-chip" data-a="icam" aria-pressed="false" title="Icam: bật / tắt nhanh chuỗi xử lý Icam">${ICON.icam}<span>Icam</span></button>
+          <button class="cam-chip" data-a="auto" aria-pressed="true" title="Tự nâng vùng giữa cho sáng như camera của máy, giữ chi tiết vùng sáng">${ICON.sun}<span>Tự sáng</span></button>
           <button class="cam-chip" data-a="tex" aria-pressed="false" title="Kết cấu: tông nền, mịn da, toả sáng, hạt phim, tông da">${ICON.tex}<span>Kết cấu</span></button>
           <button class="cam-chip" data-a="adv" aria-pressed="false" title="Nâng cao: màu, tông, cường độ bộ màu, nhiệt độ">${ICON.adv}<span>Nâng cao</span></button>
           </div>
@@ -207,6 +212,7 @@ export function createCamera(deps) {
     else if (a === 'tab') { guideTab = b.dataset.t; openSheet(); }
     else if (a === 'drawer') setDrawer(drawer === b.dataset.d ? null : b.dataset.d);
     else if (a === 'look') { setLook(b.dataset.id || null); }
+    else if (a === 'icam') toggleIcam();
     else if (a === 'auto') { autoT.on = !autoT.on; autoT.ex = autoT.hi = 0; save(); syncBtns(); setLook(lookId); }
     else if (a === 'adv') setDrawer(drawer === 'adv' ? null : 'adv');
     else if (a === 'tex') setDrawer(drawer === 'tex' ? null : 'tex');
@@ -216,6 +222,13 @@ export function createCamera(deps) {
     else if (a === 'adv-reset') { tune = { k: 100, tone: 0, color: 0, temp: 0, guard: tune.guard }; save(); syncAdv(); setLook(lookId); }
   }
 
+  /** Nút Icam: bật thì chuyển sang bộ Icam (nhớ bộ màu đang dùng), tắt thì trả lại bộ màu trước đó. */
+  let icamPrev = null;
+  function toggleIcam() {
+    if (lookId === ICAM) setLook(icamPrev && icamPrev !== ICAM ? icamPrev : null);
+    else { icamPrev = lookId; setLook(ICAM); }
+    deps.toast(lookId === ICAM ? 'Bật Icam' : 'Tắt Icam', 900);
+  }
   function syncBtns() {
     const [w, h] = RATIOS[ratioI];
     root.querySelector('[data-a="ratio"]').textContent = `${w}:${h}`;
@@ -232,6 +245,8 @@ export function createCamera(deps) {
     pb.textContent = cur() ? (cur().ten || 'Dáng') : 'Dáng';
     root.querySelector('.cam-zoom').classList.toggle('dim', !!drawer);
     root.querySelector('[data-a="auto"]').setAttribute('aria-pressed', String(autoT.on));
+    const ib = root.querySelector('[data-a="icam"]');
+    ib.hidden = !deps.looks().some((l) => l.id === ICAM); ib.setAttribute('aria-pressed', String(lookId === ICAM));
     root.querySelector('[data-a="tex"]').setAttribute('aria-pressed', String(drawer === 'tex' || texOn()));
     frame.classList.toggle('no-grid', !grid);
     video.classList.toggle('mirror', facing === 'user');
