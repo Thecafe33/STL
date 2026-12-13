@@ -70,9 +70,15 @@ export function createCamera(deps) {
   // Bản Android: camera thuần (khung xem do Android vẽ phía sau trang) – xem js/native.js. Bản web: getUserMedia như cũ.
   const NC = deps.nativeCam || null;
   let nf = null, snapT = 0, ncOn = false, ncLook = undefined, offMeter = null;
-  try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); ratioI = s.ratioI || 0; grid = s.grid ?? true; poseId = s.poseId || null; lookId = s.lookId || null; adv = !!s.adv; autoT.on = s.auto ?? true; timer = [0, 3, 10].includes(s.timer) ? s.timer : 0; if (s.tune) { const o = s.tune; tune = { k: o.k ?? 100, tone: o.tone ?? 0, color: o.color ?? Math.round((o.sat || 0) / 0.6), temp: o.temp || 0, guard: o.guard ?? true }; } if (s.tex) tex = { base: s.tex.base == null ? 100 : +s.tex.base || 0, soft: +s.tex.soft || 0, glow: +s.tex.glow || 0, grain: +s.tex.grain || 0 }; if (s.skin?.tone) skin = { tone: s.skin.tone, k: s.skin.k ?? 60 }; } catch { /* bỏ qua */ }
+  // Nhớ lâu (localStorage): chỉ tuỳ chọn khung – tỉ lệ, lưới, hẹn giờ, sáng tự động.
+  // Bộ màu, chỉnh, kết cấu, tông da, dáng: chỉ nhớ trong phiên (sessionStorage) – mở lại app là máy ảnh về mặc định.
+  try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); ratioI = s.ratioI || 0; grid = s.grid ?? true; autoT.on = s.auto ?? true; timer = [0, 3, 10].includes(s.timer) ? s.timer : 0; } catch { /* bỏ qua */ }
+  try { const s = JSON.parse(sessionStorage.getItem(KEY) || '{}'); poseId = s.poseId || null; lookId = s.lookId || null; adv = !!s.adv; if (s.tune) { const o = s.tune; tune = { k: o.k ?? 100, tone: o.tone ?? 0, color: o.color ?? 0, temp: o.temp || 0, guard: o.guard ?? true }; } if (s.tex) tex = { base: s.tex.base == null ? 100 : +s.tex.base || 0, soft: +s.tex.soft || 0, glow: +s.tex.glow || 0, grain: +s.tex.grain || 0 }; if (s.skin?.tone) skin = { tone: s.skin.tone, k: s.skin.k ?? 60 }; } catch { /* bỏ qua */ }
   if (adv) drawer = 'adv';
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ratioI, grid, poseId, lookId, adv, tune, timer, auto: autoT.on, tex, skin })); } catch { /* bỏ qua */ } };
+  const save = () => {
+    try { localStorage.setItem(KEY, JSON.stringify({ ratioI, grid, timer, auto: autoT.on })); } catch { /* bỏ qua */ }
+    try { sessionStorage.setItem(KEY, JSON.stringify({ poseId, lookId, adv, tune, tex, skin })); } catch { /* bỏ qua */ }
+  };
 
   const poses = () => deps.listPoses();
   const cur = () => poses().find((t) => t.id === poseId) || null;
@@ -796,6 +802,9 @@ export function createCamera(deps) {
   /** Trung vị độ sáng (0..1) → mức nâng sáng tự động (bản Android: Android tự đo, gửi lên mỗi ~0,4 giây). */
   function applyMeter(med) {
     if (!autoT.on || med == null) return;
+    // Tông nền đã nâng vùng giữa: đo trên độ sáng SAU tông nền để không nâng hai lần (cháy sáng, lệch màu ở cạnh)
+    const kb = (tex.base || 0) / 100;
+    if (kb > 0) { let L = 1 - (1 - med) ** (1 + 0.3 * kb); L += (L * L * (3 - 2 * L) - L) * 0.22 * kb; med = L; }
     const ev = Math.max(0, Math.min(0.8, Math.log2(lin(0.58) / Math.max(1e-3, lin(med)))));
     // cảnh tối hẳn (đêm) thì nâng ít lại cho đỡ nhiễu
     const evS = med < 0.12 ? ev * 0.5 : ev;

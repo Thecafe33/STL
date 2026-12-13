@@ -38,7 +38,8 @@ vec3 baseTone(vec3 c, float k) {
   Lb += (Lb * Lb * (3.0 - 2.0 * Lb) - Lb) * 0.22 * k;
   c *= Lb / max(L, 1e-4);
   float L2 = luma(c), ch = max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b);
-  return clamp(L2 + (c - L2) * (1.0 + 0.25 * k * (1.0 - smoothstep(0.2, 0.6, ch))), 0.0, 1.0);
+  // vùng tối không tăng độ tươi (nhiễu màu của cảm biến nằm ở đó)
+  return clamp(L2 + (c - L2) * (1.0 + 0.25 * k * (1.0 - smoothstep(0.2, 0.6, ch)) * smoothstep(0.06, 0.25, L2)), 0.0, 1.0);
 }`;
 
 const FRAG1 = `#version 300 es
@@ -340,8 +341,8 @@ void main() {
     vec3 lab0 = toLab(eotf(c));
     float C0 = length(lab0.yz), d0 = mod(atan(lab0.z, lab0.y) - 0.873 + 3.14159265, 6.2831853) - 3.14159265;
     float sw = uSoftOn == 2
-      ? texture(uMask, n).r * exp(-pow(d0 / 0.9, 2.0))
-      : exp(-pow(d0 / 0.42, 2.0)) * smoothstep(0.015, 0.035, C0) * (1.0 - smoothstep(0.13, 0.19, C0));
+      ? texture(uMask, n).r * exp(-((d0 / 0.9) * (d0 / 0.9)))
+      : exp(-((d0 / 0.42) * (d0 / 0.42))) * smoothstep(0.015, 0.035, C0) * (1.0 - smoothstep(0.13, 0.19, C0));
     outLight.b = sw * smoothstep(0.18, 0.32, lab0.x) * (1.0 - smoothstep(0.94, 0.99, lab0.x));
   }
 
@@ -353,7 +354,7 @@ void main() {
     vec3 lab0 = toLab(eotf(c));
     float C0 = length(lab0.yz), h0 = atan(lab0.z, lab0.y);
     float d0 = mod(h0 - 0.873 + 3.14159265, 6.2831853) - 3.14159265;
-    guard = uSkinGuard * exp(-pow(d0 / 0.40, 2.0)) * smoothstep(0.015, 0.035, C0) * (1.0 - smoothstep(0.12, 0.18, C0))
+    guard = uSkinGuard * exp(-((d0 / 0.40) * (d0 / 0.40))) * smoothstep(0.015, 0.035, C0) * (1.0 - smoothstep(0.12, 0.18, C0))
           * smoothstep(0.25, 0.40, lab0.x) * (1.0 - smoothstep(0.92, 0.98, lab0.x));
   }
   float tempK = uTemp * (1.0 - guard), satK = uSaturation * (1.0 - guard);
@@ -399,7 +400,7 @@ void main() {
     float C = length(lab.yz), h = atan(lab.z, lab.y);
     float d = h - 0.873;                                   // khoảng cách tới sắc da chuẩn (~50°)
     d = mod(d + 3.14159265, 6.2831853) - 3.14159265;
-    float wHue = uSkinAI ? exp(-pow(d / 0.70, 2.0)) : exp(-pow(d / 0.32, 2.0));   // có AI thì rộng, không có thì hẹp (như GPUImage)
+    float wHue = uSkinAI ? exp(-((d / 0.70) * (d / 0.70))) : exp(-((d / 0.32) * (d / 0.32)));   // có AI thì rộng, không có thì hẹp (như GPUImage)
     float w = wHue * smoothstep(0.012, 0.03, C) * smoothstep(0.22, 0.38, lab.x) * (1.0 - smoothstep(0.93, 0.99, lab.x));
     if (uSkinAI) w *= texture(uMask, n).r; else w *= 1.0 - smoothstep(0.10, 0.16, C);   // không AI: bỏ màu quá rực (cam, gỗ)
     w *= uSkinK;

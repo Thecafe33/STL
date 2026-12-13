@@ -1090,7 +1090,7 @@ public class StlCameraPlugin extends Plugin {
             "vec3 baseTone(vec3 c, float k){ float L = luma(c); float Lb = 1.0 - pow(max(1.0 - L, 0.0), 1.0 + 0.3 * k);\n" +
             "  Lb += (Lb * Lb * (3.0 - 2.0 * Lb) - Lb) * 0.22 * k; c *= Lb / max(L, 1e-4);\n" +
             "  float L2 = luma(c); float ch = max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b);\n" +
-            "  return clamp(L2 + (c - L2) * (1.0 + 0.25 * k * (1.0 - smoothstep(0.2, 0.6, ch))), 0.0, 1.0); }\n" +
+            "  return clamp(L2 + (c - L2) * (1.0 + 0.25 * k * (1.0 - smoothstep(0.2, 0.6, ch)) * smoothstep(0.06, 0.25, L2)), 0.0, 1.0); }\n" +
             "vec3 s5(sampler2D t, vec2 p, vec2 o){ return texture2D(t, p).rgb * 0.4 + (texture2D(t, p + vec2(o.x, 0.0)).rgb + texture2D(t, p - vec2(o.x, 0.0)).rgb\n" +
             "  + texture2D(t, p + vec2(0.0, o.y)).rgb + texture2D(t, p - vec2(0.0, o.y)).rgb) * 0.15; }\n" +
             "vec3 lut(vec3 c){ float n = uN; float b = clamp(c.b, 0.0, 1.0) * (n - 1.0); float b0 = floor(b); float b1 = min(b0 + 1.0, n - 1.0);\n" +
@@ -1106,7 +1106,7 @@ public class StlCameraPlugin extends Plugin {
             // mịn da: đoán da theo màu, bớt chi tiết biên độ nhỏ (so với ảnh nhỏ S1/S2), giữ cạnh lớn
             "  if (uSoft > 0.0) {\n" +
             "    vec3 lab0 = toLab(eotf(c)); float C0 = length(lab0.yz); float d0 = mod(atan(lab0.z, lab0.y) - 0.873 + 3.14159265, 6.2831853) - 3.14159265;\n" +
-            "    float sk = uSoft * exp(-pow(d0 / 0.42, 2.0)) * smoothstep(0.015, 0.035, C0) * (1.0 - smoothstep(0.13, 0.19, C0)) * smoothstep(0.18, 0.32, lab0.x) * (1.0 - smoothstep(0.94, 0.99, lab0.x));\n" +
+            "    float sk = uSoft * exp(-((d0 / 0.42) * (d0 / 0.42))) * smoothstep(0.015, 0.035, C0) * (1.0 - smoothstep(0.13, 0.19, C0)) * smoothstep(0.18, 0.32, lab0.x) * (1.0 - smoothstep(0.94, 0.99, lab0.x));\n" +
             "    if (sk > 0.002) { float L = luma(raw); float d1 = L - luma(s5(uS1, sp, uT1 * 1.5)); float d2 = L - luma(s5(uS2, sp, uT2));\n" +
             "      float Ln = L - sk * (0.9 * d1 * exp(-(d1 * d1) / (0.045 * 0.045)) + 0.55 * d2 * exp(-(d2 * d2) / (0.06 * 0.06)));\n" +
             "      c = clamp(c * (clamp(Ln, 0.0, 1.0) / max(L, 1e-4)), 0.0, 1.0); } }\n" +
@@ -1114,7 +1114,7 @@ public class StlCameraPlugin extends Plugin {
             "  if (uSkinGuard > 0.0 && (uTemp != 0.0 || uSaturation != 0.0)) {\n" +
             "    vec3 lab0 = toLab(eotf(c)); float C0 = length(lab0.yz), h0 = atan(lab0.z, lab0.y);\n" +
             "    float d0 = mod(h0 - 0.873 + 3.14159265, 6.2831853) - 3.14159265;\n" +
-            "    guard = uSkinGuard * exp(-pow(d0 / 0.40, 2.0)) * smoothstep(0.015, 0.035, C0) * (1.0 - smoothstep(0.12, 0.18, C0))\n" +
+            "    guard = uSkinGuard * exp(-((d0 / 0.40) * (d0 / 0.40))) * smoothstep(0.015, 0.035, C0) * (1.0 - smoothstep(0.12, 0.18, C0))\n" +
             "          * smoothstep(0.25, 0.40, lab0.x) * (1.0 - smoothstep(0.92, 0.98, lab0.x)); }\n" +
             "  float tempK = uTemp * (1.0 - guard), satK = uSaturation * (1.0 - guard);\n" +
             "  vec3 lin = eotf(c) * exp2(uExposure);\n" +
@@ -1129,7 +1129,7 @@ public class StlCameraPlugin extends Plugin {
             // tông da (như js/gl.js, không AI: đoán da theo màu)
             "  if (uSkinK > 0.0) { vec3 lab = toLab(eotf(c)); float C = length(lab.yz); float h = atan(lab.z, lab.y);\n" +
             "    float d = mod(h - 0.873 + 3.14159265, 6.2831853) - 3.14159265;\n" +
-            "    float w = exp(-pow(d / 0.32, 2.0)) * smoothstep(0.012, 0.03, C) * smoothstep(0.22, 0.38, lab.x) * (1.0 - smoothstep(0.93, 0.99, lab.x)) * (1.0 - smoothstep(0.10, 0.16, C)) * uSkinK;\n" +
+            "    float w = exp(-((d / 0.32) * (d / 0.32))) * smoothstep(0.012, 0.03, C) * smoothstep(0.22, 0.38, lab.x) * (1.0 - smoothstep(0.93, 0.99, lab.x)) * (1.0 - smoothstep(0.10, 0.16, C)) * uSkinK;\n" +
             "    if (w > 0.001) { float dt = mod(uSkinT.x - h + 3.14159265, 6.2831853) - 3.14159265; float h2 = h + dt * uSkinT.y * w;\n" +
             "      float C2 = C * (1.0 + (uSkinT.z - 1.0) * w); float Lk = lab.x + uSkinT.w * w * (1.0 - lab.x);\n" +
             "      c = oetf(clamp(fromLab(vec3(Lk, C2 * cos(h2), C2 * sin(h2))), 0.0, 1.0)); } }\n" +
