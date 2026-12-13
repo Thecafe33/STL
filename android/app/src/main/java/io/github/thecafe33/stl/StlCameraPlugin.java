@@ -552,6 +552,13 @@ public class StlCameraPlugin extends Plugin {
             r.pSkinC = call.getFloat("skinC", 1f);
             r.pSkinL = call.getFloat("skinL", 0f);
             r.pBase = call.getFloat("base", 0f) / 100f;
+            r.pIcam = call.getFloat("icam", 0f);
+            r.pIcomp = call.getFloat("icomp", 0.3f);
+            r.pIwb = call.getFloat("iwb", 0.5f);
+            r.pIvib = call.getFloat("ivib", 1f);
+            r.pIcu = call.getFloat("icu", 0.0069f);
+            r.pIcv = call.getFloat("icv", -0.0172f);
+            r.pIt = call.getFloat("it", 0f);
             glView.requestRender();
         }
         call.resolve();
@@ -701,8 +708,9 @@ public class StlCameraPlugin extends Plugin {
         final boolean apply = Boolean.TRUE.equals(call.getBoolean("apply", false));
         final String name = call.getString("name", "STL_" + System.currentTimeMillis() + ".jpg");
         final CamRenderer r = renderer;
-        final float[] prm = r == null ? new float[] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0 } : new float[] { r.pExposure, r.pContrast, r.pHighlights, r.pShadows, r.pSaturation, r.pTemp, r.pGuard, r.pIntensity,
-            r.pSoft, r.pGlow, r.pGrain, r.pSkinK, r.pSkinH, r.pSkinHk, r.pSkinC, r.pSkinL, r.pBase, 0 };
+        // 0..17 như trước · 18..24 Icam (cường độ, độ nén, sửa ám, độ đậm, ám đích u, v, dịch tone)
+        final float[] prm = r == null ? new float[] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.3f, 0.5f, 1, 0, 0, 0 } : new float[] { r.pExposure, r.pContrast, r.pHighlights, r.pShadows, r.pSaturation, r.pTemp, r.pGuard, r.pIntensity,
+            r.pSoft, r.pGlow, r.pGrain, r.pSkinK, r.pSkinH, r.pSkinHk, r.pSkinC, r.pSkinL, r.pBase, 0, r.pIcam, r.pIcomp, r.pIwb, r.pIvib, r.pIcu, r.pIcv, r.pIt };
         // chế độ của hãng: ảnh chụp đã có tông như camera gốc → không bù Tông nền lần nữa (khung xem thì vẫn bù)
         final boolean ext = extMode >= 0;
         if (ext) prm[16] = 0f;
@@ -939,8 +947,8 @@ public class StlCameraPlugin extends Plugin {
             int prog = linkProgram(vs, fs);
             if (prog == 0) return null;
 
-            int[] tex = new int[6];
-            GLES20.glGenTextures(6, tex, 0);
+            int[] tex = new int[7];
+            GLES20.glGenTextures(7, tex, 0);
             texParams(tex[0]);
             GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, img, 0);
             texParams(tex[1]);
@@ -1024,6 +1032,29 @@ public class StlCameraPlugin extends Plugin {
             GLES20.glUniform1i(GLES20.glGetUniformLocation(prog, "uCN"), 4);
             GLES20.glUniform2f(GLES20.glGetUniformLocation(prog, "uTC"), 1f / cw4, 1f / ch4);
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uCNR"), cnr);
+            // Icam: lưới theo vùng + độ sáng chung tính từ chính ảnh chụp (như trình sửa)
+            float ik = prm.length > 24 ? prm[18] : 0f;
+            int[] gd = { 1, 1 };
+            float[] key = { -3.2f };
+            if (ik > 0f) {
+                byte[] grid = toneGrid(img, gd, key);
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE5);
+                nearest(tex[6]);
+                GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1);
+                GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, gd[0], gd[1], 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, ByteBuffer.wrap(grid));
+                GLES20.glUseProgram(prog);
+            }
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE5);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, ik > 0f ? tex[6] : 0);
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(prog, "uTG"), 5);
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(prog, "uTGN"), gd[0], gd[1]);
+            if (ik > 0f) {
+                GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uTK"), ik, keyShift(key[0], prm[24]), icomp(prm[19], prm[24]), key[0]);
+                GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uTCo"), prm[20], prm[21], prm[22], prm[23]);
+            } else {
+                GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uTK"), 0f, 0f, 0f, 0f);
+                GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uTCo"), 0f, 1f, 0f, 0f);
+            }
             FloatBuffer q = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
             q.put(new float[] { -1, -1, 1, -1, -1, 1, 1, 1 }).position(0);
             int aPos = GLES20.glGetAttribLocation(prog, "aPos");
@@ -1046,7 +1077,7 @@ public class StlCameraPlugin extends Plugin {
             Bitmap out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
             out.copyPixelsFromBuffer(all);
             GLES20.glDeleteFramebuffers(1, fb, 0);
-            GLES20.glDeleteTextures(6, tex, 0);
+            GLES20.glDeleteTextures(7, tex, 0);
             GLES20.glDeleteProgram(prog);
             return out;
         } catch (Throwable e) {
@@ -1069,6 +1100,129 @@ public class StlCameraPlugin extends Plugin {
             cur = n;
         }
         return cur == b ? Bitmap.createBitmap(b) : cur;
+    }
+
+    private static void nearest(int id) {
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
+    }
+
+    // ---------- Icam (chép công thức của js/icam.js) ----------
+    private static float sm(float a, float b, float x) {
+        float t = Math.min(1f, Math.max(0f, (x - a) / (b - a)));
+        return t * t * (3 - 2 * t);
+    }
+
+    /** Dịch sáng chung (stop): kéo nửa quãng về độ sáng thoáng log2(0.2); cảnh đêm kéo ít. Như keyShift của js/icam.js. */
+    static float keyShift(float key, float tone) {
+        float mid = (float) (Math.log(0.2) / Math.log(2));
+        float k = (mid - key) * 0.5f;
+        k *= 0.35f + 0.65f * sm(-8f, -5.5f, key);
+        return Math.max(-0.4f, Math.min(0.8f, k)) + 0.35f * tone;
+    }
+
+    static float icomp(float comp, float tone) {
+        return Math.max(0.05f, Math.min(0.6f, comp + 0.2f * tone));
+    }
+
+    private static final float[] LIN = new float[256];
+    static {
+        for (int i = 0; i < 256; i++) {
+            double v = i / 255.0;
+            LIN[i] = (float) (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+        }
+    }
+
+    /**
+     * Lưới theo vùng của ảnh chụp (y hệt toneGrid của js/icam.js): cạnh dài 48 ô, 8×8 điểm mỗi ô.
+     * Trả về RGBA8 (hàng trên cùng trước) + độ sáng chung (log2) ở out[0].
+     */
+    private static byte[] toneGrid(Bitmap img, int[] dim, float[] keyOut) {
+        final int CELL = 8, cells = 48;
+        int W = img.getWidth(), H = img.getHeight();
+        float s = (float) cells / Math.max(W, H);
+        int gw = Math.max(2, Math.round(W * s)), gh = Math.max(2, Math.round(H * s));
+        int pw = gw * CELL, ph = gh * CELL, n = gw * gh;
+        Bitmap b1 = shrink(img, Math.max(pw, ph) * 2);
+        Bitmap b = Bitmap.createScaledBitmap(b1, pw, ph, true);
+        if (b1 != b) b1.recycle();
+        int[] px = new int[pw * ph];
+        b.getPixels(px, 0, pw, 0, 0, pw, ph);
+        if (b != img) b.recycle();
+        float[] L = new float[n], U = new float[n], V = new float[n], WN = new float[n], S = new float[n], all = new float[pw * ph];
+        for (int y = 0; y < ph; y++) for (int x = 0; x < pw; x++) {
+            int c = px[y * pw + x];
+            float r = LIN[(c >> 16) & 255], g = LIN[(c >> 8) & 255], bl = LIN[c & 255];
+            float Y = 0.229f * r + 0.6917f * g + 0.0793f * bl;
+            float l = (float) (Math.log(Math.max(Y, 1f / 16384f)) / Math.log(2));
+            int k = (y / CELL) * gw + (x / CELL);
+            all[y * pw + x] = l;
+            L[k] += l;
+            float sum = r + g + bl, mx = Math.max(r, Math.max(g, bl)), mn = Math.min(r, Math.min(g, bl));
+            if (sum > 1e-4f) {
+                float u = (r - g) / sum, v = (bl - g) / sum;
+                float wn = (float) Math.exp(-(u * u + v * v) / (2 * 0.04f * 0.04f)) * sm(0.02f, 0.08f, Y) * (1 - sm(0.9f, 0.99f, mx));
+                U[k] += wn * u; V[k] += wn * v; WN[k] += wn;
+                S[k] += Y > 0.01f ? (mx - mn) / mx : 0;
+            }
+        }
+        int per = CELL * CELL;
+        for (int k = 0; k < n; k++) {
+            L[k] /= per; S[k] /= per;
+            float conf = Math.min(1f, WN[k] / (per * 0.25f));
+            U[k] = WN[k] > 1e-6f ? U[k] / WN[k] * conf : 0;
+            V[k] = WN[k] > 1e-6f ? V[k] / WN[k] * conf : 0;
+        }
+        float[] Lm = blur(L, gw, gh), Um = blur(blur(U, gw, gh), gw, gh), Vm = blur(blur(V, gw, gh), gw, gh), Sm = blur(S, gw, gh);
+        byte[] data = new byte[n * 4];
+        for (int k = 0; k < n; k++) {
+            data[k * 4] = q8((Lm[k] + 14) / 16);
+            data[k * 4 + 1] = q8(0.5f + Um[k] * 4);
+            data[k * 4 + 2] = q8(0.5f + Vm[k] * 4);
+            data[k * 4 + 3] = q8(Sm[k]);
+        }
+        java.util.Arrays.sort(all);
+        int a0 = (int) (all.length * 0.02), a1 = (int) (all.length * 0.98);
+        double sum = 0;
+        for (int i = a0; i < a1; i++) sum += all[i];
+        keyOut[0] = a1 > a0 ? (float) (sum / (a1 - a0)) : all[all.length / 2];
+        dim[0] = gw;
+        dim[1] = gh;
+        return data;
+    }
+
+    private static byte q8(float v) {
+        return (byte) Math.round(Math.min(1f, Math.max(0f, v)) * 255f);
+    }
+
+    private static float[] blur(float[] a, int w, int h) {
+        float[] t = new float[a.length], o = new float[a.length];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            float s = 0, k = 0;
+            for (int d = -1; d <= 1; d++) {
+                int xx = x + d;
+                if (xx < 0 || xx >= w) continue;
+                float f = d != 0 ? 1 : 2;
+                s += a[y * w + xx] * f;
+                k += f;
+            }
+            t[y * w + x] = s / k;
+        }
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            float s = 0, k = 0;
+            for (int d = -1; d <= 1; d++) {
+                int yy = y + d;
+                if (yy < 0 || yy >= h) continue;
+                float f = d != 0 ? 1 : 2;
+                s += t[yy * w + x] * f;
+                k += f;
+            }
+            o[y * w + x] = s / k;
+        }
+        return o;
     }
 
     private static void texParams(int id) {
@@ -1158,6 +1312,24 @@ public class StlCameraPlugin extends Plugin {
                 break;
             }
         }
+        // Icam: độ sáng chung (trung bình log2 độ sáng tuyến tính, bỏ 2% tối nhất / sáng nhất), làm mượt theo thời gian
+        {
+            int lo = n / 50, top = n - n / 50, c = 0;
+            double sum = 0;
+            int cnt = 0;
+            for (int i = 0; i < 256 && c < top; i++) {
+                int a = Math.max(c, lo), b = Math.min(c + hist[i], top);
+                if (b > a) {
+                    sum += (b - a) * Math.log(Math.max(LIN[i], 1f / 16384f)) / Math.log(2);
+                    cnt += b - a;
+                }
+                c += hist[i];
+            }
+            if (cnt > 0) {
+                float k = (float) (sum / cnt);
+                r.iKey = Math.abs(k - r.iKey) > 1.5f ? k : r.iKey + (k - r.iKey) * 0.35f;
+            }
+        }
         JSObject d = new JSObject();
         d.put("med", Math.max(0, med) / 255.0);
         d.put("hi", hi / 255.0);
@@ -1244,6 +1416,11 @@ public class StlCameraPlugin extends Plugin {
         volatile float pBase;
         volatile float pExposure, pContrast, pHighlights, pShadows, pSaturation, pTemp, pGuard, pIntensity;
         volatile float pSoft, pGlow, pGrain, pSkinK, pSkinH, pSkinHk, pSkinC = 1f, pSkinL;
+        // Icam (js/icam.js): cường độ, độ nén, sửa ám màu, độ đậm, ám đích u/v, dịch tone của ô kéo – 0 cường độ = tắt
+        volatile float pIcam, pIcomp = 0.3f, pIwb = 0.5f, pIvib = 1f, pIcu = 0.0069f, pIcv = -0.0172f, pIt;
+        volatile float iKey = -3.2f;   // độ sáng chung của khung (log2 Y tuyến tính), đo ở meter()
+        // lưới theo vùng của khung xem (theo hướng bộ đệm camera, cạnh dài TG ô) – chỉ vẽ khi bật Icam
+        int progTg = 0, tgTex = 0, tgFb = 0, tgW, tgH;
         // ảnh nhỏ cho mịn da / toả sáng: S1 cạnh dài 480, S2 cạnh dài 120 (theo hướng bộ đệm camera) – chỉ vẽ khi đang bật
         int progCopy = 0, progDown = 0, s1Tex = 0, s2Tex = 0, s1Fb = 0, s2Fb = 0, s1W, s1H, s2W, s2H;
         int surfW, surfH;
@@ -1264,6 +1441,7 @@ public class StlCameraPlugin extends Plugin {
             "uniform sampler2D uS1, uS2; uniform mat4 uSST; uniform vec2 uT1, uT2;\n" +
             "uniform float uSoft, uGlow, uGrain, uGrainCell, uSkinK, uBase; uniform vec4 uSkinT;\n" +
             "uniform sampler2D uCN; uniform vec2 uTC; uniform float uCNR;\n" +
+            "uniform sampler2D uTG; uniform vec2 uTGN; uniform vec4 uTK; uniform vec4 uTCo;\n" +
             "vec3 eotf(vec3 v){ v = max(v, 0.0); return mix(v / 12.92, pow((v + 0.055) / 1.055, vec3(2.4)), step(0.04045, v)); }\n" +
             "vec3 oetf(vec3 v){ v = clamp(v, 0.0, 1.0); return mix(v * 12.92, 1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, v)); }\n" +
             "vec3 srgbToP3(vec3 l){ return vec3(dot(vec3(0.822462, 0.177538, 0.0), l), dot(vec3(0.033194, 0.966806, 0.0), l), dot(vec3(0.017083, 0.072397, 0.910520), l)); }\n" +
@@ -1286,6 +1464,23 @@ public class StlCameraPlugin extends Plugin {
             "  Lb += (Lb * Lb * (3.0 - 2.0 * Lb) - Lb) * 0.22 * k; c *= Lb / max(L, 1e-4);\n" +
             "  float L2 = luma(c); float ch = max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b);\n" +
             "  return clamp(L2 + (c - L2) * (1.0 + 0.25 * k * (1.0 - smoothstep(0.2, 0.6, ch)) * smoothstep(0.06, 0.25, L2)), 0.0, 1.0); }\n" +
+            // Icam: chép y hệt toneBase / castRGB / localTone của js/gl.js (không có lớp người – máy ảnh chưa chạy AI)
+            "vec4 toneBase(vec2 n, float p){ vec2 g = n * uTGN - 0.5; vec2 i0 = floor(g); vec2 f = g - i0; float ws = 0.0; vec4 acc = vec4(0.0);\n" +
+            "  for (int dy = -1; dy <= 2; dy++) for (int dx = -1; dx <= 2; dx++) {\n" +
+            "    vec2 ii = clamp(i0 + vec2(float(dx), float(dy)), vec2(0.0), uTGN - 1.0); vec4 t = texture2D(uTG, (ii + 0.5) / uTGN);\n" +
+            "    float v = t.r * 16.0 - 14.0; vec2 d = vec2(float(dx), float(dy)) - f; float dv = p - v;\n" +
+            "    float w = exp(-dot(d, d) / 1.6) * (exp(-dv * dv / 2.0) + 0.03); ws += w; acc += w * vec4(v, (t.gb - 0.5) * 0.25, t.a); }\n" +
+            "  return acc / max(ws, 1e-6); }\n" +
+            "vec3 castRGB(vec2 c){ return vec3(1.0 + 2.0 * c.x - c.y, 1.0 - c.x - c.y, 1.0 - c.x + 2.0 * c.y) / 3.0; }\n" +
+            "vec3 localTone(vec2 n, vec3 lin){ float Y = max(luma(lin), 1e-5); float p = log2(Y); vec4 B = toneBase(n, p);\n" +
+            "  if (uTCo.x > 0.0 || uTCo.y != 1.0) { vec2 cs = B.yz; float m = length(cs); if (m > 0.06) cs *= 0.06 / m;\n" +
+            "    vec3 g = castRGB(mix(cs, uTCo.zw, uTCo.x * uTK.x)) / castRGB(cs); lin *= g / luma(g);\n" +
+            "    float vib = uTCo.y + (0.12 * (1.0 - smoothstep(0.15, 0.45, B.w)) - 0.06 * smoothstep(0.5, 0.8, B.w)) * uTK.x;\n" +
+            "    float L = luma(lin); lin = max(L + (lin - L) * vib, 0.0); }\n" +
+            "  float d = clamp(uTK.y - uTK.z * (B.x - uTK.w), -1.2, 1.6) * uTK.x;\n" +
+            "  d *= mix(0.45, 1.0, smoothstep(-11.0, -8.5, p)); lin *= exp2(d);\n" +
+            "  float Y2 = luma(lin); if (Y2 > 0.9) lin *= (0.9 + 0.1 * (1.0 - exp(-(Y2 - 0.9) / 0.1))) / Y2;\n" +
+            "  return lin; }\n" +
             "vec3 s5(sampler2D t, vec2 p, vec2 o){ return texture2D(t, p).rgb * 0.4 + (texture2D(t, p + vec2(o.x, 0.0)).rgb + texture2D(t, p - vec2(o.x, 0.0)).rgb\n" +
             "  + texture2D(t, p + vec2(0.0, o.y)).rgb + texture2D(t, p - vec2(0.0, o.y)).rgb) * 0.15; }\n" +
             "vec3 lut(vec3 c){ float n = uN; float b = clamp(c.b, 0.0, 1.0) * (n - 1.0); float b0 = floor(b); float b1 = min(b0 + 1.0, n - 1.0);\n" +
@@ -1308,6 +1503,7 @@ public class StlCameraPlugin extends Plugin {
             "    raw = mix(raw, r2, w); }\n" +
             "  vec3 c = oetf(srgbToP3(eotf(raw)));\n" +
             "  if (uBase > 0.0) c = baseTone(c, uBase);\n" +
+            "  if (uTK.x > 0.0) c = oetf(clamp(localTone(sp, eotf(c)), 0.0, 1.0));\n" +
             // mịn da: đoán da theo màu, bớt chi tiết biên độ nhỏ (so với ảnh nhỏ S1/S2), giữ cạnh lớn
             "  if (uSoft > 0.0) {\n" +
             "    vec3 lab0 = toLab(eotf(c)); float C0 = length(lab0.yz); float d0 = mod(atan(lab0.z, lab0.y) - 0.873 + 3.14159265, 6.2831853) - 3.14159265;\n" +
@@ -1354,6 +1550,22 @@ public class StlCameraPlugin extends Plugin {
             "precision mediump float; varying vec2 vUv; uniform samplerExternalOES uCam; uniform mat4 uST; uniform vec2 uO;\n" +
             "void main(){ vec2 t = (uST * vec4(vUv, 0.0, 1.0)).xy;\n" +
             "  gl_FragColor = vec4((texture2D(uCam, t + uO).rgb + texture2D(uCam, t - uO).rgb + texture2D(uCam, t + vec2(uO.x, -uO.y)).rgb + texture2D(uCam, t - vec2(uO.x, -uO.y)).rgb) * 0.25, 1.0); }";
+        /** Icam: lưới theo vùng (như toneGrid của js/icam.js) – mỗi ô lấy 6×6 điểm của khung camera, phủ rộng 1,5 ô cho mượt. */
+        static final String FS_TG =
+            "#extension GL_OES_EGL_image_external : require\n" +
+            "precision highp float; varying vec2 vUv; uniform samplerExternalOES uCam; uniform mat4 uST; uniform vec2 uCell;\n" +
+            "vec3 eotf(vec3 v){ v = max(v, 0.0); return mix(v / 12.92, pow((v + 0.055) / 1.055, vec3(2.4)), step(0.04045, v)); }\n" +
+            "void main(){ float L = 0.0, S = 0.0, wn = 0.0; vec2 uv = vec2(0.0);\n" +
+            "  for (int j = 0; j < 6; j++) for (int i = 0; i < 6; i++) {\n" +
+            "    vec2 q = clamp(vUv + ((vec2(float(i), float(j)) + 0.5) / 6.0 - 0.5) * uCell * 1.5, 0.0, 1.0);\n" +
+            "    vec3 c = eotf(texture2D(uCam, (uST * vec4(q, 0.0, 1.0)).xy).rgb);\n" +
+            "    float Y = dot(c, vec3(0.2290, 0.6917, 0.0793)); L += log2(max(Y, 1.0 / 16384.0));\n" +
+            "    float sm = c.r + c.g + c.b; float mx = max(max(c.r, c.g), c.b); float mn = min(min(c.r, c.g), c.b);\n" +
+            "    if (sm > 1e-4) { vec2 a = vec2(c.r - c.g, c.b - c.g) / sm;\n" +
+            "      float w = exp(-dot(a, a) / 0.0032) * smoothstep(0.02, 0.08, Y) * (1.0 - smoothstep(0.9, 0.99, mx));\n" +
+            "      uv += w * a; wn += w; if (Y > 0.01) S += (mx - mn) / mx; } }\n" +
+            "  L /= 36.0; S /= 36.0; float conf = min(1.0, wn / 9.0); uv = wn > 1e-6 ? uv / wn * conf : vec2(0.0);\n" +
+            "  gl_FragColor = vec4(clamp((L + 14.0) / 16.0, 0.0, 1.0), clamp(0.5 + uv * 4.0, 0.0, 1.0), clamp(S, 0.0, 1.0)); }";
         static final String FS_DOWN =
             "precision mediump float; varying vec2 vUv; uniform sampler2D uSrc; uniform vec2 uO;\n" +
             "void main(){ gl_FragColor = vec4((texture2D(uSrc, vUv + uO).rgb + texture2D(uSrc, vUv - uO).rgb + texture2D(uSrc, vUv + vec2(uO.x, -uO.y)).rgb + texture2D(uSrc, vUv - vec2(uO.x, -uO.y)).rgb) * 0.25, 1.0); }";
@@ -1376,6 +1588,7 @@ public class StlCameraPlugin extends Plugin {
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
             lutN = 0;
             progCopy = 0;   // ngữ cảnh GL mới: tạo lại ảnh nhỏ khi cần
+            progTg = 0;
             prog = program(VS, FS);
             quad = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
             quad.put(new float[] { -1, -1, 1, -1, -1, 1, 1, 1 }).position(0);
@@ -1421,6 +1634,8 @@ public class StlCameraPlugin extends Plugin {
             else sy = F / A;
             boolean small = pSoft > 0f || pGlow > 0f;
             if (small) smallPass();   // chỉ khi bật mịn da / toả sáng
+            boolean icam = pIcam > 0f;
+            if (icam) tonePass();
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
             GLES20.glViewport(rx, surfH - ry - rh, rw, rh);
             GLES20.glUseProgram(prog);
@@ -1462,6 +1677,13 @@ public class StlCameraPlugin extends Plugin {
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uBase"), pBase);
             GLES20.glUniform1i(GLES20.glGetUniformLocation(prog, "uCN"), 2);
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uCNR"), 0f);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE5);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, icam ? tgTex : 0);
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(prog, "uTG"), 5);
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(prog, "uTGN"), Math.max(1, tgW), Math.max(1, tgH));
+            float key = iKey;
+            GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uTK"), icam ? pIcam : 0f, keyShift(key, pIt), icomp(pIcomp, pIt), key);
+            GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uTCo"), pIwb, pIvib, pIcu, pIcv);
             int aPos = GLES20.glGetAttribLocation(prog, "aPos");
             GLES20.glEnableVertexAttribArray(aPos);
             GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 0, quad);
@@ -1514,6 +1736,35 @@ public class StlCameraPlugin extends Plugin {
             GLES20.glUniform1i(GLES20.glGetUniformLocation(progDown, "uSrc"), 0);
             GLES20.glUniform2f(GLES20.glGetUniformLocation(progDown, "uO"), 1f / s1W, 1f / s1H);
             drawQuad(progDown);
+        }
+
+        /** Icam: lưới theo vùng của khung camera (cạnh dài 32 ô, theo hướng bộ đệm như S1). */
+        private void tonePass() {
+            int L = Math.max(bufW, bufH);
+            int w = Math.max(2, Math.round(bufW * 32f / L)), h = Math.max(2, Math.round(bufH * 32f / L));
+            if (progTg == 0) {
+                progTg = program(VS_FB, FS_TG);
+                int[] t = new int[1], f = new int[1];
+                GLES20.glGenTextures(1, t, 0);
+                GLES20.glGenFramebuffers(1, f, 0);
+                tgTex = t[0]; tgFb = f[0]; tgW = tgH = 0;
+            }
+            if (w != tgW || h != tgH) {
+                tgW = w; tgH = h;
+                nearest(tgTex);
+                GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, w, h, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null);
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, tgFb);
+                GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, tgTex, 0);
+            }
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, tgFb);
+            GLES20.glViewport(0, 0, tgW, tgH);
+            GLES20.glUseProgram(progTg);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, camTex);
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(progTg, "uCam"), 0);
+            GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(progTg, "uST"), 1, false, stm, 0);
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(progTg, "uCell"), 1f / tgW, 1f / tgH);
+            drawQuad(progTg);
         }
 
         private void drawQuad(int p) {

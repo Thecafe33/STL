@@ -76,7 +76,8 @@ uniform float uSplit; // < 0: tắt; 0..1: bên trái là ảnh gốc
 // chỉnh cơ bản (đã quy đổi)
 uniform float uExposure, uContrast, uHighlights, uShadows, uSaturation, uTemp;
 uniform bool uToneOn;           // Icam: nén tông theo vùng (bản đồ ánh sáng của chính ảnh, js/icam.js)
-uniform sampler2D uTone;        // lưới log2 độ sáng: R = (log2 Y + 14) / 16, cùng hướng ảnh gốc
+uniform sampler2D uTone;        // lưới theo vùng, cùng hướng ảnh gốc: R = (log2 Y + 14) / 16 · G,B = ám màu vùng trung tính ×4 + 0.5 · A = độ đậm vùng
+uniform vec4 uToneC;            // (sửa ám màu theo vùng 0..1, độ đậm (1 = giữ), ám đích u, ám đích v)
 uniform vec2 uToneN;            // số ô lưới (rộng, cao)
 uniform vec4 uToneK;            // (cường độ, dịch sáng chung (stop), độ nén, độ sáng chung của ảnh (log2))
 uniform float uToneP;           // nâng sáng da (stop) – cần mặt nạ AI (uMask.r)
@@ -99,23 +100,39 @@ float luma(vec3 c) { return dot(c, vec3(0.2290, 0.6917, 0.0793)); } // Y của D
 // Icam – nén tông theo vùng: độ sáng nền của vùng lấy từ lưới thô, nội suy có xét độ sáng của chính điểm ảnh
 // (ô nào sáng/tối khác hẳn điểm này thì ít ảnh hưởng – không loang quầng qua mép trời / cửa sổ).
 // Nền được kéo về độ sáng chung và nén lại; chi tiết (điểm ảnh so với nền) giữ nguyên -> vẫn có khối, không bẹt.
-float toneBase(vec2 n, float p) {
+vec4 toneBase(vec2 n, float p) {
   vec2 g = n * uToneN - 0.5;
   vec2 i0 = floor(g), f = g - i0;
-  float ws = 0.0, acc = 0.0;
+  float ws = 0.0; vec4 acc = vec4(0.0);
   for (int dy = -1; dy <= 2; dy++) for (int dx = -1; dx <= 2; dx++) {
     ivec2 ii = clamp(ivec2(i0) + ivec2(dx, dy), ivec2(0), ivec2(uToneN) - 1);
-    float v = texelFetch(uTone, ii, 0).r * 16.0 - 14.0;
+    vec4 t = texelFetch(uTone, ii, 0);
+    float v = t.r * 16.0 - 14.0;
     vec2 d = vec2(float(dx), float(dy)) - f;
     float dv = p - v;
     float w = exp(-dot(d, d) / 1.6) * (exp(-dv * dv / 2.0) + 0.03);
-    ws += w; acc += w * v;
+    ws += w; acc += w * vec4(v, (t.gb - 0.5) * 0.25, t.a);
   }
   return acc / max(ws, 1e-6);
 }
+// điểm trung tính có ám (u = (R-G)/S, v = (B-G)/S) -> RGB (tổng = 1)
+vec3 castRGB(vec2 c) { return vec3(1.0 + 2.0 * c.x - c.y, 1.0 - c.x - c.y, 1.0 - c.x + 2.0 * c.y) / 3.0; }
 vec3 localTone(vec2 n, vec3 lin, float skin) {
   float Y = max(luma(lin), 1e-5), p = log2(Y);
-  float b = toneBase(n, p);
+  vec4 B = toneBase(n, p);
+  float b = B.x;
+  // màu theo vùng: kéo ám màu của vùng (đo trên mảng trung tính của chính vùng đó) về trắng hơi kem – đèn vàng trong nhà
+  // và ánh trời xanh ngoài cửa được sửa riêng; rồi cân độ đậm: vùng nhạt (trời âm, tường) tươi lên, vùng đã rực giữ lại
+  if (uToneC.x > 0.0 || uToneC.y != 1.0) {
+    vec2 cst = B.yz;
+    float m = length(cst);
+    if (m > 0.06) cst *= 0.06 / m;
+    vec3 g = castRGB(mix(cst, uToneC.zw, uToneC.x * uToneK.x)) / castRGB(cst);
+    lin *= g / luma(g);
+    float vib = uToneC.y + (0.12 * (1.0 - smoothstep(0.15, 0.45, B.w)) - 0.06 * smoothstep(0.5, 0.8, B.w)) * uToneK.x;
+    float L = luma(lin);
+    lin = max(L + (lin - L) * vib, 0.0);
+  }
   float d = uToneK.y - uToneK.z * (b - uToneK.w) + uToneP * skin;
   d = clamp(d, -1.2, 1.6) * uToneK.x;
   // vùng gần như đen (nhiễu) nâng ít lại
@@ -634,7 +651,7 @@ void main() {
   outColor = vec4(c, 1.0);
 }`;
 
-export const DEFAULT_ADJUST = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, temperature: 0, clarity: 0, sun: 0, flash: 0, sharpen: 0, soft: 0, glow: 0, grain: 0, base: 0 };
+export const DEFAULT_ADJUST = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, temperature: 0, clarity: 0, sun: 0, flash: 0, sharpen: 0, soft: 0, glow: 0, grain: 0, base: 0, icamT: 0, icamC: 0 };
 
 const FACE_TEX = ['m1', 'm2', 'm3', 'low', 'fill', 'ref'];   // mặt nạ khuôn mặt (js/ai/face.js) → ô texture 6..11
 const FACE_UNI = ['uFaceM1', 'uFaceM2', 'uFaceM3', 'uFaceLow', 'uFaceFill', 'uFaceRef'];
@@ -651,7 +668,7 @@ export class Renderer {
     this.maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     this.p1 = this.#program(FRAG1, ['uImage', 'uLut', 'uLutSize', 'uIntensity', 'uHasLut', 'uSrcSRGB', 'uOrigin', 'uSize', 'uOriSize', 'uTheta', 'uK', 'uFlip', 'uBg',
       'uExposure', 'uBase', 'uContrast', 'uHighlights', 'uShadows', 'uSaturation', 'uTemp', 'uSplit', 'uFlash', 'uFlashC', 'uFlashR',
-      'uFocusMode', 'uDepth', 'uFocusDepth', 'uLensLim', 'uLensRamp', 'uDepthFB', 'uZone', 'uMask', 'uCurves', 'uRegion', 'uLight', 'uLightOn', 'uSkinK', 'uSkinT', 'uSkinAI', 'uSkinGuard', 'uSoftOn', 'uToneOn', 'uTone', 'uToneN', 'uToneK', 'uToneP',
+      'uFocusMode', 'uDepth', 'uFocusDepth', 'uLensLim', 'uLensRamp', 'uDepthFB', 'uZone', 'uMask', 'uCurves', 'uRegion', 'uLight', 'uLightOn', 'uSkinK', 'uSkinT', 'uSkinAI', 'uSkinGuard', 'uSoftOn', 'uToneOn', 'uTone', 'uToneN', 'uToneK', 'uToneP', 'uToneC',
       'uFace', 'uFaceRect', 'uFaceM1', 'uFaceM2', 'uFaceM3', 'uFaceLow', 'uFaceFill', 'uFaceRef', 'uImgAsp', 'uSmallR', 'uSmooth', 'uUnder', 'uBrow', 'uTeeth', 'uEyes',
       'uLipK', 'uLipGloss', 'uLipL', 'uBlushK', 'uLipLab', 'uBlushLab', 'uSpotT', 'uBeard', 'uSpotN', 'uSpot',
       'uStudio', 'uGeo', 'uGeo2', 'uLDir', 'uLK', 'uLK2', 'uLK3', 'uLSpot', 'uLBg', 'uHeadN', 'uHead', 'uHeadA', 'uAsp']);
@@ -942,7 +959,7 @@ export class Renderer {
     const skinAI = !!(skin && skin.ai && this.maskTex);
     const soft = Math.max(0, (adjust.soft || 0) / 100), softM = soft > 0 && softAI && !!this.maskTex;
     gl.uniform1i(u.uSoftOn, soft > 0 ? (softM ? 2 : 1) : 0);
-    // Icam: tone = { k 0..1, key (stop), comp, people (stop) } – cần setTone() cho ảnh này
+    // Icam: tone = { k 0..1, key (stop), comp, people (stop), wb 0..1, vib, cast [u, v] } – cần setTone() cho ảnh này
     const toneOn = !!(tone && this.toneTex && tone.k > 0), toneP = toneOn && tone.people > 0 && !!this.maskTex;
     gl.uniform1i(u.uToneOn, toneOn ? 1 : 0);
     if (toneOn) {
@@ -950,6 +967,8 @@ export class Renderer {
       gl.uniform2f(u.uToneN, g.w, g.h);
       gl.uniform4f(u.uToneK, tone.k, tone.key ?? 0, tone.comp ?? 0.3, g.key);
       gl.uniform1f(u.uToneP, toneP ? tone.people : 0);
+      const cs = tone.cast || [0.0069, -0.0172];
+      gl.uniform4f(u.uToneC, tone.wb ?? 0, tone.vib ?? 1, cs[0], cs[1]);
     } else gl.uniform1f(u.uToneP, 0);
     gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D, toneOn ? this.toneTex : null); gl.uniform1i(u.uTone, 14);
     gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, regionOn || skinAI || softM || toneP ? this.maskTex : null); gl.uniform1i(u.uMask, 3);

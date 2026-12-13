@@ -18,6 +18,7 @@ import * as Pose from './pose.js';
 import * as Sil from './silhouette.js';
 import * as Cam from './camera.js';
 import { tagStl } from './image-io.js';
+import { toneGrid, toneParams as icamParams, CAST } from './icam.js';
 import { starPath } from './mark.js';
 
 const F_LONG = 0.75;                   // tiêu cự ống 1x theo cạnh dài khung hình (≈ 26mm)
@@ -680,7 +681,9 @@ export function createCamera(deps) {
           const rr = await capRenderer(bmp.width, bmp.height);
           if (Math.max(bmp.width, bmp.height) <= rr.maxTex) {
             rr.setImage(bmp, true);
-            rr.render({ ...renderOpts(), view: glView(bmp.width, bmp.height, { x: 0, y: 0, w: bmp.width, h: bmp.height }, false) });
+            const tg = icamCfg() ? toneGrid(bmp) : null;   // Icam: lưới của chính ảnh chụp (như trình sửa)
+            rr.setTone(tg);
+            rr.render({ ...renderOpts(), tone: toneOpt(tg), view: glView(bmp.width, bmp.height, { x: 0, y: 0, w: bmp.width, h: bmp.height }, false) });
             out = await capR.cv.convertToBlob({ type: 'image/jpeg', quality: 0.95 });
           }
           bmp.close?.();
@@ -783,8 +786,16 @@ export function createCamera(deps) {
     lutId: lookId, intensity: lookId ? tune.k / 100 : 0,
     adjust: { ...deps.adjust(lookId, lookId ? tune.k / 100 : 0, baseAdjust()), ...tex },
     skinGuard: tune.guard ? 1 : 0, skin: skinOpt(),
-    outSRGB: true,
+    outSRGB: true, tone: toneOpt(),
   });
+  // ---------- Icam: lưới theo vùng của khung đang thấy (js/icam.js) – bản Android tự tính trên GPU ----------
+  let camTone = { grid: null, at: 0 };
+  const icamCfg = (id = lookId) => (id && deps.looks().find((l) => l.id === id)?.icam) || null;
+  function toneOpt(grid = camTone.grid, id = lookId, k = id ? tune.k / 100 : 0) {
+    const cfg = icamCfg(id);
+    if (!cfg || !grid) return null;
+    return { ...icamParams(grid, cfg, k), people: 0 };   // máy ảnh chưa chạy AI: không có lớp người
+  }
   // ---------- sáng tự động ----------
   // Camera mặc định của máy nâng vùng giữa (~+0,5 EV) bằng đường cong tông riêng; luồng camera cho trình duyệt thì không.
   // Đo trung vị độ sáng của khung đang thấy rồi nâng vùng giữa về ~0,58, đồng thời nén vùng sáng để không cháy.
@@ -865,6 +876,10 @@ export function createCamera(deps) {
     const cw = Math.round(W * s), ch = Math.round(H * s);
     if (glCv.width !== cw || glCv.height !== ch) { glCv.width = cw; glCv.height = ch; }
     gl.setFrame(video, true);
+    const now0 = performance.now();
+    if (icamCfg() && (!camTone.grid || now0 - camTone.at > 350)) {
+      try { camTone = { grid: toneGrid(video, 32), at: now0 }; gl.setTone(camTone.grid); } catch (e) { camTone.at = now0; }
+    }
     gl.render({ ...renderOpts(), view: glView(vw, vh) });
     // màu cho ô Nâng cao lấy từ khung xem (vài lần mỗi giây là đủ)
     const now = performance.now();
@@ -959,11 +974,13 @@ export function createCamera(deps) {
       const { r } = thumbR;
       r.setImage(bmp, true);
       const flipH = !ncOn && facing === 'user', base = baseAdjust();
+      const tg = deps.looks().some((l) => l.icam) ? toneGrid(bmp, 24) : null;
+      r.setTone(tg);
       for (const b of root.querySelectorAll('.cam-look')) {
         if (drawer !== 'mau') break;
         const id = b.dataset.id || null;
         if (id && !thumbR.luts.has(id)) { r.addLut(id, await deps.lut(id), deps.LUT_N); thumbR.luts.add(id); }
-        r.render({ lutId: id, intensity: id ? 1 : 0, adjust: deps.adjust(id, id ? 1 : 0, base), skinGuard: tune.guard ? 1 : 0, outSRGB: true, view: glView(bw, bh, c, flipH) });
+        r.render({ lutId: id, intensity: id ? 1 : 0, adjust: deps.adjust(id, id ? 1 : 0, base), skinGuard: tune.guard ? 1 : 0, outSRGB: true, view: glView(bw, bh, c, flipH), tone: toneOpt(tg, id, 1) });
         b.querySelector('canvas').getContext('2d').drawImage(thumbR.cv, 0, 0);
         await new Promise((ok) => requestAnimationFrame(ok));   // không giật khung xem
       }
@@ -1042,7 +1059,9 @@ export function createCamera(deps) {
     const sk = o.skin;
     NC.params({ exposure: a.exposure, contrast: a.contrast, highlights: a.highlights, shadows: a.shadows, saturation: a.saturation, temperature: a.temperature, guard: o.skinGuard, k: o.intensity,
       soft: a.soft || 0, glow: a.glow || 0, grain: a.grain || 0, base: a.base || 0,
-      skinK: sk ? sk.k : 0, skinH: sk ? sk.h : 0, skinHk: sk ? sk.hk : 0, skinC: sk ? sk.c : 1, skinL: sk ? sk.l : 0 });
+      skinK: sk ? sk.k : 0, skinH: sk ? sk.h : 0, skinHk: sk ? sk.hk : 0, skinC: sk ? sk.c : 1, skinL: sk ? sk.l : 0,
+      // Icam: Android tự đo lưới theo vùng + độ sáng chung, chỉ cần cấu hình của bộ màu
+      ...icamNative() });
     if (ncLook !== lookId) {
       const id = lookId; ncLook = id;
       if (!id) { NC.setLook(null); return; }
@@ -1052,6 +1071,10 @@ export function createCamera(deps) {
         if (ncLook === id && ncOn) NC.setLook(rgb, n);
       } catch (e) { console.warn('bảng màu khung xem', e); ncLook = undefined; }
     }
+  }
+  function icamNative() {
+    const cfg = icamCfg(), k = lookId ? tune.k / 100 : 0;
+    return { icam: cfg ? (cfg.tone ?? 1) * k : 0, icomp: cfg?.comp ?? 0.3, iwb: cfg?.wb ?? 0.5, ivib: 1, icu: CAST[0], icv: CAST[1], it: 0 };
   }
   /** Bộ vẽ dùng chung để xuất ảnh chụp (giữ một ngữ cảnh WebGL, không tạo mới mỗi lần). */
   async function capRenderer(w, h) {

@@ -678,7 +678,9 @@ function renderThumbs(delay = 0) {
         if (!cv) continue;
         // bộ vẽ thẻ chỉ nhận LUT khi cần vẽ thẻ đó (không đẩy cả ~30 bộ màu lên 2 bộ vẽ ngay từ đầu)
         if (id && !thumbR.luts.has(id)) { if (lutCache.has(id)) thumbR.addLut(id, lutCache.get(id), LUT_N); else continue; }
-        thumbR.render({ lutId: id, intensity: 1, adjust: demo ? { ...DEFAULT_ADJUST } : { ...effectiveAdjust(id, 1), sharpen: 0 }, view: v, outSRGB: true });
+        const tp = demo ? null : toneParams(id, 1);
+        if (tp && thumbR.toneGrid !== toneOf.grid) thumbR.setTone(toneOf.grid);
+        thumbR.render({ lutId: id, intensity: 1, adjust: demo ? { ...DEFAULT_ADJUST } : { ...effectiveAdjust(id, 1), sharpen: 0 }, view: v, outSRGB: true, tone: tp });
         const ctx = cv.getContext('2d');
         const s = Math.max(cv.width / ori[0], cv.height / ori[1]), w = ori[0] * s, h = ori[1] * s;
         ctx.drawImage(thumbR.canvas, (cv.width - w) / 2, (cv.height - h) / 2, w, h);
@@ -695,11 +697,18 @@ function renderThumbs(delay = 0) {
 // ---------- tab Màu – nâng cao: ô XY (ngang = cường độ, dọc = phơi sáng) + thanh nhiệt độ ----------
 function padSync() {
   if (!pad) return;
-  pad.set(state.lookId ? state.intensity[state.lookId] / 100 : 0, (state.adjust.exposure + 100) / 200);
-  tempS.set(state.adjust.temperature);
-  $('#xy-exp').textContent = 'Sáng ' + sign(state.adjust.exposure);
+  const a = state.adjust, ic = icamPad();
+  if (ic) pad.set((a.icamC + 100) / 200, (a.icamT + 100) / 200);
+  else pad.set(state.lookId ? state.intensity[state.lookId] / 100 : 0, (a.exposure + 100) / 200);
+  tempS.set(a.temperature);
+  $('#xy-exp').textContent = ic ? `Tone ${sign(a.icamT)} · Màu ${sign(a.icamC)}` : 'Sáng ' + sign(a.exposure);
+  $('#xy-hx').textContent = ic ? '↔ Màu: nhạt – đậm' : '↔ Cường độ màu';
+  $('#xy-hy').textContent = ic ? '↕ Tone: sâu – sáng' : '↕ Độ sáng';
+  $('#xy-pad').setAttribute('aria-label', ic ? 'Ngang: màu · Dọc: tone' : 'Ngang: cường độ màu · Dọc: độ sáng');
   $('#xy-temp-value').textContent = sign(state.adjust.temperature);
 }
+/** Bộ màu đang chọn có chuỗi Icam → ô 2 chiều thành ô Tone/Màu. */
+function icamPad() { return !!lookOf()?.icam && state.media !== 'video'; }
 function padSource() {
   if (!pad || !state.adv) return;
   const card = $$('.look').find((c) => (c.dataset.id || null) === state.lookId);
@@ -718,6 +727,10 @@ function initAdv() {
   pad = new XYPad($('#xy-pad'), {
     def: [1, 0.5],
     onInput: (x, y) => {
+      if (icamPad()) {   // Icam: ô 2 chiều điều khiển chuỗi xử lý (dọc = tone, ngang = màu)
+        state.adjust.icamT = Math.round(y * 200 - 100); state.adjust.icamC = Math.round(x * 200 - 100);
+        padSync(); draw(); return;
+      }
       if (state.lookId) { const v = Math.round(x * 100); state.intensity[state.lookId] = v; dialI.set(v); showValue($('#intensity-value'), String(v), '%'); }
       state.adjust.exposure = Math.round(y * 200 - 100);
       if (state.adjustParam === 'exposure') dialA.set(state.adjust.exposure);
@@ -725,6 +738,7 @@ function initAdv() {
     },
     onEnd: () => { renderThumbs(120); commit(); },
     onReset: () => {
+      if (icamPad()) { state.adjust.icamT = 0; state.adjust.icamC = 0; refreshAll(); commit(); return; }
       if (state.lookId) state.intensity[state.lookId] = 100;
       state.adjust.exposure = 0; refreshAll(); commit();
     },
@@ -789,10 +803,11 @@ function toneGridFor() {
   return toneOf.grid;
 }
 /** Thông số nén tông theo vùng của bộ màu đang chọn (null nếu bộ màu không có phần Icam). */
-function toneParams(id = state.lookId) {
+function toneParams(id = state.lookId, k = (state.intensity[id] ?? 100) / 100) {
   const l = lookOf(id);
-  if (!l?.icam || state.media === 'video') return null;
-  const p = icamTone(toneGridFor(), l.icam, (state.intensity[id] ?? 100) / 100);
+  if (!l?.icam || state.media === 'video' || !state.preview) return null;
+  const a = state.adjust;
+  const p = icamTone(toneGridFor(), l.icam, k, { t: (a.icamT || 0) / 100, c: (a.icamC || 0) / 100 });
   if (p && !(state.ai.weights && state.ai.forImage === state.full)) p.people = 0;
   return p;
 }
