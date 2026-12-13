@@ -75,6 +75,11 @@ uniform vec3 uBg;
 uniform float uSplit; // < 0: tắt; 0..1: bên trái là ảnh gốc
 // chỉnh cơ bản (đã quy đổi)
 uniform float uExposure, uContrast, uHighlights, uShadows, uSaturation, uTemp;
+uniform bool uToneOn;           // Icam: nén tông theo vùng (bản đồ ánh sáng của chính ảnh, js/icam.js)
+uniform sampler2D uTone;        // lưới log2 độ sáng: R = (log2 Y + 14) / 16, cùng hướng ảnh gốc
+uniform vec2 uToneN;            // số ô lưới (rộng, cao)
+uniform vec4 uToneK;            // (cường độ, dịch sáng chung (stop), độ nén, độ sáng chung của ảnh (log2))
+uniform float uToneP;           // nâng sáng da (stop) – cần mặt nạ AI (uMask.r)
 uniform float uBase;            // tông nền: bù ảnh cảm biến thô (ảnh chụp bằng STL) cho sáng/tươi như máy gốc – 0..1
 uniform float uFlash; uniform vec2 uFlashC, uFlashR;  // flash: sáng giữa khung (chủ thể), tối dần ra mép
 // phông: 0 tắt, 1 vùng tròn, 2 dải ngang, 3 bản đồ độ sâu (AI). Toạ độ trong hệ F (giống uOrigin)
@@ -91,6 +96,36 @@ vec3 srgbToP3(vec3 l) {
               dot(vec3(0.017083, 0.072397, 0.910520), l));
 }
 float luma(vec3 c) { return dot(c, vec3(0.2290, 0.6917, 0.0793)); } // Y của Display P3
+// Icam – nén tông theo vùng: độ sáng nền của vùng lấy từ lưới thô, nội suy có xét độ sáng của chính điểm ảnh
+// (ô nào sáng/tối khác hẳn điểm này thì ít ảnh hưởng – không loang quầng qua mép trời / cửa sổ).
+// Nền được kéo về độ sáng chung và nén lại; chi tiết (điểm ảnh so với nền) giữ nguyên -> vẫn có khối, không bẹt.
+float toneBase(vec2 n, float p) {
+  vec2 g = n * uToneN - 0.5;
+  vec2 i0 = floor(g), f = g - i0;
+  float ws = 0.0, acc = 0.0;
+  for (int dy = -1; dy <= 2; dy++) for (int dx = -1; dx <= 2; dx++) {
+    ivec2 ii = clamp(ivec2(i0) + ivec2(dx, dy), ivec2(0), ivec2(uToneN) - 1);
+    float v = texelFetch(uTone, ii, 0).r * 16.0 - 14.0;
+    vec2 d = vec2(float(dx), float(dy)) - f;
+    float dv = p - v;
+    float w = exp(-dot(d, d) / 1.6) * (exp(-dv * dv / 2.0) + 0.03);
+    ws += w; acc += w * v;
+  }
+  return acc / max(ws, 1e-6);
+}
+vec3 localTone(vec2 n, vec3 lin, float skin) {
+  float Y = max(luma(lin), 1e-5), p = log2(Y);
+  float b = toneBase(n, p);
+  float d = uToneK.y - uToneK.z * (b - uToneK.w) + uToneP * skin;
+  d = clamp(d, -1.2, 1.6) * uToneK.x;
+  // vùng gần như đen (nhiễu) nâng ít lại
+  d *= mix(0.45, 1.0, smoothstep(-11.0, -8.5, p));
+  lin *= exp2(d);
+  // vai mềm cho vùng rất sáng: không cháy trắng sau khi nâng
+  float Y2 = luma(lin);
+  if (Y2 > 0.9) lin *= (0.9 + 0.1 * (1.0 - exp(-(Y2 - 0.9) / 0.1))) / Y2;
+  return lin;
+}
 ${BASE}
 const mat3 P3_LMS = mat3(0.4813273, 0.2288381, 0.0839860, 0.4620679, 0.6532344, 0.2242728, 0.0564956, 0.1179544, 0.6922209);
 const mat3 LMS_P3 = mat3(3.1281110, -1.0911285, -0.0260136, -2.2570754, 2.4132671, -0.5080277, 0.1293048, -0.3221681, 1.5333166);
@@ -336,6 +371,7 @@ void main() {
   }
   if (vUv.x < uSplit) { outColor = vec4(c, 0.0); return; }
   if (uBase > 0.0) c = baseTone(c, uBase);
+  if (uToneOn) c = oetf(clamp(localTone(n, eotf(c), uToneP > 0.0 ? texture(uMask, n).r : 0.0), 0.0, 1.0));
   if (uSoftOn > 0) {
     // trọng số da (theo ảnh vào, trước khi chỉnh màu) cho mịn da ở lượt 2
     vec3 lab0 = toLab(eotf(c));
@@ -615,7 +651,7 @@ export class Renderer {
     this.maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     this.p1 = this.#program(FRAG1, ['uImage', 'uLut', 'uLutSize', 'uIntensity', 'uHasLut', 'uSrcSRGB', 'uOrigin', 'uSize', 'uOriSize', 'uTheta', 'uK', 'uFlip', 'uBg',
       'uExposure', 'uBase', 'uContrast', 'uHighlights', 'uShadows', 'uSaturation', 'uTemp', 'uSplit', 'uFlash', 'uFlashC', 'uFlashR',
-      'uFocusMode', 'uDepth', 'uFocusDepth', 'uLensLim', 'uLensRamp', 'uDepthFB', 'uZone', 'uMask', 'uCurves', 'uRegion', 'uLight', 'uLightOn', 'uSkinK', 'uSkinT', 'uSkinAI', 'uSkinGuard', 'uSoftOn',
+      'uFocusMode', 'uDepth', 'uFocusDepth', 'uLensLim', 'uLensRamp', 'uDepthFB', 'uZone', 'uMask', 'uCurves', 'uRegion', 'uLight', 'uLightOn', 'uSkinK', 'uSkinT', 'uSkinAI', 'uSkinGuard', 'uSoftOn', 'uToneOn', 'uTone', 'uToneN', 'uToneK', 'uToneP',
       'uFace', 'uFaceRect', 'uFaceM1', 'uFaceM2', 'uFaceM3', 'uFaceLow', 'uFaceFill', 'uFaceRef', 'uImgAsp', 'uSmallR', 'uSmooth', 'uUnder', 'uBrow', 'uTeeth', 'uEyes',
       'uLipK', 'uLipGloss', 'uLipL', 'uBlushK', 'uLipLab', 'uBlushLab', 'uSpotT', 'uBeard', 'uSpotN', 'uSpot',
       'uStudio', 'uGeo', 'uGeo2', 'uLDir', 'uLK', 'uLK2', 'uLK3', 'uLSpot', 'uLBg', 'uHeadN', 'uHead', 'uHeadA', 'uAsp']);
@@ -692,6 +728,18 @@ export class Renderer {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 4, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
     this.curves.set(id, t);
+  }
+
+  /** Icam: lưới độ sáng (RGBA8, R = (log2 Y + 14) / 16, w×h ô, cùng hướng ảnh gốc – js/icam.js toneGrid). null để xoá. */
+  setTone(grid) {
+    const gl = this.gl;
+    if (this.toneTex) { gl.deleteTexture(this.toneTex); this.toneTex = null; }
+    this.toneGrid = grid || null;
+    if (!grid) return;
+    this.toneTex = gl.createTexture();
+    this.#tex2d(this.toneTex, gl.NEAREST);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, grid.w, grid.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, grid.data);
   }
 
   /** Bản đồ độ sâu (Uint8 1 kênh, w×h, cùng hướng ảnh gốc). null để xoá. */
@@ -840,7 +888,7 @@ export class Renderer {
   /**
    * studio (ánh sáng): { dir [x, y, z], k [4], k2 [4], k3 [4], spot [4], bg [4], heads [{cx, cy, rx, ry, a}] } – xem uniform uLK*
    */
-  render({ lutId = null, intensity = 1, adjust = DEFAULT_ADJUST, view, outSRGB, bg = [0, 0, 0], split = -1, focus = null, flashArea = null, region = null, skin = null, skinGuard = 0, beauty = null, studio = null, softAI = false, seed = 0 }) {
+  render({ lutId = null, intensity = 1, adjust = DEFAULT_ADJUST, view, outSRGB, bg = [0, 0, 0], split = -1, focus = null, flashArea = null, region = null, skin = null, skinGuard = 0, beauty = null, studio = null, softAI = false, seed = 0, tone = null }) {
     const gl = this.gl;
     if (!this.imageTex || !view) return;
     const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
@@ -894,7 +942,17 @@ export class Renderer {
     const skinAI = !!(skin && skin.ai && this.maskTex);
     const soft = Math.max(0, (adjust.soft || 0) / 100), softM = soft > 0 && softAI && !!this.maskTex;
     gl.uniform1i(u.uSoftOn, soft > 0 ? (softM ? 2 : 1) : 0);
-    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, regionOn || skinAI || softM ? this.maskTex : null); gl.uniform1i(u.uMask, 3);
+    // Icam: tone = { k 0..1, key (stop), comp, people (stop) } – cần setTone() cho ảnh này
+    const toneOn = !!(tone && this.toneTex && tone.k > 0), toneP = toneOn && tone.people > 0 && !!this.maskTex;
+    gl.uniform1i(u.uToneOn, toneOn ? 1 : 0);
+    if (toneOn) {
+      const g = this.toneGrid;
+      gl.uniform2f(u.uToneN, g.w, g.h);
+      gl.uniform4f(u.uToneK, tone.k, tone.key ?? 0, tone.comp ?? 0.3, g.key);
+      gl.uniform1f(u.uToneP, toneP ? tone.people : 0);
+    } else gl.uniform1f(u.uToneP, 0);
+    gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D, toneOn ? this.toneTex : null); gl.uniform1i(u.uTone, 14);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, regionOn || skinAI || softM || toneP ? this.maskTex : null); gl.uniform1i(u.uMask, 3);
     gl.uniform1f(u.uSkinK, skin ? skin.k : 0);
     gl.uniform1f(u.uSkinGuard, skinGuard);
     gl.uniform1i(u.uSkinAI, skinAI ? 1 : 0);

@@ -265,8 +265,13 @@
    "ten": "Icam",
    "file": "Icam.png",
    "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Máy ảnh thường trong trẻo: trắng sạch ngả kem nhẹ, da ấm hồng tự nhiên, gỗ và cỏ ngả vàng óng, trời xanh trong, tương phản vừa phải. Hợp: mọi cảnh hằng ngày, chân dung, du lịch.",
-   "nhom": "khac"
+   "ghi_chu": "Máy ảnh thường trong trẻo – không chỉ là bảng màu: đo ánh sáng của chính ảnh rồi nén tông theo vùng (vùng tối nâng lên, vùng sáng giữ chi tiết, vẫn có khối), da sáng thêm khi có mô-đun AI, màu trung thực trắng sạch hơi kem. Hợp: mọi cảnh hằng ngày, chân dung, ngược sáng, trong nhà.",
+   "nhom": "khac",
+   "icam": {
+    "tone": 1,
+    "comp": 0.3,
+    "people": 0.2
+   }
   },
   {
    "id": "Nik1",

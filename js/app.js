@@ -18,6 +18,7 @@ import { createCamera } from './camera-ui.js';
 import * as Depth from './ai/depth.js';
 import { lightMap } from './ai/light.js';
 import { geometry as studioGeometry } from './ai/studio.js';
+import { toneGrid, toneParams as icamTone } from './icam.js';
 import { dotText } from './ui/dots.js';
 import * as Video from './video.js';
 import { encodeSharp } from './export-image.js';
@@ -780,6 +781,21 @@ function effectiveAdjust(lookId = state.lookId, intensity = lookId ? state.inten
 
 // ---------- theo vùng (cần mô-đun AI) ----------
 function lookOf(id = state.lookId) { return state.looks.find((x) => x.id === id); }
+// Icam: bản đồ ánh sáng của ảnh đang mở (tính một lần cho mỗi ảnh, từ ảnh xem trước)
+let toneOf = { img: null, grid: null };
+function toneGridFor() {
+  if (!state.preview) return null;
+  if (toneOf.img !== state.full) { toneOf = { img: state.full, grid: toneGrid(state.preview) }; view.setTone(toneOf.grid); }
+  return toneOf.grid;
+}
+/** Thông số nén tông theo vùng của bộ màu đang chọn (null nếu bộ màu không có phần Icam). */
+function toneParams(id = state.lookId) {
+  const l = lookOf(id);
+  if (!l?.icam || state.media === 'video') return null;
+  const p = icamTone(toneGridFor(), l.icam, (state.intensity[id] ?? 100) / 100);
+  if (p && !(state.ai.weights && state.ai.forImage === state.full)) p.people = 0;
+  return p;
+}
 /** {lutId, region} cho bộ màu hiện tại: có mặt nạ thì dùng bản theo vùng, không thì bảng màu thường. */
 function lookRender(id = state.lookId) {
   const l = lookOf(id);
@@ -824,7 +840,7 @@ async function ensureRegions() {
   const l = lookOf();
   if (state.media === 'video') return refreshAiNote();
   const needSkin = state.skin.tone !== 'off' || (state.adjust.soft || 0) > 0;   // tông da / mịn da: tách da bằng mô-đun AI sẵn có
-  if ((!l?.vung && !needSkin) || !state.preview) return refreshAiNote();
+  if ((!l?.vung && !needSkin && !l?.icam?.people) || !state.preview) return refreshAiNote();
   if (!state.ai.installed) return refreshAiNote();
   // đã có mặt nạ; Gx7 cần thêm ánh sáng mà chưa có (lần trước chạy cho tông da) -> chạy lại
   if (state.ai.forImage === state.full && state.ai.weights && !(l?.vung?.den_flash && !state.ai.light)) return refreshAiNote();
@@ -847,7 +863,7 @@ async function ensureRegions() {
       if (img !== state.full || !r) return;
       if (r.none) {
         state.ai.weights = null; state.ai.forImage = img; view.setMask(null);
-        toast('Không thấy người trong ảnh – dùng bản màu thường');
+        if (lookOf()?.vung) toast('Không thấy người trong ảnh – dùng bản màu thường');
       } else if (r.light) { state.ai.light = r.light; view.setLight(r.light.data, r.light.w, r.light.h); }
     } catch (e) { console.error(e); toast('Tách chủ thể lỗi: ' + e.message, 3500); }
     finally {
@@ -1855,6 +1871,7 @@ function renderNow() {
       skin: orig || state.cmpOne === 'skin' ? null : skinParams(),
       beauty: orig || state.cmpOne === 'beauty' ? null : beautyParams(),
       studio: orig || state.cmpOne === 'light' ? null : studioParams(), softAI: softAI(),
+      tone: on ? toneParams() : null,
     });
     // nút so sánh từng phần: chỉ bật khi phần đó đang có tác dụng
     $('#btn-cmp-one').disabled = !state.adjust[state.adjustParam];
@@ -2423,7 +2440,9 @@ async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
     if (state.lookId) r.addLut(state.lookId, await lutData(state.looks.find((l) => l.id === state.lookId)), LUT_N);
     const lr = state.lookId ? lookRender() : { lutId: null, region: null };
     const sp = skinParams();
-    if ((sp?.ai || (softAI() && effectiveAdjust().soft > 0)) && !lr.region) r.setMask(state.ai.weights.data, state.ai.weights.w, state.ai.weights.h);
+    const tp = state.lookId ? toneParams() : null;
+    if (tp) r.setTone(toneGridFor());
+    if ((sp?.ai || (softAI() && effectiveAdjust().soft > 0) || tp?.people > 0) && !lr.region) r.setMask(state.ai.weights.data, state.ai.weights.w, state.ai.weights.h);
     if (lr.region) {
       const l = lookOf();
       r.addLut(lr.lutId, await lutData({ id: lr.lutId, file: l.vung.lut }), LUT_N);
@@ -2438,7 +2457,7 @@ async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
     const bp = beautyParams(); if (bp) r.setFace(faceOf());
     const stp = studioParams();
     if (stp) r.setStudio(batch.items[batch.active].geo);
-    r.render({ lutId: lr.lutId, region: lr.region, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(), view: v, outSRGB: social, focus: focusParams(), flashArea: flashArea(), skin: skinParams(), beauty: bp, studio: stp, softAI: softAI() });
+    r.render({ lutId: lr.lutId, region: lr.region, intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0, adjust: effectiveAdjust(), view: v, outSRGB: social, focus: focusParams(), flashArea: flashArea(), skin: skinParams(), beauty: bp, studio: stp, softAI: softAI(), tone: tp });
     busyText((idx ? `Ảnh ${idx}/${batch.items.length}: ` : '') + 'đang thu nhỏ & nén nét…');
     let jpg, src = off;
     if (upF) {   // AI ×4 trên vùng ảnh gốc, rồi thu nhỏ đúng cỡ xuất bằng bộ lọc sắc nét
