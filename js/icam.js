@@ -1,19 +1,23 @@
-// Icam – chuỗi xử lý kiểu "máy ảnh thường trong trẻo", không chỉ là một bảng màu:
+// Icam – chuỗi xử lý kiểu "máy ảnh thường", không chỉ là một bảng màu:
 //   1. lưới theo vùng của chính ảnh (độ sáng, ám màu của mảng trung tính, độ đậm)   → js/gl.js localTone
-//   2. màu theo vùng: sửa một phần ám màu từng vùng – vùng sáng về trắng hơi kem (vẫn giữ phần lớn độ ấm của đèn),
-//      vùng tối về trung tính; vùng nhạt tươi lên chút, không làm nhạt trời / màu rực
-//   3. tông theo cảnh: cảnh đủ sáng giữ nguyên độ sáng và vùng tối sâu; chỉ kéo sáng khi cảnh thật sự tối,
-//      chỉ nén theo vùng (nâng tối / hạ sáng) khi vùng sáng vượt xa độ sáng chung (ngược sáng, cửa sổ)
+//   2. màu theo vùng: sửa một phần ám màu từng vùng – vùng sáng về trắng hơi vàng ấm (không ửng hồng), vùng tối trung tính
+//   3. tông theo cảnh: ảnh máy Android ban ngày sáng và phẳng hơn ảnh máy ảnh thường (vùng giữa sáng hơn ~1 stop, vùng tối
+//      nhạt hơn nhiều) → hạ sáng chung, giãn theo vùng (vùng tối sâu xuống, vùng sáng giữ, trắng vẫn trắng), giữ độ đậm;
+//      cảnh tối kéo sáng lên; ngược sáng (vùng sáng vượt xa độ sáng chung) thì nén
 //   4. lớp người (nếu đã có mô-đun AI): da sáng thêm một chút
-//   5. bảng màu Icam nhẹ (looks/Icam.png)
+//   5. bảng màu Icam (looks/Icam.png, tools/icam_lut.py): tương phản sâu, lá ngả vàng ấm, trời xanh đậm, đỏ ngả cam nhẹ
+// Xs (cfg.v = 1): chuỗi Icam bản 1.6 – kéo về độ sáng thoáng, nén đều mọi cảnh, trắng kem hồng, bảng màu Xs.png.
 // Ô kéo 2 chiều: Tone (dọc) = sáng thoáng/phẳng ↔ đậm khối · Màu (ngang) = nhạt ↔ tươi.
 // Mọi thứ tính trên máy, từ chính ảnh; không mạng. Bản máy ảnh Android tính cùng lưới trên GPU (StlCameraPlugin FS_TG), ảnh chụp tính lại trên CPU.
 
-// Đo trên ảnh máy ảnh thường (ban ngày, bóng râm, đèn trong nhà): độ sáng chung log2 Y nằm trong −2,6…−3,9 và
-// vùng sáng (phân vị 97%) không vượt độ sáng chung quá ~3,3 stop. Trong khoảng đó Icam không đổi tông.
-const KEY_LO = -3.7, KEY_HI = -2.4;   // dưới KEY_LO mới kéo sáng, trên KEY_HI mới hạ bớt
+// Đo trên ảnh máy ảnh thường: độ sáng chung log2 Y ban ngày −2,7…−3,9 (ảnh STL −2,0…−2,3), phân vị 5% của L ~0,18
+// (STL ~0,32), vùng sáng (phân vị 97%) vượt độ sáng chung ~2,4…3,3 stop (STL ~1,7…2,3 – đã bị nén kiểu HDR).
+const KEY_LO = -3.7, KEY_HI = -2.7;   // dưới KEY_LO mới kéo sáng, trên KEY_HI hạ xuống
 const HK0 = 3.3, HK1 = 4.0;           // vùng sáng vượt độ sáng chung (stop): từ HK0 mới bắt đầu nén theo vùng
-export const CAST = [0.0069, -0.0172];   // ám đích của mảng trung tính: trắng hơi kem (R 1.00, G 0.98, B 0.93)
+const EXPAND = 0.3;                   // độ giãn theo vùng cho cảnh ban ngày phẳng
+const XS_MID = Math.log2(0.2);        // Xs: độ sáng chung mong muốn (sáng thoáng)
+export const CAST = [0.002, -0.017];     // ám đích của mảng trung tính: trắng hơi vàng ấm (R≈G, B thấp hơn ~5%)
+const CAST_XS = [0.0069, -0.0172];       // Xs: trắng hơi kem hồng (R 1.00, G 0.98, B 0.93)
 const CELL = 8;                    // điểm ảnh mỗi ô khi đo
 
 const LIN = new Float32Array(256);
@@ -85,31 +89,51 @@ function blur(a, w, h) {
   return o;
 }
 
-/** Dịch sáng chung (stop) cho độ sáng chung `key` (log2): chỉ khi cảnh tối hơn KEY_LO (đêm kéo ít) hoặc sáng hơn KEY_HI. */
-export function keyShift(key, tone = 0) {
-  let k = Math.max(0, KEY_LO - key) * 0.7 * (0.35 + 0.65 * sm(-8, -5.5, key)) + Math.min(0, KEY_HI - key) * 0.5;
-  return Math.max(-0.3, Math.min(0.8, k)) + 0.35 * tone;
-}
-
-/** Độ nén theo vùng: chỉ khi vùng sáng (hi) vượt độ sáng chung (key) quá HK0 stop. Dùng chung cho máy ảnh. */
-export function compFor(comp, key, hi, tone = 0) {
-  return Math.max(0, Math.min(0.6, comp * sm(HK0, HK1, hi - key) + 0.2 * tone));
+/**
+ * Dịch sáng chung (stop) cho độ sáng chung `key` (log2). Icam: cảnh tối hơn KEY_LO kéo sáng (đêm kéo ít); cảnh sáng hơn
+ * KEY_HI hạ xuống phần lớn quãng – ảnh máy ảnh thường ban ngày tối hơn ảnh máy Android khoảng 1 stop ở vùng giữa.
+ * mode 1 (Xs): kéo nửa quãng về độ sáng thoáng log2(0.2) như Icam bản 1.6. Dùng chung cho máy ảnh.
+ */
+export function keyShift(key, tone = 0, mode = 0) {
+  if (mode === 1) {
+    const k = (XS_MID - key) * 0.5 * (0.35 + 0.65 * sm(-8, -5.5, key));
+    return Math.max(-0.4, Math.min(0.8, k)) + 0.35 * tone;
+  }
+  const k = Math.max(0, KEY_LO - key) * 0.9 * (0.35 + 0.65 * sm(-8, -5.5, key)) + Math.min(0, KEY_HI - key) * 0.7;
+  return Math.max(-0.5, Math.min(0.8, k)) + 0.35 * tone;
 }
 
 /**
- * Thông số cho bộ vẽ. cfg (looks.json "icam"): { tone 0..1, comp, people, wb }.
+ * Độ nén theo vùng (âm = giãn). Icam: ngược sáng (vùng sáng vượt độ sáng chung quá HK0 stop) thì nén; cảnh ban ngày
+ * phẳng (ít hơn ~2,6 stop – kiểu ảnh HDR của máy Android) thì giãn: vùng tối sâu xuống, vùng sáng giữ / sáng lên chút,
+ * như ảnh máy ảnh thường. Cảnh tối không giãn. mode 1 (Xs): nén đều mọi cảnh. Dùng chung cho máy ảnh.
+ */
+export function compFor(comp, key, hi, tone = 0, mode = 0) {
+  if (mode === 1) return Math.max(0.05, Math.min(0.6, comp + 0.2 * tone));
+  const x = hi - key;
+  const c = comp * sm(HK0, HK1, x) - EXPAND * (1 - sm(2.6, 3.4, x)) * sm(-5.5, -4, key);
+  return Math.max(-0.4, Math.min(0.6, c + 0.2 * tone));
+}
+
+/** Ám đích của mảng trung tính theo chế độ: Icam trắng hơi vàng ấm (không ửng hồng), Xs trắng kem hồng như bản 1.6. */
+export const castFor = (mode = 0) => (mode === 1 ? CAST_XS : CAST);
+
+/**
+ * Thông số cho bộ vẽ. cfg (looks.json "icam"): { tone 0..1, comp, people, wb, v (1 = Xs: chuỗi Icam bản 1.6) }.
  * pad: { t, c } trong -1..1 (ô kéo Tone / Màu). k: cường độ bộ màu 0..1.
  */
 export function toneParams(grid, cfg = {}, k = 1, pad = { t: 0, c: 0 }) {
   if (!grid) return null;
   const t = pad.t || 0, c = pad.c || 0;
+  const mode = cfg.v === 1 ? 1 : 0;
   return {
     k: (cfg.tone ?? 1) * k,
-    key: keyShift(grid.key, t),
-    comp: compFor(cfg.comp ?? 0.3, grid.key, grid.hi, t),
+    key: keyShift(grid.key, t, mode),
+    comp: compFor(cfg.comp ?? 0.3, grid.key, grid.hi, t, mode),
     people: cfg.people ?? 0,
-    wb: cfg.wb ?? 0.3,
+    wb: cfg.wb ?? (mode === 1 ? 0.5 : 0.4),
     vib: 1 + 0.35 * c,
-    cast: CAST,
+    cast: castFor(mode),
+    mode,
   };
 }

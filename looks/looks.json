@@ -265,12 +265,27 @@
    "ten": "Icam",
    "file": "Icam.png",
    "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Máy ảnh thường trong trẻo – không chỉ là bảng màu: đo ánh sáng của chính ảnh rồi xử lý theo vùng. Cảnh đủ sáng giữ nguyên độ sáng và vùng tối sâu, giữ màu ánh sáng thật (nắng kem ấm, đèn vàng vẫn ấm, bóng râm trung tính), trời xanh và màu rực không bị nhạt; chỉ kéo sáng khi cảnh tối và chỉ nén vùng sáng/tối khi ngược sáng. Da sáng thêm khi có mô-đun AI. Hợp: mọi cảnh hằng ngày, chân dung, ngược sáng, trong nhà.",
+   "ghi_chu": "Kiểu máy ảnh thường – không chỉ là bảng màu: đo ánh sáng của chính ảnh rồi xử lý theo vùng. Cảnh ban ngày bớt sáng phẳng kiểu Android: vùng tối sâu, có khối, trắng vẫn trắng, màu giữ đậm; lá cây xanh ấm, trời xanh đậm, đỏ ngả cam nhẹ, trắng hơi vàng ấm không ửng hồng. Cảnh tối kéo sáng, ngược sáng thì nén vùng sáng/tối. Da sáng thêm khi có mô-đun AI. Hợp: mọi cảnh hằng ngày, phong cảnh, đường phố, chân dung.",
    "nhom": "khac",
    "icam": {
     "tone": 1,
     "comp": 0.3,
     "people": 0.2
+   }
+  },
+  {
+   "id": "Xs",
+   "ten": "Xs",
+   "file": "Xs.png",
+   "cuong_do_mac_dinh": 100,
+   "ghi_chu": "Icam bản trước: sáng thoáng, nén vùng sáng/tối đều tay ở mọi cảnh (tối nâng lên, sáng hạ xuống), trắng kem sạch, da sáng mịn. Hợp: chân dung, trong nhà, cảnh muốn sáng sủa nhẹ nhàng.",
+   "nhom": "khac",
+   "icam": {
+    "tone": 1,
+    "comp": 0.3,
+    "people": 0.2,
+    "wb": 0.5,
+    "v": 1
    }
   },
   {

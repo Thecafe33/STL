@@ -18,7 +18,7 @@ import * as Pose from './pose.js';
 import * as Sil from './silhouette.js';
 import * as Cam from './camera.js';
 import { tagStl } from './image-io.js';
-import { toneGrid, toneParams as icamParams, CAST } from './icam.js';
+import { toneGrid, toneParams as icamParams, castFor } from './icam.js';
 import { starPath } from './mark.js';
 
 const F_LONG = 0.75;                   // tiêu cự ống 1x theo cạnh dài khung hình (≈ 26mm)
@@ -1089,7 +1089,8 @@ export function createCamera(deps) {
   }
   function icamNative() {
     const cfg = icamCfg(), k = lookId ? tune.k / 100 : 0;
-    return { icam: cfg ? (cfg.tone ?? 1) * k : 0, icomp: cfg?.comp ?? 0.3, iwb: cfg?.wb ?? 0.3, ivib: 1, icu: CAST[0], icv: CAST[1], it: 0 };
+    const mode = cfg?.v === 1 ? 1 : 0, cs = castFor(mode);
+    return { icam: cfg ? (cfg.tone ?? 1) * k : 0, icomp: cfg?.comp ?? 0.3, iwb: cfg?.wb ?? (mode ? 0.5 : 0.4), ivib: 1, icu: cs[0], icv: cs[1], it: 0, imode: mode };
   }
   /** Bộ vẽ dùng chung để xuất ảnh chụp (giữ một ngữ cảnh WebGL, không tạo mới mỗi lần). */
   async function capRenderer(w, h) {
