@@ -265,7 +265,7 @@
    "ten": "Icam",
    "file": "Icam.png",
    "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Máy ảnh thường trong trẻo – không chỉ là bảng màu: đo ánh sáng của chính ảnh rồi nén tông theo vùng (vùng tối nâng lên, vùng sáng giữ chi tiết, vẫn có khối), da sáng thêm khi có mô-đun AI, màu trung thực trắng sạch hơi kem. Hợp: mọi cảnh hằng ngày, chân dung, ngược sáng, trong nhà.",
+   "ghi_chu": "Máy ảnh thường trong trẻo – không chỉ là bảng màu: đo ánh sáng của chính ảnh rồi xử lý theo vùng. Cảnh đủ sáng giữ nguyên độ sáng và vùng tối sâu, giữ màu ánh sáng thật (nắng kem ấm, đèn vàng vẫn ấm, bóng râm trung tính), trời xanh và màu rực không bị nhạt; chỉ kéo sáng khi cảnh tối và chỉ nén vùng sáng/tối khi ngược sáng. Da sáng thêm khi có mô-đun AI. Hợp: mọi cảnh hằng ngày, chân dung, ngược sáng, trong nhà.",
    "nhom": "khac",
    "icam": {
     "tone": 1,

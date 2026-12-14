@@ -1035,7 +1035,7 @@ public class StlCameraPlugin extends Plugin {
             // Icam: lưới theo vùng + độ sáng chung tính từ chính ảnh chụp (như trình sửa)
             float ik = prm.length > 24 ? prm[18] : 0f;
             int[] gd = { 1, 1 };
-            float[] key = { -3.2f };
+            float[] key = { -3.2f, -0.5f };
             if (ik > 0f) {
                 byte[] grid = toneGrid(img, gd, key);
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE5);
@@ -1049,7 +1049,7 @@ public class StlCameraPlugin extends Plugin {
             GLES20.glUniform1i(GLES20.glGetUniformLocation(prog, "uTG"), 5);
             GLES20.glUniform2f(GLES20.glGetUniformLocation(prog, "uTGN"), gd[0], gd[1]);
             if (ik > 0f) {
-                GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uTK"), ik, keyShift(key[0], prm[24]), icomp(prm[19], prm[24]), key[0]);
+                GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uTK"), ik, keyShift(key[0], prm[24]), icomp(prm[19], key[0], key[1], prm[24]), key[0]);
                 GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uTCo"), prm[20], prm[21], prm[22], prm[23]);
             } else {
                 GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uTK"), 0f, 0f, 0f, 0f);
@@ -1116,16 +1116,15 @@ public class StlCameraPlugin extends Plugin {
         return t * t * (3 - 2 * t);
     }
 
-    /** Dịch sáng chung (stop): kéo nửa quãng về độ sáng thoáng log2(0.2); cảnh đêm kéo ít. Như keyShift của js/icam.js. */
+    /** Dịch sáng chung (stop): chỉ khi cảnh tối hơn −3,7 (đêm kéo ít) hoặc sáng hơn −2,4. Như keyShift của js/icam.js. */
     static float keyShift(float key, float tone) {
-        float mid = (float) (Math.log(0.2) / Math.log(2));
-        float k = (mid - key) * 0.5f;
-        k *= 0.35f + 0.65f * sm(-8f, -5.5f, key);
-        return Math.max(-0.4f, Math.min(0.8f, k)) + 0.35f * tone;
+        float k = Math.max(0f, -3.7f - key) * 0.7f * (0.35f + 0.65f * sm(-8f, -5.5f, key)) + Math.min(0f, -2.4f - key) * 0.5f;
+        return Math.max(-0.3f, Math.min(0.8f, k)) + 0.35f * tone;
     }
 
-    static float icomp(float comp, float tone) {
-        return Math.max(0.05f, Math.min(0.6f, comp + 0.2f * tone));
+    /** Độ nén theo vùng: chỉ khi vùng sáng vượt độ sáng chung quá 3,3 stop (ngược sáng). Như compFor của js/icam.js. */
+    static float icomp(float comp, float key, float hi, float tone) {
+        return Math.max(0f, Math.min(0.6f, comp * sm(3.3f, 4.0f, hi - key) + 0.2f * tone));
     }
 
     private static final float[] LIN = new float[256];
@@ -1189,6 +1188,7 @@ public class StlCameraPlugin extends Plugin {
         double sum = 0;
         for (int i = a0; i < a1; i++) sum += all[i];
         keyOut[0] = a1 > a0 ? (float) (sum / (a1 - a0)) : all[all.length / 2];
+        keyOut[1] = all[Math.min(all.length - 1, (int) (all.length * 0.97))];
         dim[0] = gw;
         dim[1] = gh;
         return data;
@@ -1329,6 +1329,17 @@ public class StlCameraPlugin extends Plugin {
                 float k = (float) (sum / cnt);
                 r.iKey = Math.abs(k - r.iKey) > 1.5f ? k : r.iKey + (k - r.iKey) * 0.35f;
             }
+            // vùng sáng: phân vị 97%
+            int c97 = 0, at97 = 255;
+            for (int i = 0; i < 256; i++) {
+                c97 += hist[i];
+                if (c97 >= n * 0.97) {
+                    at97 = i;
+                    break;
+                }
+            }
+            float h97 = (float) (Math.log(Math.max(LIN[at97], 1f / 16384f)) / Math.log(2));
+            r.iHi = Math.abs(h97 - r.iHi) > 1.5f ? h97 : r.iHi + (h97 - r.iHi) * 0.35f;
         }
         JSObject d = new JSObject();
         d.put("med", Math.max(0, med) / 255.0);
@@ -1417,8 +1428,8 @@ public class StlCameraPlugin extends Plugin {
         volatile float pExposure, pContrast, pHighlights, pShadows, pSaturation, pTemp, pGuard, pIntensity;
         volatile float pSoft, pGlow, pGrain, pSkinK, pSkinH, pSkinHk, pSkinC = 1f, pSkinL;
         // Icam (js/icam.js): cường độ, độ nén, sửa ám màu, độ đậm, ám đích u/v, dịch tone của ô kéo – 0 cường độ = tắt
-        volatile float pIcam, pIcomp = 0.3f, pIwb = 0.5f, pIvib = 1f, pIcu = 0.0069f, pIcv = -0.0172f, pIt;
-        volatile float iKey = -3.2f;   // độ sáng chung của khung (log2 Y tuyến tính), đo ở meter()
+        volatile float pIcam, pIcomp = 0.3f, pIwb = 0.3f, pIvib = 1f, pIcu = 0.0069f, pIcv = -0.0172f, pIt;
+        volatile float iKey = -3.2f, iHi = -0.5f;   // độ sáng chung + vùng sáng (phân vị 97%) của khung (log2 Y tuyến tính), đo ở meter()
         // lưới theo vùng của khung xem (theo hướng bộ đệm camera, cạnh dài TG ô) – chỉ vẽ khi bật Icam
         int progTg = 0, tgTex = 0, tgFb = 0, tgW, tgH;
         // ảnh nhỏ cho mịn da / toả sáng: S1 cạnh dài 480, S2 cạnh dài 120 (theo hướng bộ đệm camera) – chỉ vẽ khi đang bật
@@ -1474,12 +1485,13 @@ public class StlCameraPlugin extends Plugin {
             "vec3 castRGB(vec2 c){ return vec3(1.0 + 2.0 * c.x - c.y, 1.0 - c.x - c.y, 1.0 - c.x + 2.0 * c.y) / 3.0; }\n" +
             "vec3 localTone(vec2 n, vec3 lin){ float Y = max(luma(lin), 1e-5); float p = log2(Y); vec4 B = toneBase(n, p);\n" +
             "  if (uTCo.x > 0.0 || uTCo.y != 1.0) { vec2 cs = B.yz; float m = length(cs); if (m > 0.06) cs *= 0.06 / m;\n" +
-            "    vec3 g = castRGB(mix(cs, uTCo.zw, uTCo.x * uTK.x)) / castRGB(cs); lin *= g / luma(g);\n" +
-            "    float vib = uTCo.y + (0.12 * (1.0 - smoothstep(0.15, 0.45, B.w)) - 0.06 * smoothstep(0.5, 0.8, B.w)) * uTK.x;\n" +
+            "    vec2 tg = uTCo.zw * smoothstep(-5.5, -2.5, B.x);\n" +
+            "    vec3 g = castRGB(mix(cs, tg, uTCo.x * uTK.x)) / castRGB(cs); lin *= g / luma(g);\n" +
+            "    float vib = uTCo.y + 0.06 * (1.0 - smoothstep(0.15, 0.45, B.w)) * uTK.x;\n" +
             "    float L = luma(lin); lin = max(L + (lin - L) * vib, 0.0); }\n" +
-            "  float d = clamp(uTK.y - uTK.z * (B.x - uTK.w), -1.2, 1.6) * uTK.x;\n" +
+            "  float e = B.x - uTK.w; float d = clamp(uTK.y - uTK.z * (e > 0.0 ? 0.5 * e : e), -1.2, 1.6) * uTK.x;\n" +
             "  d *= mix(0.45, 1.0, smoothstep(-11.0, -8.5, p)); lin *= exp2(d);\n" +
-            "  float Y2 = luma(lin); if (Y2 > 0.9) lin *= (0.9 + 0.1 * (1.0 - exp(-(Y2 - 0.9) / 0.1))) / Y2;\n" +
+            "  float Y2 = luma(lin); if (d > 0.0 && Y2 > 0.9) lin *= max(0.9 + 0.1 * (1.0 - exp(-(Y2 - 0.9) / 0.1)), min(Y, 1.0)) / Y2;\n" +
             "  return lin; }\n" +
             "vec3 s5(sampler2D t, vec2 p, vec2 o){ return texture2D(t, p).rgb * 0.4 + (texture2D(t, p + vec2(o.x, 0.0)).rgb + texture2D(t, p - vec2(o.x, 0.0)).rgb\n" +
             "  + texture2D(t, p + vec2(0.0, o.y)).rgb + texture2D(t, p - vec2(0.0, o.y)).rgb) * 0.15; }\n" +
@@ -1682,7 +1694,7 @@ public class StlCameraPlugin extends Plugin {
             GLES20.glUniform1i(GLES20.glGetUniformLocation(prog, "uTG"), 5);
             GLES20.glUniform2f(GLES20.glGetUniformLocation(prog, "uTGN"), Math.max(1, tgW), Math.max(1, tgH));
             float key = iKey;
-            GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uTK"), icam ? pIcam : 0f, keyShift(key, pIt), icomp(pIcomp, pIt), key);
+            GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uTK"), icam ? pIcam : 0f, keyShift(key, pIt), icomp(pIcomp, key, iHi, pIt), key);
             GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uTCo"), pIwb, pIvib, pIcu, pIcv);
             int aPos = GLES20.glGetAttribLocation(prog, "aPos");
             GLES20.glEnableVertexAttribArray(aPos);

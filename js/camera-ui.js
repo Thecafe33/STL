@@ -1089,7 +1089,7 @@ export function createCamera(deps) {
   }
   function icamNative() {
     const cfg = icamCfg(), k = lookId ? tune.k / 100 : 0;
-    return { icam: cfg ? (cfg.tone ?? 1) * k : 0, icomp: cfg?.comp ?? 0.3, iwb: cfg?.wb ?? 0.5, ivib: 1, icu: CAST[0], icv: CAST[1], it: 0 };
+    return { icam: cfg ? (cfg.tone ?? 1) * k : 0, icomp: cfg?.comp ?? 0.3, iwb: cfg?.wb ?? 0.3, ivib: 1, icu: CAST[0], icv: CAST[1], it: 0 };
   }
   /** Bộ vẽ dùng chung để xuất ảnh chụp (giữ một ngữ cảnh WebGL, không tạo mới mỗi lần). */
   async function capRenderer(w, h) {

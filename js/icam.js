@@ -1,13 +1,18 @@
 // Icam – chuỗi xử lý kiểu "máy ảnh thường trong trẻo", không chỉ là một bảng màu:
 //   1. lưới theo vùng của chính ảnh (độ sáng, ám màu của mảng trung tính, độ đậm)   → js/gl.js localTone
-//   2. màu theo vùng: sửa ám màu từng vùng về trắng hơi kem, cân độ đậm (vùng nhạt tươi lên, vùng rực giữ lại)
-//   3. nén tông theo vùng: độ sáng chung về mức sáng thoáng, nâng tối / hạ sáng theo vùng, giữ chi tiết và khối
+//   2. màu theo vùng: sửa một phần ám màu từng vùng – vùng sáng về trắng hơi kem (vẫn giữ phần lớn độ ấm của đèn),
+//      vùng tối về trung tính; vùng nhạt tươi lên chút, không làm nhạt trời / màu rực
+//   3. tông theo cảnh: cảnh đủ sáng giữ nguyên độ sáng và vùng tối sâu; chỉ kéo sáng khi cảnh thật sự tối,
+//      chỉ nén theo vùng (nâng tối / hạ sáng) khi vùng sáng vượt xa độ sáng chung (ngược sáng, cửa sổ)
 //   4. lớp người (nếu đã có mô-đun AI): da sáng thêm một chút
 //   5. bảng màu Icam nhẹ (looks/Icam.png)
 // Ô kéo 2 chiều: Tone (dọc) = sáng thoáng/phẳng ↔ đậm khối · Màu (ngang) = nhạt ↔ tươi.
 // Mọi thứ tính trên máy, từ chính ảnh; không mạng. Bản máy ảnh Android tính cùng lưới trên GPU (StlCameraPlugin FS_TG), ảnh chụp tính lại trên CPU.
 
-const MID = Math.log2(0.2);        // độ sáng chung mong muốn (log2 Y tuyến tính) – sáng thoáng
+// Đo trên ảnh máy ảnh thường (ban ngày, bóng râm, đèn trong nhà): độ sáng chung log2 Y nằm trong −2,6…−3,9 và
+// vùng sáng (phân vị 97%) không vượt độ sáng chung quá ~3,3 stop. Trong khoảng đó Icam không đổi tông.
+const KEY_LO = -3.7, KEY_HI = -2.4;   // dưới KEY_LO mới kéo sáng, trên KEY_HI mới hạ bớt
+const HK0 = 3.3, HK1 = 4.0;           // vùng sáng vượt độ sáng chung (stop): từ HK0 mới bắt đầu nén theo vùng
 export const CAST = [0.0069, -0.0172];   // ám đích của mảng trung tính: trắng hơi kem (R 1.00, G 0.98, B 0.93)
 const CELL = 8;                    // điểm ảnh mỗi ô khi đo
 
@@ -80,11 +85,15 @@ function blur(a, w, h) {
   return o;
 }
 
-/** Dịch sáng chung (stop) cho độ sáng chung `key` (log2): kéo nửa quãng về MID; đêm kéo ít. Dùng chung cho máy ảnh. */
+/** Dịch sáng chung (stop) cho độ sáng chung `key` (log2): chỉ khi cảnh tối hơn KEY_LO (đêm kéo ít) hoặc sáng hơn KEY_HI. */
 export function keyShift(key, tone = 0) {
-  let k = (MID - key) * 0.5;
-  k *= 0.35 + 0.65 * sm(-8, -5.5, key);
-  return Math.max(-0.4, Math.min(0.8, k)) + 0.35 * tone;
+  let k = Math.max(0, KEY_LO - key) * 0.7 * (0.35 + 0.65 * sm(-8, -5.5, key)) + Math.min(0, KEY_HI - key) * 0.5;
+  return Math.max(-0.3, Math.min(0.8, k)) + 0.35 * tone;
+}
+
+/** Độ nén theo vùng: chỉ khi vùng sáng (hi) vượt độ sáng chung (key) quá HK0 stop. Dùng chung cho máy ảnh. */
+export function compFor(comp, key, hi, tone = 0) {
+  return Math.max(0, Math.min(0.6, comp * sm(HK0, HK1, hi - key) + 0.2 * tone));
 }
 
 /**
@@ -97,9 +106,9 @@ export function toneParams(grid, cfg = {}, k = 1, pad = { t: 0, c: 0 }) {
   return {
     k: (cfg.tone ?? 1) * k,
     key: keyShift(grid.key, t),
-    comp: Math.max(0.05, Math.min(0.6, (cfg.comp ?? 0.3) + 0.2 * t)),
+    comp: compFor(cfg.comp ?? 0.3, grid.key, grid.hi, t),
     people: cfg.people ?? 0,
-    wb: cfg.wb ?? 0.5,
+    wb: cfg.wb ?? 0.3,
     vib: 1 + 0.35 * c,
     cast: CAST,
   };

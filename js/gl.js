@@ -121,26 +121,30 @@ vec3 localTone(vec2 n, vec3 lin, float skin) {
   float Y = max(luma(lin), 1e-5), p = log2(Y);
   vec4 B = toneBase(n, p);
   float b = B.x;
-  // màu theo vùng: kéo ám màu của vùng (đo trên mảng trung tính của chính vùng đó) về trắng hơi kem – đèn vàng trong nhà
-  // và ánh trời xanh ngoài cửa được sửa riêng; rồi cân độ đậm: vùng nhạt (trời âm, tường) tươi lên, vùng đã rực giữ lại
+  // màu theo vùng: kéo một phần ám màu của vùng (đo trên mảng trung tính của chính vùng đó) – vẫn giữ phần lớn màu ánh sáng
+  // của cảnh (đèn vàng vẫn ấm); rồi vùng nhạt (trời âm, tường) tươi lên chút, vùng đã rực giữ nguyên
   if (uToneC.x > 0.0 || uToneC.y != 1.0) {
     vec2 cst = B.yz;
     float m = length(cst);
     if (m > 0.06) cst *= 0.06 / m;
-    vec3 g = castRGB(mix(cst, uToneC.zw, uToneC.x * uToneK.x)) / castRGB(cst);
+    // đích theo độ sáng vùng: vùng sáng -> trắng hơi kem, vùng tối -> trung tính
+    vec2 tgt = uToneC.zw * smoothstep(-5.5, -2.5, b);
+    vec3 g = castRGB(mix(cst, tgt, uToneC.x * uToneK.x)) / castRGB(cst);
     lin *= g / luma(g);
-    float vib = uToneC.y + (0.12 * (1.0 - smoothstep(0.15, 0.45, B.w)) - 0.06 * smoothstep(0.5, 0.8, B.w)) * uToneK.x;
+    float vib = uToneC.y + 0.06 * (1.0 - smoothstep(0.15, 0.45, B.w)) * uToneK.x;
     float L = luma(lin);
     lin = max(L + (lin - L) * vib, 0.0);
   }
-  float d = uToneK.y - uToneK.z * (b - uToneK.w) + uToneP * skin;
+  // nén: vùng tối hơn độ sáng chung nâng lên đủ, vùng sáng hơn chỉ hạ một nửa (cửa sổ / trời vẫn sáng)
+  float e = b - uToneK.w;
+  float d = uToneK.y - uToneK.z * (e > 0.0 ? 0.5 * e : e) + uToneP * skin;
   d = clamp(d, -1.2, 1.6) * uToneK.x;
   // vùng gần như đen (nhiễu) nâng ít lại
   d *= mix(0.45, 1.0, smoothstep(-11.0, -8.5, p));
   lin *= exp2(d);
-  // vai mềm cho vùng rất sáng: không cháy trắng sau khi nâng
+  // vai mềm cho vùng rất sáng: không cháy trắng sau khi nâng (không nâng thì để nguyên – vệt nắng vẫn trắng)
   float Y2 = luma(lin);
-  if (Y2 > 0.9) lin *= (0.9 + 0.1 * (1.0 - exp(-(Y2 - 0.9) / 0.1))) / Y2;
+  if (d > 0.0 && Y2 > 0.9) lin *= max(0.9 + 0.1 * (1.0 - exp(-(Y2 - 0.9) / 0.1)), min(Y, 1.0)) / Y2;
   return lin;
 }
 ${BASE}
