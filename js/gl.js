@@ -141,10 +141,12 @@ vec3 localTone(vec2 n, vec3 lin, float skin) {
   // giãn (độ nén âm): vùng tối sâu xuống vừa phải; vùng sáng hơn độ sáng chung sáng lên bù phần hạ sáng chung,
   // trừ vùng đã rất sáng (trời, cửa sổ, kim loại loá) – không đẩy lên cháy, trời vẫn tối xuống chút
   float x = uToneK.z < 0.0
-    ? clamp(-uToneK.z * e * (e > 0.0 ? 1.4 * (1.0 - smoothstep(-1.3, -0.2, b)) * (1.0 - smoothstep(0.45, 0.85, Y)) : 0.75), -0.9, 0.35)
+    ? clamp(-uToneK.z * e * (e > 0.0 ? 1.4 * (1.0 - smoothstep(-1.3, -0.2, b)) * (1.0 - smoothstep(0.45, 0.85, Y)) : 1.0), -1.1, 0.35)
     : -uToneK.z * e * (e > 0.0 ? mix(0.5, 1.0, uToneM) : 1.0);
   // Icam hạ sáng chung (cảnh ban ngày): điểm đã rất sáng hạ ít – trắng vẫn trắng
-  float ks = uToneK.y < 0.0 && uToneM < 0.5 ? uToneK.y * (1.0 - 0.85 * smoothstep(0.3, 0.9, Y)) : uToneK.y;
+  float ks = uToneK.y < 0.0 && uToneM < 0.5 ? uToneK.y * (1.0 - 0.9 * smoothstep(0.2, 0.6, Y)) : uToneK.y;
+  // cảnh phẳng kiểu HDR: thêm chân tông theo chính điểm ảnh (bóng nhỏ, thân cây, khe tối) – không chỉ theo vùng
+  if (uToneK.z < 0.0) x += -uToneK.z * 0.5 * clamp(p - uToneK.w, -4.0, 0.0);
   float d = ks + x + uToneP * skin;
   d = clamp(d, -1.2, 1.6) * uToneK.x;
   // vùng gần như đen (nhiễu) nâng ít lại

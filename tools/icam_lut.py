@@ -7,7 +7,7 @@ Phần theo vùng của Icam (js/icam.js + localTone trong js/gl.js) lo độ s�
   - lá cây: sắc ngả vàng ấm (~121° so với ~129°), đậm giữ
   - trời xanh: tối hơn và đậm hơn nhiều (L ~0,70, C ~0,11 so với L ~0,85, C ~0,05)
   - đỏ: ngả cam nhẹ (~25° so với ~12°)
-  - trung tính sáng: hơi vàng ấm, không ửng hồng (a ~-0,002, b ~+0,008 so với a ~+0,005)
+  - trung tính sáng: gần trung tính, hơi lạnh rất nhẹ, không ửng hồng (a ~-0,004, b ~+0,002 so với a ~+0,005)
   - trắng tuyệt đối vẫn trắng, đen vẫn đen
 
 Miền vào/ra: Display P3 (đường cong sRGB) như mọi bảng màu của STL.
@@ -57,7 +57,7 @@ def sm(a, b, x):
 def curve(L):
     """Đường cong tông trên L (Oklab): chân tối sâu, giữa hơi tối, vai sáng giữ – nội suy đơn điệu qua các điểm."""
     xs = np.array([0.0, 0.08, 0.2, 0.35, 0.5, 0.65, 0.8, 0.92, 1.0])
-    ys = np.array([0.0, 0.057, 0.163, 0.316, 0.480, 0.645, 0.805, 0.925, 1.0])
+    ys = np.array([0.0, 0.048, 0.148, 0.305, 0.478, 0.648, 0.812, 0.932, 1.0])
     d = np.diff(ys) / np.diff(xs)
     m = np.concatenate([[d[0]], (d[:-1] + d[1:]) / 2, [d[-1]]])
     for i in range(len(d)):
@@ -95,9 +95,9 @@ def build():
     mid = sm(0.06, 0.2, L) * (1 - sm(0.93, 0.99, L))  # gần đen / gần trắng giữ nguyên
     leaf, sky, red, gold = band(hd, 130, 26), band(hd, 250, 24), band(hd, 15, 16), band(hd, 85, 20)
     # sắc: lá ngả vàng ấm, đỏ ngả cam nhẹ
-    hd2 = hd + (-7.0 * leaf + 8.0 * red) * cw * mid
+    hd2 = hd + (-7.0 * leaf + 8.0 * red - 4.0 * sky) * cw * mid
     # độ đậm: trời xanh đậm hẳn, vàng nắng ấm hơn chút, đỏ chút
-    k = 1 + (0.4 * sky + 0.06 * gold + 0.05 * red) * cw
+    k = 1 + (0.4 * sky + 0.06 * gold + 0.05 * red - 0.12 * leaf) * cw
     k = 1 + (k - 1) * mid
     # tông
     L2 = curve(L)
@@ -108,7 +108,7 @@ def build():
     # trung tính: bỏ ửng hồng, hơi vàng ấm ở vùng giữa – sáng (trắng tuyệt đối giữ nguyên)
     nw = (1 - sm(0.03, 0.08, C)) * sm(0.25, 0.6, L) * (1 - sm(0.94, 0.995, L))
     a2 = a2 - 0.004 * nw
-    b2 = b2 + 0.003 * nw
+    b2 = b2 + 0.001 * nw
     out = from_lab(np.stack([L2, a2, b2], -1)) @ SRGB_TO_P3.T
     lut = oetf(out)
     lut[-1, -1, -1] = 1.0

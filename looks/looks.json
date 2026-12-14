@@ -265,7 +265,7 @@
    "ten": "Icam",
    "file": "Icam.png",
    "cuong_do_mac_dinh": 100,
-   "ghi_chu": "Kiểu máy ảnh thường – không chỉ là bảng màu: đo ánh sáng của chính ảnh rồi xử lý theo vùng. Cảnh ban ngày bớt sáng phẳng kiểu Android: vùng tối sâu, có khối, trắng vẫn trắng, màu giữ đậm; lá cây xanh ấm, trời xanh đậm, đỏ ngả cam nhẹ, trắng hơi vàng ấm không ửng hồng. Cảnh tối kéo sáng, ngược sáng thì nén vùng sáng/tối. Da sáng thêm khi có mô-đun AI. Hợp: mọi cảnh hằng ngày, phong cảnh, đường phố, chân dung.",
+   "ghi_chu": "Kiểu máy ảnh thường – không chỉ là bảng màu: đo ánh sáng của chính ảnh rồi xử lý theo vùng. Cảnh ban ngày bớt sáng phẳng kiểu Android: vùng tối sâu, có khối, trắng vẫn trắng, màu giữ đậm; lá cây xanh ấm, trời xanh đậm, đỏ ngả cam nhẹ, trắng sạch không ửng hồng; cảnh nhiều trắng giữ sáng thoáng. Cảnh tối kéo sáng, ngược sáng thì nén vùng sáng/tối. Da sáng thêm khi có mô-đun AI. Hợp: mọi cảnh hằng ngày, phong cảnh, đường phố, chân dung.",
    "nhom": "khac",
    "icam": {
     "tone": 1,

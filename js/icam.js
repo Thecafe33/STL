@@ -1,6 +1,6 @@
 // Icam – chuỗi xử lý kiểu "máy ảnh thường", không chỉ là một bảng màu:
 //   1. lưới theo vùng của chính ảnh (độ sáng, ám màu của mảng trung tính, độ đậm)   → js/gl.js localTone
-//   2. màu theo vùng: sửa một phần ám màu từng vùng – vùng sáng về trắng hơi vàng ấm (không ửng hồng), vùng tối trung tính
+//   2. màu theo vùng: sửa một phần ám màu từng vùng – trắng về gần trung tính (không ửng hồng, không vàng), vùng tối trung tính
 //   3. tông theo cảnh: ảnh máy Android ban ngày sáng và phẳng hơn ảnh máy ảnh thường (vùng giữa sáng hơn ~1 stop, vùng tối
 //      nhạt hơn nhiều) → hạ sáng chung, giãn theo vùng (vùng tối sâu xuống, vùng sáng giữ, trắng vẫn trắng), giữ độ đậm;
 //      cảnh tối kéo sáng lên; ngược sáng (vùng sáng vượt xa độ sáng chung) thì nén
@@ -14,9 +14,9 @@
 // (STL ~0,32), vùng sáng (phân vị 97%) vượt độ sáng chung ~2,4…3,3 stop (STL ~1,7…2,3 – đã bị nén kiểu HDR).
 const KEY_LO = -3.7, KEY_HI = -2.7;   // dưới KEY_LO mới kéo sáng, trên KEY_HI hạ xuống
 const HK0 = 3.3, HK1 = 4.0;           // vùng sáng vượt độ sáng chung (stop): từ HK0 mới bắt đầu nén theo vùng
-const EXPAND = 0.3;                   // độ giãn theo vùng cho cảnh ban ngày phẳng
+const EXPAND = 0.4;                   // độ giãn theo vùng cho cảnh ban ngày phẳng
 const XS_MID = Math.log2(0.2);        // Xs: độ sáng chung mong muốn (sáng thoáng)
-export const CAST = [0.002, -0.017];     // ám đích của mảng trung tính: trắng hơi vàng ấm (R≈G, B thấp hơn ~5%)
+export const CAST = [-0.003, -0.006];    // ám đích của mảng trung tính: trắng gần trung tính, không ngả đỏ (B thấp hơn ~1,5%)
 const CAST_XS = [0.0069, -0.0172];       // Xs: trắng hơi kem hồng (R 1.00, G 0.98, B 0.93)
 const CELL = 8;                    // điểm ảnh mỗi ô khi đo
 
@@ -94,28 +94,32 @@ function blur(a, w, h) {
  * KEY_HI hạ xuống phần lớn quãng – ảnh máy ảnh thường ban ngày tối hơn ảnh máy Android khoảng 1 stop ở vùng giữa.
  * mode 1 (Xs): kéo nửa quãng về độ sáng thoáng log2(0.2) như Icam bản 1.6. Dùng chung cho máy ảnh.
  */
-export function keyShift(key, tone = 0, mode = 0) {
+export function keyShift(key, tone = 0, mode = 0, hi = -1) {
   if (mode === 1) {
     const k = (XS_MID - key) * 0.5 * (0.35 + 0.65 * sm(-8, -5.5, key));
     return Math.max(-0.4, Math.min(0.8, k)) + 0.35 * tone;
   }
-  const k = Math.max(0, KEY_LO - key) * 0.9 * (0.35 + 0.65 * sm(-8, -5.5, key)) + Math.min(0, KEY_HI - key) * 0.7;
+  // cảnh bóng đen ngược sáng (rất tối nhưng vùng sáng vẫn rất sáng – nắng sau cây): giữ tối, kéo ít
+  const sil = 1 - 0.5 * sm(-1.5, -0.3, hi) * sm(-4.5, -5.5, key);
+  // cảnh nhiều trắng (quán sáng, rèm, áo trắng – độ sáng chung trên −2): giữ sáng thoáng
+  const hk = 1 - sm(-2.0, -1.5, key);
+  const k = Math.max(0, KEY_LO - key) * 0.9 * (0.35 + 0.65 * sm(-8, -5.5, key)) * sil + Math.min(0, KEY_HI - key) * 0.7 * hk;
   return Math.max(-0.5, Math.min(0.8, k)) + 0.35 * tone;
 }
 
 /**
  * Độ nén theo vùng (âm = giãn). Icam: ngược sáng (vùng sáng vượt độ sáng chung quá HK0 stop) thì nén; cảnh ban ngày
- * phẳng (ít hơn ~2,6 stop – kiểu ảnh HDR của máy Android) thì giãn: vùng tối sâu xuống, vùng sáng giữ / sáng lên chút,
+ * phẳng (ít hơn ~2–2,8 stop – kiểu ảnh HDR của máy Android; ảnh máy ảnh thường nắng ~2,6–3,4) thì giãn: vùng tối sâu xuống, vùng sáng giữ / sáng lên chút,
  * như ảnh máy ảnh thường. Cảnh tối không giãn. mode 1 (Xs): nén đều mọi cảnh. Dùng chung cho máy ảnh.
  */
 export function compFor(comp, key, hi, tone = 0, mode = 0) {
   if (mode === 1) return Math.max(0.05, Math.min(0.6, comp + 0.2 * tone));
   const x = hi - key;
-  const c = comp * sm(HK0, HK1, x) - EXPAND * (1 - sm(2.6, 3.4, x)) * sm(-5.5, -4, key);
+  const c = comp * sm(HK0, HK1, x) * (1 - 0.5 * sm(4.5, 5.5, x)) - EXPAND * (1 - sm(2.0, 2.8, x)) * sm(-5.5, -4, key) * (1 - sm(-2.0, -1.5, key));
   return Math.max(-0.4, Math.min(0.6, c + 0.2 * tone));
 }
 
-/** Ám đích của mảng trung tính theo chế độ: Icam trắng hơi vàng ấm (không ửng hồng), Xs trắng kem hồng như bản 1.6. */
+/** Ám đích của mảng trung tính theo chế độ: Icam trắng gần trung tính (không ửng hồng), Xs trắng kem hồng như bản 1.6. */
 export const castFor = (mode = 0) => (mode === 1 ? CAST_XS : CAST);
 
 /**
@@ -128,7 +132,7 @@ export function toneParams(grid, cfg = {}, k = 1, pad = { t: 0, c: 0 }) {
   const mode = cfg.v === 1 ? 1 : 0;
   return {
     k: (cfg.tone ?? 1) * k,
-    key: keyShift(grid.key, t, mode),
+    key: keyShift(grid.key, t, mode, grid.hi),
     comp: compFor(cfg.comp ?? 0.3, grid.key, grid.hi, t, mode),
     people: cfg.people ?? 0,
     wb: cfg.wb ?? (mode === 1 ? 0.5 : 0.4),

@@ -1051,7 +1051,7 @@ public class StlCameraPlugin extends Plugin {
             GLES20.glUniform2f(GLES20.glGetUniformLocation(prog, "uTGN"), gd[0], gd[1]);
             if (ik > 0f) {
                 float im = prm.length > 25 ? prm[25] : 0f;
-                GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uTK"), ik, keyShift(key[0], prm[24], im), icomp(prm[19], key[0], key[1], prm[24], im), key[0]);
+                GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uTK"), ik, keyShift(key[0], prm[24], im, key[1]), icomp(prm[19], key[0], key[1], prm[24], im), key[0]);
                 GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uTM"), im);
                 GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uTCo"), prm[20], prm[21], prm[22], prm[23]);
             } else {
@@ -1121,13 +1121,14 @@ public class StlCameraPlugin extends Plugin {
 
     /** Dịch sáng chung (stop). Như keyShift của js/icam.js: Icam kéo sáng cảnh tối hơn −3,7, hạ cảnh sáng hơn −2,7;
      *  mode 1 (Xs) kéo nửa quãng về log2(0.2) như Icam bản 1.6. */
-    static float keyShift(float key, float tone, float mode) {
+    static float keyShift(float key, float tone, float mode, float hi) {
         if (mode > 0.5f) {
             float mid = (float) (Math.log(0.2) / Math.log(2));
             float k = (mid - key) * 0.5f * (0.35f + 0.65f * sm(-8f, -5.5f, key));
             return Math.max(-0.4f, Math.min(0.8f, k)) + 0.35f * tone;
         }
-        float k = Math.max(0f, -3.7f - key) * 0.9f * (0.35f + 0.65f * sm(-8f, -5.5f, key)) + Math.min(0f, -2.7f - key) * 0.7f;
+        float sil = 1f - 0.5f * sm(-1.5f, -0.3f, hi) * sm(-4.5f, -5.5f, key);
+        float k = Math.max(0f, -3.7f - key) * 0.9f * (0.35f + 0.65f * sm(-8f, -5.5f, key)) * sil + Math.min(0f, -2.7f - key) * 0.7f * (1f - sm(-2.0f, -1.5f, key));
         return Math.max(-0.5f, Math.min(0.8f, k)) + 0.35f * tone;
     }
 
@@ -1136,7 +1137,7 @@ public class StlCameraPlugin extends Plugin {
     static float icomp(float comp, float key, float hi, float tone, float mode) {
         if (mode > 0.5f) return Math.max(0.05f, Math.min(0.6f, comp + 0.2f * tone));
         float x = hi - key;
-        float c = comp * sm(3.3f, 4.0f, x) - 0.3f * (1f - sm(2.6f, 3.4f, x)) * sm(-5.5f, -4f, key);
+        float c = comp * sm(3.3f, 4.0f, x) * (1f - 0.5f * sm(4.5f, 5.5f, x)) - 0.4f * (1f - sm(2.0f, 2.8f, x)) * sm(-5.5f, -4f, key) * (1f - sm(-2.0f, -1.5f, key));
         return Math.max(-0.4f, Math.min(0.6f, c + 0.2f * tone));
     }
 
@@ -1441,7 +1442,7 @@ public class StlCameraPlugin extends Plugin {
         volatile float pExposure, pContrast, pHighlights, pShadows, pSaturation, pTemp, pGuard, pIntensity;
         volatile float pSoft, pGlow, pGrain, pSkinK, pSkinH, pSkinHk, pSkinC = 1f, pSkinL;
         // Icam (js/icam.js): cường độ, độ nén, sửa ám màu, độ đậm, ám đích u/v, dịch tone của ô kéo – 0 cường độ = tắt
-        volatile float pIcam, pIcomp = 0.3f, pIwb = 0.3f, pIvib = 1f, pIcu = 0.002f, pIcv = -0.017f, pIt, pImode;
+        volatile float pIcam, pIcomp = 0.3f, pIwb = 0.3f, pIvib = 1f, pIcu = -0.003f, pIcv = -0.006f, pIt, pImode;
         volatile float iKey = -3.2f, iHi = -0.5f;   // độ sáng chung + vùng sáng (phân vị 97%) của khung (log2 Y tuyến tính), đo ở meter()
         // lưới theo vùng của khung xem (theo hướng bộ đệm camera, cạnh dài TG ô) – chỉ vẽ khi bật Icam
         int progTg = 0, tgTex = 0, tgFb = 0, tgW, tgH;
@@ -1502,9 +1503,10 @@ public class StlCameraPlugin extends Plugin {
             "    vec3 g = castRGB(mix(cs, tg, uTCo.x * uTK.x)) / castRGB(cs); lin *= g / luma(g);\n" +
             "    float vib = uTCo.y + (mix(0.06, 0.12, uTM) * (1.0 - smoothstep(0.15, 0.45, B.w)) - 0.06 * uTM * smoothstep(0.5, 0.8, B.w)) * uTK.x;\n" +
             "    float L = luma(lin); lin = max(L + (lin - L) * vib, 0.0); }\n" +
-            "  float e = B.x - uTK.w; float x = uTK.z < 0.0 ? clamp(-uTK.z * e * (e > 0.0 ? 1.4 * (1.0 - smoothstep(-1.3, -0.2, B.x)) * (1.0 - smoothstep(0.45, 0.85, Y)) : 0.75), -0.9, 0.35)\n" +
+            "  float e = B.x - uTK.w; float x = uTK.z < 0.0 ? clamp(-uTK.z * e * (e > 0.0 ? 1.4 * (1.0 - smoothstep(-1.3, -0.2, B.x)) * (1.0 - smoothstep(0.45, 0.85, Y)) : 1.0), -1.1, 0.35)\n" +
             "    : -uTK.z * e * (e > 0.0 ? mix(0.5, 1.0, uTM) : 1.0);\n" +
-            "  float ks = uTK.y < 0.0 && uTM < 0.5 ? uTK.y * (1.0 - 0.85 * smoothstep(0.3, 0.9, Y)) : uTK.y;\n" +
+            "  if (uTK.z < 0.0) x += -uTK.z * 0.5 * clamp(p - uTK.w, -4.0, 0.0);\n" +
+            "  float ks = uTK.y < 0.0 && uTM < 0.5 ? uTK.y * (1.0 - 0.9 * smoothstep(0.2, 0.6, Y)) : uTK.y;\n" +
             "  float d = clamp(ks + x, -1.2, 1.6) * uTK.x;\n" +
             "  d *= mix(0.45, 1.0, smoothstep(-11.0, -8.5, p)); lin *= exp2(d);\n" +
             "  if (d < 0.0 && uTM < 0.5) { float L = luma(lin); lin = max(L + (lin - L) * exp2(-d / 3.0), 0.0); }\n" +
@@ -1711,7 +1713,7 @@ public class StlCameraPlugin extends Plugin {
             GLES20.glUniform1i(GLES20.glGetUniformLocation(prog, "uTG"), 5);
             GLES20.glUniform2f(GLES20.glGetUniformLocation(prog, "uTGN"), Math.max(1, tgW), Math.max(1, tgH));
             float key = iKey;
-            GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uTK"), icam ? pIcam : 0f, keyShift(key, pIt, pImode), icomp(pIcomp, key, iHi, pIt, pImode), key);
+            GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uTK"), icam ? pIcam : 0f, keyShift(key, pIt, pImode, iHi), icomp(pIcomp, key, iHi, pIt, pImode), key);
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uTM"), pImode);
             GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uTCo"), pIwb, pIvib, pIcu, pIcv);
             int aPos = GLES20.glGetAttribLocation(prog, "aPos");
