@@ -857,7 +857,10 @@ export function createCamera(deps) {
     // cảnh sáng màu (tường trắng, đồ inox…): máy đo sáng kéo vùng trắng về xám → nâng theo vùng sáng nhất (10% sáng nhất ≈ trắng),
     // phần nâng này không nén vùng sáng (để trắng ra trắng)
     const evT = top == null ? 0 : Math.max(0, Math.min(0.6, Math.log2(lin(0.86) / Math.max(1e-3, lin(bt(top))))));
-    const ex = Math.max(evS, med > 0.3 ? evT : 0) * 50, hi = -Math.min(45, evS * 55);
+    let ex = Math.max(evS, med > 0.3 ? evT : 0) * 50, hi = -Math.min(45, evS * 55);
+    // Icam tự cân sáng tối theo vùng (lưới + độ sáng chung) → ở đây chỉ trả lại đúng phần phơi sáng cảm biến đã hạ,
+    // không nâng/nén thêm (nén hai lần làm tường phẳng, mất vòng chuyển sáng – tối của ánh sáng)
+    if (icamCfg()) { ex = -autoT.bias * 50; hi = 0; }
     const k = Math.abs(ex - autoT.ex) > 15 ? 0.6 : 0.3;
     const nx = autoT.ex + (ex - autoT.ex) * k, nh = autoT.hi + (hi - autoT.hi) * k;
     if (Math.abs(nx - autoT.ex) > 0.3) { autoT.ex = nx; autoT.hi = nh; glDirty = true; }

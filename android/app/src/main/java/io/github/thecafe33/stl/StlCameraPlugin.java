@@ -948,8 +948,8 @@ public class StlCameraPlugin extends Plugin {
             int prog = linkProgram(vs, fs);
             if (prog == 0) return null;
 
-            int[] tex = new int[7];
-            GLES20.glGenTextures(7, tex, 0);
+            int[] tex = new int[8];
+            GLES20.glGenTextures(8, tex, 0);
             texParams(tex[0]);
             GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, img, 0);
             texParams(tex[1]);
@@ -1033,6 +1033,23 @@ public class StlCameraPlugin extends Plugin {
             GLES20.glUniform1i(GLES20.glGetUniformLocation(prog, "uCN"), 4);
             GLES20.glUniform2f(GLES20.glGetUniformLocation(prog, "uTC"), 1f / cw4, 1f / ch4);
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uCNR"), cnr);
+            // Icam – kết cấu: bản thu nhỏ cạnh dài 256 (+ lọc 5 điểm) ≈ làm mờ bán kính 4/1100 cạnh ảnh, như trình sửa
+            float det = prm.length > 25 && prm[18] > 0f && prm[25] < 0.5f ? Math.min(1f, prm[18]) : 0f;
+            int dw = 1, dh = 1;
+            if (det > 0f) {
+                Bitmap bd = shrink(img, 256);
+                dw = bd.getWidth(); dh = bd.getHeight();
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE6);
+                texParams(tex[7]);
+                GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bd, 0);
+                bd.recycle();
+                GLES20.glUseProgram(prog);
+            }
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE6);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, det > 0f ? tex[7] : 0);
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(prog, "uD"), 6);
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(prog, "uTD"), 1f / dw, 1f / dh);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uDet"), det);
             // Icam: lưới theo vùng + độ sáng chung tính từ chính ảnh chụp (như trình sửa)
             float ik = prm.length > 24 ? prm[18] : 0f;
             int[] gd = { 1, 1 };
@@ -1080,7 +1097,7 @@ public class StlCameraPlugin extends Plugin {
             Bitmap out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
             out.copyPixelsFromBuffer(all);
             GLES20.glDeleteFramebuffers(1, fb, 0);
-            GLES20.glDeleteTextures(7, tex, 0);
+            GLES20.glDeleteTextures(8, tex, 0);
             GLES20.glDeleteProgram(prog);
             return out;
         } catch (Throwable e) {
@@ -1478,6 +1495,7 @@ public class StlCameraPlugin extends Plugin {
             "uniform float uExposure, uContrast, uHighlights, uShadows, uSaturation, uTemp, uSkinGuard, uIntensity;\n" +
             "uniform sampler2D uS1, uS2; uniform mat4 uSST; uniform vec2 uT1, uT2;\n" +
             "uniform float uSoft, uGlow, uGrain, uGrainCell, uSkinK, uBase; uniform vec4 uSkinT; uniform float uSharp; uniform vec2 uTx;\n" +
+            "uniform sampler2D uD; uniform vec2 uTD; uniform float uDet;\n" +
             "uniform sampler2D uCN; uniform vec2 uTC; uniform float uCNR;\n" +
             "uniform sampler2D uTG; uniform vec2 uTGN; uniform vec4 uTK; uniform vec4 uTCo; uniform float uTM;\n" +
             "vec3 eotf(vec3 v){ v = max(v, 0.0); return mix(v / 12.92, pow((v + 0.055) / 1.055, vec3(2.4)), step(0.04045, v)); }\n" +
@@ -1504,7 +1522,7 @@ public class StlCameraPlugin extends Plugin {
             "  return clamp(L2 + (c - L2) * (1.0 + 0.25 * k * smoothstep(0.03, 0.09, ch) * (1.0 - smoothstep(0.2, 0.6, ch)) * smoothstep(0.06, 0.25, L2)), 0.0, 1.0); }\n" +
             // phơi sáng: chép y hệt expo() trong js/gl.js (tăng sáng có vai mềm, kênh vượt 1 nhạt về trắng – không cháy, không ngả vàng)
             "vec3 expo(vec3 lin, float e){ if (e <= 0.0) return lin * exp2(e);\n" +
-            "  float g = exp2(e); float Y = max(dot(lin, vec3(0.2290, 0.6917, 0.0793)), 1e-5); float t = Y * g; float k = 0.6; float Y2 = t;\n" +
+            "  float g = exp2(e); float Y = max(dot(lin, vec3(0.2290, 0.6917, 0.0793)), 1e-5); float t = Y * g; float k = 0.72; float Y2 = t;\n" +
             "  if (t > k) { float a = (g - k) / (1.0 - k); float x = (t - k) / (g - k); Y2 = k + (1.0 - k) * x * a / (1.0 + (a - 1.0) * x); }\n" +
             "  lin *= Y2 / Y; float m = max(max(lin.r, lin.g), lin.b);\n" +
             "  if (m > 1.0) lin = Y2 + (lin - Y2) * max((1.0 - Y2) / max(m - Y2, 1e-5), 0.0);\n" +
@@ -1547,6 +1565,9 @@ public class StlCameraPlugin extends Plugin {
             "  if (uSharp > 0.0) { vec2 o = uTx * 1.25; float La = (luma(texture2D(uCam, t + vec2(o.x, 0.0)).rgb) + luma(texture2D(uCam, t - vec2(o.x, 0.0)).rgb)\n" +
             "    + luma(texture2D(uCam, t + vec2(0.0, o.y)).rgb) + luma(texture2D(uCam, t - vec2(0.0, o.y)).rgb)) * 0.25; float dL = luma(raw) - La;\n" +
             "    raw = clamp(raw + clamp(dL * smoothstep(0.004, 0.016, abs(dL)), -0.06, 0.06) * uSharp, 0.0, 1.0); }\n" +
+            // Icam – kết cấu (chỉ ảnh chụp, như trình sửa): cạnh biên độ lớn bớt 20% (máy làm nét gắt), dao động rất nhỏ thêm 20%
+            "  if (uDet > 0.0) { float Lb = luma(s5(uD, (uSST * vec4(b.x, 1.0 - b.y, 0.0, 1.0)).xy, uTD)); float dd = luma(raw) - Lb; float ad = abs(dd);\n" +
+            "    raw = clamp(raw + dd * (0.2 * (1.0 - smoothstep(0.003, 0.015, ad)) - 0.2 * smoothstep(0.015, 0.06, ad)) * uDet, 0.0, 1.0); }\n" +
             "  vec2 sp = (uSST * vec4(b.x, 1.0 - b.y, 0.0, 1.0)).xy;\n" +
             // khử nhiễu ảnh chụp (chỉ ảnh tĩnh): vùng phẳng lấy màu (và nửa độ sáng) từ bản 1/4 đã lọc; cạnh giữ nguyên
             "  if (uCNR > 0.0) { vec2 o = uTC * 1.5;\n" +
@@ -1735,6 +1756,8 @@ public class StlCameraPlugin extends Plugin {
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uBase"), pBase);
             GLES20.glUniform1i(GLES20.glGetUniformLocation(prog, "uCN"), 2);
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uCNR"), 0f);
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(prog, "uD"), 6);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uDet"), 0f);
             GLES20.glActiveTexture(GLES20.GL_TEXTURE5);
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, icam ? tgTex : 0);
             GLES20.glUniform1i(GLES20.glGetUniformLocation(prog, "uTG"), 5);

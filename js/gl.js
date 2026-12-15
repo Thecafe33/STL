@@ -45,7 +45,7 @@ vec3 baseTone(vec3 c, float k) {
 // kênh vượt 1 thì nhạt dần về trắng thay vì bị cắt (cắt kênh làm vùng sáng ngả vàng)
 vec3 expo(vec3 lin, float e) {
   if (e <= 0.0) return lin * exp2(e);
-  float g = exp2(e), Y = max(dot(lin, vec3(0.2290, 0.6917, 0.0793)), 1e-5), t = Y * g, k = 0.6, Y2 = t;
+  float g = exp2(e), Y = max(dot(lin, vec3(0.2290, 0.6917, 0.0793)), 1e-5), t = Y * g, k = 0.72, Y2 = t;
   if (t > k) { float a = (g - k) / (1.0 - k), x = (t - k) / (g - k); Y2 = k + (1.0 - k) * x * a / (1.0 + (a - 1.0) * x); }
   lin *= Y2 / Y;
   float m = max(max(lin.r, lin.g), lin.b);
@@ -570,6 +570,7 @@ uniform sampler2D uLightTex;
 uniform bool uLightOn;
 uniform float uDetLod1, uDetLod2;
 uniform float uSoft, uSoftLod1, uSoftLod2;   // mịn da (kết cấu): trọng số da ở uLightTex.b
+uniform float uDet, uDetLod;                  // Icam: bớt độ gắt của cạnh (khử kiểu làm nét mạnh của máy), giữ kết cấu nhỏ
 uniform float uGlow, uGlowLod1, uGlowLod2;   // toả sáng: vùng sáng loang nhẹ như kính lọc khuếch tán
 uniform float uGrain, uGrainCell, uGrainSeed; // hạt phim: cỡ hạt theo điểm ảnh màn hình
 float blurL(float lod, vec2 uv) {
@@ -609,6 +610,13 @@ void main() {
       vec3 lin = eotf(c) * exp2((lt.r - 0.5) * 8.0) + lt.g / 10.0 * vec3(1.0, 0.93, 0.85);
       c = oetf(clamp(lin, 0.0, 1.0));
     }
+  }
+  // Icam – kết cấu: máy Android làm nét/khử nhiễu mạnh (cạnh gắt, mảng phẳng bệt). So 18 cặp chụp cùng cảnh: chi tiết
+  // 1–8 điểm ảnh (ở cạnh 1100) mạnh hơn máy ảnh thường ~15–20%. Cạnh biên độ lớn bớt 20%, dao động rất nhỏ (kết cấu) thêm 20%.
+  if (uDet > 0.0 && vUv.x >= uSplit) {
+    float L = dot(c, vec3(0.2290, 0.6917, 0.0793)), d = L - blurL(uDetLod, uv), ad = abs(d);
+    float g = 0.2 * (1.0 - smoothstep(0.003, 0.015, ad)) - 0.2 * smoothstep(0.015, 0.06, ad);
+    c = clamp(c + d * g * uDet, 0.0, 1.0);
   }
   // mịn da: bớt chi tiết biên độ nhỏ (lỗ chân lông, loang lổ) trên da, giữ cạnh lớn – không làm nhoè
   if (uSoft > 0.0 && vUv.x >= uSplit) {
@@ -703,7 +711,7 @@ export class Renderer {
     this.depthTex = null;
     this.p2 = this.#program(FRAG2, ['uTex', 'uTexel', 'uSharpen', 'uOutSRGB', 'uSplit', 'uClarity', 'uClarityLod', 'uSun', 'uSunLod',
       'uRegionTex', 'uRegionDetail', 'uDet1', 'uDet2', 'uDetLod1', 'uDetLod2', 'uSm', 'uLightTex', 'uLightOn',
-      'uSoft', 'uSoftLod1', 'uSoftLod2', 'uGlow', 'uGlowLod1', 'uGlowLod2', 'uGrain', 'uGrainCell', 'uGrainSeed']);
+      'uSoft', 'uSoftLod1', 'uSoftLod2', 'uDet', 'uDetLod', 'uGlow', 'uGlowLod1', 'uGlowLod2', 'uGrain', 'uGrainCell', 'uGrainSeed']);
     this.maskTex = null; this.curves = new Map();
     this.#quad();
     this.imageTex = null;
@@ -1036,11 +1044,14 @@ export class Renderer {
     const clarity = (adjust.clarity || 0) / 100;
     const sun = (adjust.sun || 0) / 100;
     const glow = Math.max(0, (adjust.glow || 0) / 100), grain = Math.max(0, (adjust.grain || 0) / 100);
-    if (clarity !== 0 || sun !== 0 || glow > 0 || soft > 0) gl.generateMipmap(gl.TEXTURE_2D);
+    const det = tone && this.toneTex && tone.k > 0 && !tone.mode ? Math.min(1, tone.k) : 0;
+    if (clarity !== 0 || sun !== 0 || glow > 0 || soft > 0 || det > 0) gl.generateMipmap(gl.TEXTURE_2D);
     {
       // bán kính theo cạnh của ẢNH đang thấy (không theo khung) -> xem trước và ảnh xuất trông như nhau
       const L = Math.log2, H = Math.max(w, h), S = Math.min(w, h);
       gl.uniform1f(this.p2.u.uSoft, soft);
+      gl.uniform1f(this.p2.u.uDet, det);
+      gl.uniform1f(this.p2.u.uDetLod, Math.max(0, L(4 / 1100 * H * 1.5)));
       gl.uniform1f(this.p2.u.uSoftLod1, Math.max(0, L(0.0035 * H * 1.5)));
       gl.uniform1f(this.p2.u.uSoftLod2, Math.max(0, L(0.011 * H * 1.5)));
       gl.uniform1f(this.p2.u.uGlow, glow);
