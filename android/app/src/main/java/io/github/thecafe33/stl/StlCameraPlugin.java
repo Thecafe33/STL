@@ -1355,9 +1355,22 @@ public class StlCameraPlugin extends Plugin {
             float h97 = (float) (Math.log(Math.max(LIN[at97], 1f / 16384f)) / Math.log(2));
             r.iHi = Math.abs(h97 - r.iHi) > 1.5f ? h97 : r.iHi + (h97 - r.iHi) * 0.35f;
         }
+        // chống cháy: tỉ lệ điểm đã chạm trần (Y ≥ 250) và phân vị 99% – để hạ phơi sáng phần cứng khi vùng sáng bị cắt
+        int clip = 0;
+        for (int i = 250; i < 256; i++) clip += hist[i];
+        int c99 = 0, at99 = 255;
+        for (int i = 0; i < 256; i++) {
+            c99 += hist[i];
+            if (c99 >= n * 0.99) {
+                at99 = i;
+                break;
+            }
+        }
         JSObject d = new JSObject();
         d.put("med", Math.max(0, med) / 255.0);
         d.put("hi", hi / 255.0);
+        d.put("clip", n > 0 ? (double) clip / n : 0.0);
+        d.put("p99", at99 / 255.0);
         notifyListeners("meter", d);
     }
 
@@ -1464,7 +1477,7 @@ public class StlCameraPlugin extends Plugin {
             "uniform mat4 uST; uniform vec4 uCrop; uniform float uRot, uMirror, uN, uHasLut;\n" +
             "uniform float uExposure, uContrast, uHighlights, uShadows, uSaturation, uTemp, uSkinGuard, uIntensity;\n" +
             "uniform sampler2D uS1, uS2; uniform mat4 uSST; uniform vec2 uT1, uT2;\n" +
-            "uniform float uSoft, uGlow, uGrain, uGrainCell, uSkinK, uBase; uniform vec4 uSkinT;\n" +
+            "uniform float uSoft, uGlow, uGrain, uGrainCell, uSkinK, uBase; uniform vec4 uSkinT; uniform float uSharp; uniform vec2 uTx;\n" +
             "uniform sampler2D uCN; uniform vec2 uTC; uniform float uCNR;\n" +
             "uniform sampler2D uTG; uniform vec2 uTGN; uniform vec4 uTK; uniform vec4 uTCo; uniform float uTM;\n" +
             "vec3 eotf(vec3 v){ v = max(v, 0.0); return mix(v / 12.92, pow((v + 0.055) / 1.055, vec3(2.4)), step(0.04045, v)); }\n" +
@@ -1488,7 +1501,14 @@ public class StlCameraPlugin extends Plugin {
             "vec3 baseTone(vec3 c, float k){ float L = luma(c); float Lb = 1.0 - pow(max(1.0 - L, 0.0), 1.0 + 0.3 * k);\n" +
             "  Lb += (Lb * Lb * (3.0 - 2.0 * Lb) - Lb) * 0.22 * k; c *= Lb / max(L, 1e-4);\n" +
             "  float L2 = luma(c); float ch = max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b);\n" +
-            "  return clamp(L2 + (c - L2) * (1.0 + 0.25 * k * (1.0 - smoothstep(0.2, 0.6, ch)) * smoothstep(0.06, 0.25, L2)), 0.0, 1.0); }\n" +
+            "  return clamp(L2 + (c - L2) * (1.0 + 0.25 * k * smoothstep(0.03, 0.09, ch) * (1.0 - smoothstep(0.2, 0.6, ch)) * smoothstep(0.06, 0.25, L2)), 0.0, 1.0); }\n" +
+            // phơi sáng: chép y hệt expo() trong js/gl.js (tăng sáng có vai mềm, kênh vượt 1 nhạt về trắng – không cháy, không ngả vàng)
+            "vec3 expo(vec3 lin, float e){ if (e <= 0.0) return lin * exp2(e);\n" +
+            "  float g = exp2(e); float Y = max(dot(lin, vec3(0.2290, 0.6917, 0.0793)), 1e-5); float t = Y * g; float k = 0.6; float Y2 = t;\n" +
+            "  if (t > k) { float a = (g - k) / (1.0 - k); float x = (t - k) / (g - k); Y2 = k + (1.0 - k) * x * a / (1.0 + (a - 1.0) * x); }\n" +
+            "  lin *= Y2 / Y; float m = max(max(lin.r, lin.g), lin.b);\n" +
+            "  if (m > 1.0) lin = Y2 + (lin - Y2) * max((1.0 - Y2) / max(m - Y2, 1e-5), 0.0);\n" +
+            "  return lin; }\n" +
             // Icam: chép y hệt toneBase / castRGB / localTone của js/gl.js (không có lớp người – máy ảnh chưa chạy AI)
             "vec4 toneBase(vec2 n, float p){ vec2 g = n * uTGN - 0.5; vec2 i0 = floor(g); vec2 f = g - i0; float ws = 0.0; vec4 acc = vec4(0.0);\n" +
             "  for (int dy = -1; dy <= 2; dy++) for (int dx = -1; dx <= 2; dx++) {\n" +
@@ -1522,6 +1542,11 @@ public class StlCameraPlugin extends Plugin {
             "  if (uRot < 45.0) b = u; else if (uRot < 135.0) b = vec2(u.y, 1.0 - u.x); else if (uRot < 225.0) b = 1.0 - u; else b = vec2(1.0 - u.y, u.x);\n" +
             "  vec2 t = (uST * vec4(b.x, 1.0 - b.y, 0.0, 1.0)).xy;\n" +
             "  vec3 raw = texture2D(uCam, t).rgb;\n" +
+            // làm nét nhẹ chỉ ở khung xem (luồng xem trước được máy xử lý kiểu nhanh, mềm hơn ảnh chụp): chỉ độ sáng, bỏ qua dao động
+            // rất nhỏ (nhiễu) và giới hạn biên độ để không viền sáng
+            "  if (uSharp > 0.0) { vec2 o = uTx * 1.25; float La = (luma(texture2D(uCam, t + vec2(o.x, 0.0)).rgb) + luma(texture2D(uCam, t - vec2(o.x, 0.0)).rgb)\n" +
+            "    + luma(texture2D(uCam, t + vec2(0.0, o.y)).rgb) + luma(texture2D(uCam, t - vec2(0.0, o.y)).rgb)) * 0.25; float dL = luma(raw) - La;\n" +
+            "    raw = clamp(raw + clamp(dL * smoothstep(0.004, 0.016, abs(dL)), -0.06, 0.06) * uSharp, 0.0, 1.0); }\n" +
             "  vec2 sp = (uSST * vec4(b.x, 1.0 - b.y, 0.0, 1.0)).xy;\n" +
             // khử nhiễu ảnh chụp (chỉ ảnh tĩnh): vùng phẳng lấy màu (và nửa độ sáng) từ bản 1/4 đã lọc; cạnh giữ nguyên
             "  if (uCNR > 0.0) { vec2 o = uTC * 1.5;\n" +
@@ -1549,7 +1574,7 @@ public class StlCameraPlugin extends Plugin {
             "    guard = uSkinGuard * exp(-((d0 / 0.40) * (d0 / 0.40))) * smoothstep(0.015, 0.035, C0) * (1.0 - smoothstep(0.12, 0.18, C0))\n" +
             "          * smoothstep(0.25, 0.40, lab0.x) * (1.0 - smoothstep(0.92, 0.98, lab0.x)); }\n" +
             "  float tempK = uTemp * (1.0 - guard), satK = uSaturation * (1.0 - guard);\n" +
-            "  vec3 lin = eotf(c) * exp2(uExposure);\n" +
+            "  vec3 lin = expo(eotf(c), uExposure);\n" +
             "  vec3 wb = vec3(1.0 + 0.10 * tempK, 1.0, 1.0 - 0.10 * tempK); lin *= wb / luma(wb);\n" +
             "  c = oetf(lin); float L = luma(c); float Ln = L;\n" +
             "  Ln += uHighlights * 0.28 * smoothstep(0.45, 1.0, L) * (uHighlights > 0.0 ? (1.0 - L) * 2.0 : L);\n" +
@@ -1683,6 +1708,8 @@ public class StlCameraPlugin extends Plugin {
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uN"), Math.max(2, lutN));
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uHasLut"), lutN > 1 ? 1f : 0f);
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uExposure"), pExposure);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uSharp"), 0.6f);
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(prog, "uTx"), 1f / Math.max(1, bufW), 1f / Math.max(1, bufH));
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uContrast"), pContrast);
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uHighlights"), pHighlights);
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uShadows"), pShadows);

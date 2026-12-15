@@ -70,7 +70,7 @@ export function createCamera(deps) {
   // Kết cấu (mịn da / toả sáng / hạt phim, 0..100) + tông da – chỉ là phép tính GPU trên khung hình, không chạy AI lúc chụp
   let tex = { base: 100, soft: 0, glow: 0, grain: 0 }, skin = { tone: 'off', k: 60 };
   let pad = null, tempS = null, kS = null, capR = null, padT = 0;
-  let autoT = { on: true, ex: 0, hi: 0, at: 0 }, meterCv = null;
+  let autoT = { on: true, ex: 0, hi: 0, at: 0, bias: 0, bt: 0 }, meterCv = null;
   let timer = 0, countT = 0, caps = {}, af = { ev: 0, lock: false, t: 0 }, focusEl = null, countEl = null;
   // Bản Android: camera thuần (khung xem do Android vẽ phía sau trang) – xem js/native.js. Bản web: getUserMedia như cũ.
   const NC = deps.nativeCam || null;
@@ -213,7 +213,7 @@ export function createCamera(deps) {
     else if (a === 'drawer') setDrawer(drawer === b.dataset.d ? null : b.dataset.d);
     else if (a === 'look') { setLook(b.dataset.id || null); }
     else if (a === 'icam') toggleIcam();
-    else if (a === 'auto') { autoT.on = !autoT.on; autoT.ex = autoT.hi = 0; save(); syncBtns(); setLook(lookId); }
+    else if (a === 'auto') { autoT.on = !autoT.on; autoT.ex = autoT.hi = 0; if (autoT.bias) { autoT.bias = 0; setEv(af.ev); } save(); syncBtns(); setLook(lookId); }
     else if (a === 'adv') setDrawer(drawer === 'adv' ? null : 'adv');
     else if (a === 'tex') setDrawer(drawer === 'tex' ? null : 'tex');
     else if (a === 'tx') { txSel = b.dataset.k; syncTex(); }
@@ -300,7 +300,7 @@ export function createCamera(deps) {
     watchFrames();
     caps = {};
     try { caps = track.getCapabilities?.() || {}; } catch { caps = {}; }
-    af = { ev: 0, lock: false, t: 0 }; focusEl.hidden = true; photoMax = null; glDirty = true;
+    af = { ev: 0, lock: false, t: 0 }; autoT.bias = 0; focusEl.hidden = true; photoMax = null; glDirty = true;
     root.querySelector('[data-a="torch"]').hidden = !caps.torch;
     zoomCaps = caps.zoom || null; zoom = track.getSettings?.().zoom || 1;
     renderZoom(); torch = false; syncBtns(); layout();
@@ -317,13 +317,13 @@ export function createCamera(deps) {
       close(); return;
     }
     ncOn = true; ncLook = undefined;
-    offMeter?.(); offMeter = NC.onMeter((med, hi) => { if (ncOn) { autoT.at = performance.now(); applyMeter(med, hi); } });
+    offMeter?.(); offMeter = NC.onMeter((med, hi, clip, p99) => { if (ncOn) { autoT.at = performance.now(); applyMeter(med, hi, clip, p99); } });
     caps = { torch: !!st.torch };
     if (st.ext && !extTold) { extTold = true; deps.toast(st.ext === 'hdr' ? 'Ảnh chụp dùng HDR của máy (nhiều khung, ít nhiễu)' : 'Ảnh chụp dùng xử lý tự động của máy (HDR/đêm, ít nhiễu)', 3000); }
     if (st.evMax > st.evMin) caps.exposureCompensation = { min: st.evMin, max: st.evMax, step: st.evStep || 0.1 };
     zoomCaps = st.zoomMax > st.zoomMin ? { min: st.zoomMin, max: st.zoomMax, tele: st.tele > 1 ? r1(st.tele) : 0 } : null;
     zoom = st.zoom || 1;
-    af = { ev: 0, lock: false, t: 0 }; focusEl.hidden = true; glDirty = true;
+    af = { ev: 0, lock: false, t: 0 }; autoT.bias = 0; focusEl.hidden = true; glDirty = true;
     root.querySelector('[data-a="torch"]').hidden = !caps.torch;
     renderZoom(); torch = false; syncBtns(); layout();
     pullFrames();
@@ -574,7 +574,12 @@ export function createCamera(deps) {
     frame.addEventListener('pointercancel', (e) => { pts.delete(e.pointerId); if (!pts.size) pinch = null; clearTimeout(longT); p0 = null; drag = false; });
   }
   let evBusy = false, evNext = null;
+  const evC = () => caps.exposureCompensation && caps.exposureCompensation.max > caps.exposureCompensation.min ? caps.exposureCompensation : null;
+  /** v = bù sáng người dùng chọn; phần máy tự hạ khi vùng sáng cháy (autoT.bias ≤ 0) được cộng thêm ở đây. */
   async function setEv(v) {
+    const c = evC();
+    if (!c) return;
+    v = Math.max(c.min, Math.min(c.max, v + (autoT.on ? autoT.bias : 0)));
     if (ncOn) { NC.ev(v); return; }
     if (evBusy) { evNext = v; return; }
     evBusy = true;
@@ -597,13 +602,13 @@ export function createCamera(deps) {
     focusEl.classList.remove('go'); void focusEl.offsetWidth; focusEl.classList.add('go');
     showFocus();
     navigator.vibrate?.(lock ? 25 : 8);
-    if (ncOn) { const pt = toVideo(cx, cy); NC.focus(pt.x, pt.y, lock); return; }
+    if (ncOn) { const pt = toVideo(cx, cy); NC.focus(pt.x, pt.y, lock); setEv(0); return; }
     const fm = caps.focusMode || [], em = caps.exposureMode || [], pt = toVideo(cx, cy);
     const c = {};
     if (navigator.mediaDevices.getSupportedConstraints?.().pointsOfInterest) c.pointsOfInterest = [pt];
     if (fm.includes('single-shot')) c.focusMode = 'single-shot'; else if (fm.includes('continuous')) c.focusMode = 'continuous';
     if (em.includes('continuous')) c.exposureMode = 'continuous';
-    if (caps.exposureCompensation) c.exposureCompensation = 0;
+    if (evC()) c.exposureCompensation = Math.max(evC().min, autoT.on ? autoT.bias : 0);
     try { await track.applyConstraints({ advanced: [c] }); } catch { try { if (c.pointsOfInterest) await track.applyConstraints({ advanced: [{ pointsOfInterest: [pt] }] }); } catch { /* máy không hỗ trợ */ } }
     if (!lock) return;
     // khoá: đợi máy lấy nét / đo sáng xong rồi giữ nguyên thông số hiện tại
@@ -825,18 +830,28 @@ export function createCamera(deps) {
     g.drawImage(fr.img, r.x, r.y, r.w, r.h, 0, 0, 48, 64);
     const d = g.getImageData(0, 0, 48, 64).data, hist = new Uint32Array(256);
     for (let i = 0; i < d.length; i += 4) hist[(d[i] * 54 + d[i + 1] * 183 + d[i + 2] * 19) >> 8]++;
-    let n = 0, med = -1, hi = 1; const all = d.length / 4;
-    for (let i = 0; i < 256; i++) { n += hist[i]; if (med < 0 && n >= all / 2) med = i / 255; if (n >= all * 0.9) { hi = i / 255; break; } }
-    applyMeter(Math.max(0, med), hi);
+    let n = 0, med = -1, hi = -1, p99 = 1; const all = d.length / 4;
+    for (let i = 0; i < 256; i++) { n += hist[i]; if (med < 0 && n >= all / 2) med = i / 255; if (hi < 0 && n >= all * 0.9) hi = i / 255; if (n >= all * 0.99) { p99 = i / 255; break; } }
+    let clip = 0; for (let i = 250; i < 256; i++) clip += hist[i];
+    applyMeter(Math.max(0, med), Math.max(0, hi), clip / all, p99);
   }
   /** Trung vị độ sáng (0..1) → mức nâng sáng tự động (bản Android: Android tự đo, gửi lên mỗi ~0,4 giây). */
-  function applyMeter(med, top) {
+  function applyMeter(med, top, clip, p99) {
     if (!autoT.on || med == null) return;
+    // Vùng sáng cháy ngay trong luồng camera (máy đo sáng theo vùng giữa): hạ phơi sáng thật của cảm biến từng nấc 1/3 EV
+    // để giữ chi tiết vùng sáng, rồi nâng lại vùng giữa bằng số (có vai mềm, không cháy). Hết cháy thì trả dần về 0.
+    const now = performance.now();
+    if (clip != null && !af.lock && evC() && now - autoT.bt > 700) {
+      let b = autoT.bias;
+      if (clip > 0.02) b = Math.max(-1.5, Math.max(evC().min - af.ev, b - 1 / 3));
+      else if (clip < 0.004 && p99 < 0.9) b = Math.min(0, b + 1 / 3);
+      if (Math.abs(b - autoT.bias) > 0.01) { autoT.bias = b; autoT.bt = now; setEv(af.ev); }
+    }
     // Tông nền đã nâng vùng giữa: đo trên độ sáng SAU tông nền để không nâng hai lần (cháy sáng, lệch màu ở cạnh)
     const kb = (tex.base || 0) / 100;
     const bt = (v) => { if (!(kb > 0)) return v; let L = 1 - (1 - v) ** (1 + 0.3 * kb); L += (L * L * (3 - 2 * L) - L) * 0.22 * kb; return L; };
     med = bt(med);
-    const ev = Math.max(0, Math.min(0.8, Math.log2(lin(0.58) / Math.max(1e-3, lin(med)))));
+    const ev = Math.max(0, Math.min(0.8 - autoT.bias, Math.log2(lin(0.58) / Math.max(1e-3, lin(med)))));
     // cảnh tối hẳn (đêm) thì nâng ít lại cho đỡ nhiễu
     const evS = med < 0.12 ? ev * 0.5 : ev;
     // cảnh sáng màu (tường trắng, đồ inox…): máy đo sáng kéo vùng trắng về xám → nâng theo vùng sáng nhất (10% sáng nhất ≈ trắng),

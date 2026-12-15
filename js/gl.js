@@ -38,8 +38,19 @@ vec3 baseTone(vec3 c, float k) {
   Lb += (Lb * Lb * (3.0 - 2.0 * Lb) - Lb) * 0.22 * k;
   c *= Lb / max(L, 1e-4);
   float L2 = luma(c), ch = max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b);
-  // vùng tối không tăng độ tươi (nhiễu màu của cảm biến nằm ở đó)
-  return clamp(L2 + (c - L2) * (1.0 + 0.25 * k * (1.0 - smoothstep(0.2, 0.6, ch)) * smoothstep(0.06, 0.25, L2)), 0.0, 1.0);
+  // vùng tối không tăng độ tươi (nhiễu màu của cảm biến nằm ở đó); màu gần trung tính (trắng, xám hơi ám) cũng không – kẻo ám vàng
+  return clamp(L2 + (c - L2) * (1.0 + 0.25 * k * smoothstep(0.03, 0.09, ch) * (1.0 - smoothstep(0.2, 0.6, ch)) * smoothstep(0.06, 0.25, L2)), 0.0, 1.0);
+}
+// phơi sáng: giảm thì nhân thẳng; tăng thì vùng giữa nhân thẳng, vai sáng nén mềm để trắng chạm 1 (không cháy mảng),
+// kênh vượt 1 thì nhạt dần về trắng thay vì bị cắt (cắt kênh làm vùng sáng ngả vàng)
+vec3 expo(vec3 lin, float e) {
+  if (e <= 0.0) return lin * exp2(e);
+  float g = exp2(e), Y = max(dot(lin, vec3(0.2290, 0.6917, 0.0793)), 1e-5), t = Y * g, k = 0.6, Y2 = t;
+  if (t > k) { float a = (g - k) / (1.0 - k), x = (t - k) / (g - k); Y2 = k + (1.0 - k) * x * a / (1.0 + (a - 1.0) * x); }
+  lin *= Y2 / Y;
+  float m = max(max(lin.r, lin.g), lin.b);
+  if (m > 1.0) lin = Y2 + (lin - Y2) * max((1.0 - Y2) / max(m - Y2, 1e-5), 0.0);
+  return lin;
 }`;
 
 const FRAG1 = `#version 300 es
@@ -427,7 +438,7 @@ void main() {
           * smoothstep(0.25, 0.40, lab0.x) * (1.0 - smoothstep(0.92, 0.98, lab0.x));
   }
   float tempK = uTemp * (1.0 - guard), satK = uSaturation * (1.0 - guard);
-  vec3 lin = eotf(c) * exp2(uExposure);
+  vec3 lin = expo(eotf(c), uExposure);
   if (uFlash != 0.0) {
     float d = length((q - uFlashC) / uFlashR);
     float inner = 1.0 - smoothstep(0.15, 0.8, d), outer = smoothstep(0.35, 1.15, d);
