@@ -37,6 +37,8 @@ const FIG = '<circle cx="12" cy="8.7" r="2"/><path d="M8.2 17.3c.4-3.4 1.8-5.4 3
 const CORNER = { tl: 'M4 8.6V7.2A3.2 3.2 0 0 1 7.2 4h1.4', tr: 'M15.4 4h1.4A3.2 3.2 0 0 1 20 7.2v1.4', br: 'M20 15.4v1.4a3.2 3.2 0 0 1-3.2 3.2h-1.4', bl: 'M8.6 20H7.2A3.2 3.2 0 0 1 4 16.8v-1.4' };
 const frame = (...k) => `<path d="${k.map((x) => CORNER[x]).join(' ')}"/>`;
 const ICON = {
+  icamL: ico('<circle cx="12" cy="12" r="8.2"/><path d="M12 3.8a8.2 8.2 0 0 1 0 16.4z" fill="currentColor" stroke="none"/>'),
+  sunL: ico('<circle cx="12" cy="12" r="3.6"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M5.6 18.4l1.6-1.6M16.8 7.2l1.6-1.6"/>'),
   // ba vòng màu xếp theo ba cánh sao
   looks: ico('<circle cx="12" cy="9.5" r="5"/><circle cx="14.86" cy="14.45" r="5"/><circle cx="9.14" cy="14.45" r="5"/>'),
   pose: ico(frame('tl', 'tr', 'br', 'bl') + FIG),
@@ -124,18 +126,20 @@ export function createCamera(deps) {
             <button class="cam-chip" data-a="flip" aria-pressed="false">${ICON.mirror}<span>Lật</span></button>
             <button class="cam-chip" data-a="guide">${ICON.guide}<span>Cách tạo dáng</span></button>
           </div>
-          <div class="cam-tmain">
-          <button class="cam-chip" data-a="icam" aria-pressed="false" title="Icam: bật / tắt nhanh chuỗi xử lý Icam">${ICON.icam}<span>Icam</span></button>
-          <button class="cam-chip" data-a="auto" aria-pressed="true" title="Tự nâng vùng giữa cho sáng như camera của máy, giữ chi tiết vùng sáng">${ICON.sun}<span>Tự sáng</span></button>
-          <button class="cam-chip" data-a="tex" aria-pressed="false" title="Kết cấu: tông nền, mịn da, toả sáng, hạt phim, tông da">${ICON.tex}<span>Kết cấu</span></button>
-          <button class="cam-chip" data-a="adv" aria-pressed="false" title="Nâng cao: màu, tông, cường độ bộ màu, nhiệt độ">${ICON.adv}<span>Nâng cao</span></button>
-          </div>
         </div>
         <div class="cam-shoot">
-          <button class="cam-thumb" data-a="thumb" aria-label="Mở ảnh vừa chụp để chỉnh"><span></span></button>
-          <button class="cam-dbtn" data-a="drawer" data-d="mau" aria-pressed="false" aria-label="Bộ màu">${ICON.looks}<span class="cam-dl"></span></button>
+          <button class="cam-dbtn cam-side" data-a="icam" aria-pressed="false" aria-label="Icam" title="Icam: bật / tắt nhanh chuỗi xử lý Icam">${ICON.icamL}<span class="cam-dl">Icam</span></button>
           <button class="cam-shutter" data-a="shot" aria-label="Chụp"><i></i></button>
-          <button class="cam-dbtn" data-a="drawer" data-d="dang" aria-pressed="false" aria-label="Dáng mẫu">${ICON.pose}<span class="cam-dl"></span></button>
+          <button class="cam-dbtn cam-side" data-a="auto" aria-pressed="true" aria-label="Tự sáng" title="Tự nâng vùng giữa cho sáng như camera của máy, giữ chi tiết vùng sáng">${ICON.sunL}<span class="cam-dl">Tự sáng</span></button>
+        </div>
+        <div class="cam-modes">
+          <button class="cam-thumb" data-a="thumb" aria-label="Mở ảnh vừa chụp để chỉnh"><span></span></button>
+          <div class="cam-mtabs">
+            <button class="cam-mode" data-a="drawer" data-d="mau" aria-pressed="false" title="Bộ màu">Màu</button>
+            <button class="cam-mode" data-a="drawer" data-d="dang" aria-pressed="false" title="Dáng mẫu">Dáng</button>
+            <button class="cam-mode" data-a="drawer" data-d="tex" aria-pressed="false" title="Kết cấu: tông nền, mịn da, toả sáng, hạt phim, tông da">Kết cấu</button>
+            <button class="cam-mode" data-a="drawer" data-d="adv" aria-pressed="false" title="Chỉnh: màu, tông, cường độ bộ màu, nhiệt độ">Chỉnh</button>
+          </div>
           <button class="cam-ic cam-big" data-a="switch" aria-label="Đổi camera trước / sau">${ICON.flipCam}</button>
         </div>
         <div class="cam-dz"><div class="cam-dz-in">
@@ -240,14 +244,11 @@ export function createCamera(deps) {
     root.querySelector('.cam-dz').classList.toggle('open', !!drawer);
     for (const d of root.querySelectorAll('.cam-drawer')) { const on = d.dataset.d === drawer; d.classList.toggle('open', on); d.setAttribute('aria-hidden', String(!on)); }
     for (const d of root.querySelectorAll('[data-a="drawer"]')) d.setAttribute('aria-pressed', String(d.dataset.d === drawer));
-    const [lb, pb] = root.querySelectorAll('.cam-dbtn .cam-dl');
-    lb.textContent = lookId ? (deps.looks().find((l) => l.id === lookId)?.ten || lookId) : 'Màu';
-    pb.textContent = cur() ? (cur().ten || 'Dáng') : 'Dáng';
     root.querySelector('.cam-zoom').classList.toggle('dim', !!drawer);
     root.querySelector('[data-a="auto"]').setAttribute('aria-pressed', String(autoT.on));
     const ib = root.querySelector('[data-a="icam"]');
     ib.hidden = !deps.looks().some((l) => l.id === ICAM); ib.setAttribute('aria-pressed', String(lookId === ICAM));
-    root.querySelector('[data-a="tex"]').setAttribute('aria-pressed', String(drawer === 'tex' || texOn()));
+    root.querySelector('.cam-mode[data-d="tex"]').classList.toggle('act', texOn());
     frame.classList.toggle('no-grid', !grid);
     video.classList.toggle('mirror', facing === 'user');
     root.querySelector('[data-a="lenses"]').hidden = !NC;
@@ -952,7 +953,6 @@ export function createCamera(deps) {
     const dk = root.querySelector('.cam-dk'); if (!dk) return;
     const showK = drawer === 'mau' && !!lookId, showD = drawer === 'dang' && !!cur();
     dk.hidden = !showK; root.querySelector('.cam-dtools').hidden = !showD;
-    root.querySelector('.cam-tmain').hidden = showK || showD;
     if (!kS2) kS2 = slider01(root.querySelector('.cam-k2'), { onInput: (v) => { tune.k = v; syncDk(); tuneLive(); }, onEnd: () => save() });
     kS2.set(lookId ? tune.k : 0);
     root.querySelector('.cam-kv2').textContent = lookId ? tune.k + '%' : '';
@@ -990,7 +990,7 @@ export function createCamera(deps) {
       const k = c.dataset.k, v = k === 'skin' ? (skin.tone !== 'off' ? skin.k : 0) : tex[k];
       c.querySelector('b').textContent = v > 0 && !(k === 'base' && v === 100) ? String(v) : '';
     }
-    root.querySelector('[data-a="tex"]').setAttribute('aria-pressed', String(drawer === 'tex' || texOn()));
+    root.querySelector('.cam-mode[data-d="tex"]').classList.toggle('act', texOn());
   }
   /** Ảnh xem trước của từng bộ màu, vẽ từ một khung hình đang thấy (một lần mỗi lần mở ngăn kéo). */
   async function drawThumbs() {
@@ -1068,7 +1068,6 @@ export function createCamera(deps) {
   }
   function syncAdv() {
     syncBtns();
-    root.querySelector('[data-a="adv"]').setAttribute('aria-pressed', String(adv));
     syncDk();
     if (!adv) return;
     buildAdv();
