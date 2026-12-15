@@ -120,34 +120,22 @@ export function createCamera(deps) {
         <div class="cam-count" hidden></div>
       </div>
       <div class="cam-bottom">
-        <div class="cam-tools">
-          <div class="cam-dk" hidden><span class="cam-dk-l">Cường độ</span><div class="cam-k cam-k2" role="slider" tabindex="0" aria-label="Cường độ bộ màu" aria-valuemin="0" aria-valuemax="100"><i></i></div><span class="cam-kv cam-kv2"></span></div>
-          <div class="cam-dtools" hidden>
-            <button class="cam-chip" data-a="flip" aria-pressed="false">${ICON.mirror}<span>Lật</span></button>
-            <button class="cam-chip" data-a="guide">${ICON.guide}<span>Cách tạo dáng</span></button>
-          </div>
-        </div>
         <div class="cam-shoot">
           <button class="cam-dbtn cam-side" data-a="icam" aria-pressed="false" aria-label="Icam" title="Icam: bật / tắt nhanh chuỗi xử lý Icam">${ICON.icamL}<span class="cam-dl">Icam</span></button>
           <button class="cam-shutter" data-a="shot" aria-label="Chụp"><i></i></button>
           <button class="cam-dbtn cam-side" data-a="auto" aria-pressed="true" aria-label="Tự sáng" title="Tự nâng vùng giữa cho sáng như camera của máy, giữ chi tiết vùng sáng">${ICON.sunL}<span class="cam-dl">Tự sáng</span></button>
         </div>
-        <div class="cam-modes">
-          <button class="cam-thumb" data-a="thumb" aria-label="Mở ảnh vừa chụp để chỉnh"><span></span></button>
-          <div class="cam-mtabs">
-            <button class="cam-mode" data-a="drawer" data-d="mau" aria-pressed="false" title="Bộ màu">Màu</button>
-            <button class="cam-mode" data-a="drawer" data-d="dang" aria-pressed="false" title="Dáng mẫu">Dáng</button>
-            <button class="cam-mode" data-a="drawer" data-d="tex" aria-pressed="false" title="Kết cấu: tông nền, mịn da, toả sáng, hạt phim, tông da">Kết cấu</button>
-            <button class="cam-mode" data-a="drawer" data-d="adv" aria-pressed="false" title="Chỉnh: màu, tông, cường độ bộ màu, nhiệt độ">Chỉnh</button>
-          </div>
-          <button class="cam-ic cam-big" data-a="switch" aria-label="Đổi camera trước / sau">${ICON.flipCam}</button>
-        </div>
         <div class="cam-dz"><div class="cam-dz-in">
         <div class="cam-drawer" data-d="mau" aria-hidden="true">
           <div class="cam-strip cam-looks"></div>
+          <div class="cam-dk" hidden><span class="cam-dk-l">Cường độ</span><div class="cam-k cam-k2" role="slider" tabindex="0" aria-label="Cường độ bộ màu" aria-valuemin="0" aria-valuemax="100"><i></i></div><span class="cam-kv cam-kv2"></span></div>
         </div>
         <div class="cam-drawer" data-d="dang" aria-hidden="true">
           <div class="cam-strip cam-poses"></div>
+          <div class="cam-dtools" hidden>
+            <button class="cam-chip" data-a="flip" aria-pressed="false">${ICON.mirror}<span>Lật</span></button>
+            <button class="cam-chip" data-a="guide">${ICON.guide}<span>Cách tạo dáng</span></button>
+          </div>
         </div>
           <div class="cam-drawer cam-tex" data-d="tex" aria-hidden="true">
             <div class="cam-txs" role="tablist">
@@ -173,6 +161,16 @@ export function createCamera(deps) {
             </div>
           </div>
         </div></div>
+        <div class="cam-modes">
+          <button class="cam-thumb" data-a="thumb" aria-label="Mở ảnh vừa chụp để chỉnh"><span></span></button>
+          <div class="cam-mtabs">
+            <button class="cam-mode" data-a="drawer" data-d="mau" aria-pressed="false" title="Bộ màu">Màu</button>
+            <button class="cam-mode" data-a="drawer" data-d="dang" aria-pressed="false" title="Dáng mẫu">Dáng</button>
+            <button class="cam-mode" data-a="drawer" data-d="tex" aria-pressed="false" title="Kết cấu: tông nền, mịn da, toả sáng, hạt phim, tông da">Kết cấu</button>
+            <button class="cam-mode" data-a="drawer" data-d="adv" aria-pressed="false" title="Chỉnh: màu, tông, cường độ bộ màu, nhiệt độ">Chỉnh</button>
+          </div>
+          <button class="cam-ic cam-big" data-a="switch" aria-label="Đổi camera trước / sau">${ICON.flipCam}</button>
+        </div>
       </div>
       <div class="cam-sheet" hidden></div>
       <input type="file" accept="image/*" hidden class="cam-file">`;

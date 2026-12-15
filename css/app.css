@@ -963,10 +963,15 @@ body.cam-open .toast { z-index: 1000; bottom: auto; top: calc(max(12px, env(safe
 .cam-top-r .cam-ic { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55)); }
 .cam-top-r .cam-ic[aria-pressed="true"] { background: var(--cb-on); box-shadow: var(--cb-on-line); filter: none; }
 .cam-top-r .cam-txt { padding: 0 8px; }
-.cam-shoot { grid-template-columns: 1fr auto 1fr; column-gap: 40px; padding: 2px 18px 20px; }
+.cam-shoot { grid-template-columns: 1fr auto 1fr; column-gap: 40px; padding: 14px 18px 22px; }
+/* hàng dưới cùng luôn cách mép dưới (trên vùng thanh điều hướng) và lùi vào hai bên; ngăn kéo mở vào khoảng giữa nút chụp và hàng này */
+.cam-bottom { padding-bottom: calc(max(env(safe-area-inset-bottom, 0px), 14px) + 26px); }
+.cam-modes { margin-top: auto; }
+.cam-drawer .cam-dk { margin: 2px auto 0; padding: 0 18px; }
+.cam-drawer .cam-dtools { padding: 2px 0 2px; }
 .cam-shoot .cam-side { justify-self: end; }
 .cam-shoot .cam-side:last-child { justify-self: start; }
-.cam-modes { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; column-gap: 8px; padding: 0 16px; flex: none; }
+.cam-modes { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; column-gap: 8px; padding: 0 30px; flex: none; }
 .cam-modes .cam-thumb { justify-self: start; width: 44px; height: 44px; }
 .cam-modes .cam-big { justify-self: end; width: 44px; height: 44px; }
 .cam-mtabs { display: flex; gap: 2px; }
@@ -976,6 +981,5 @@ body.cam-open .toast { z-index: 1000; bottom: auto; top: calc(max(12px, env(safe
 .cam-mode.act { color: rgba(255, 255, 255, 0.92); }
 .cam-mode.act::before { content: ""; position: absolute; top: 4px; right: 3px; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
 @media (pointer: coarse) { .cam-mode::after { content: ""; position: absolute; inset: -7px 0; } }
-@media (max-width: 380px) { .cam-mode { padding: 0 8px; font-size: 12.5px; } .cam-modes { padding: 0 10px; column-gap: 4px; } .cam-shoot { column-gap: 30px; } }
-.cam-tools { height: 36px; min-height: 0; }
+@media (max-width: 380px) { .cam-mode { padding: 0 7px; font-size: 12.5px; } .cam-modes { padding: 0 16px; column-gap: 4px; } .cam-shoot { column-gap: 30px; } }
 .cam-top > .cam-ic { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55)); }
