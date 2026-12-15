@@ -189,6 +189,19 @@ export function createCamera(deps) {
       if (t) { poseId = t.id; flip = false; save(); renderStrip(); refresh(); }
     });
     addEventListener('resize', layout);
+    // Nút Quay lại (Android) / Back của trình duyệt khi đang ở máy ảnh: đóng bảng / ngăn kéo trước, rồi thoát về màn chỉnh
+    // (ảnh vừa chụp mở trong trình sửa) – không thoát khỏi app. Bản Android gọi window.stlBack() (MainActivity).
+    const prevBack = window.stlBack;
+    window.stlBack = () => back() || (prevBack ? prevBack() : false);
+    addEventListener('popstate', () => { if (root && !root.hidden) { back(true); if (!root.hidden) history.pushState({ stlCam: 1 }, ''); } });
+  }
+  /** Quay lại trong máy ảnh: true nếu đã xử lý. pop = đến từ Back của trình duyệt (trạng thái lịch sử đã bị bỏ). */
+  function back(pop = false) {
+    if (!root || root.hidden) return false;
+    if (!sheet.hidden) { sheet.hidden = true; return true; }
+    if (drawer) { setDrawer(null); return true; }
+    close(pop);
+    return true;
   }
 
   function onClick(e) {
@@ -1122,6 +1135,7 @@ export function createCamera(deps) {
     if (!root) build();
     shots = []; thumb.style.backgroundImage = ''; root.hidden = false; sheet.hidden = true;
     document.body.classList.add('cam-open');
+    if (!history.state?.stlCam) history.pushState({ stlCam: 1 }, '');
     root.classList.toggle('native-cam', !!NC); document.documentElement.classList.toggle('cam-native', !!NC);
     renderStrip(); renderLooks(); syncBtns(); layout();
     sensors(true); cancelAnimationFrame(raf); raf = requestAnimationFrame(tick);
@@ -1129,7 +1143,9 @@ export function createCamera(deps) {
     await setLook(lookId);
     syncAdv();
   }
-  function close() {
+  function close(pop = false) {
+    if (root?.hidden) return;
+    if (!pop && history.state?.stlCam) history.back();   // bỏ trạng thái máy ảnh khỏi lịch sử (Back lần sau không mở lại)
     if (countT) { clearInterval(countT); countT = 0; countEl.hidden = true; syncCount(); }
     aiOn = false; clearTimeout(aiTimer); lastLive = null;
     stopStream(); sensors(false); cancelAnimationFrame(raf);
