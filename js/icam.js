@@ -14,9 +14,9 @@
 // (STL ~0,32), vùng sáng (phân vị 97%) vượt độ sáng chung ~2,4…3,3 stop (STL ~1,7…2,3 – đã bị nén kiểu HDR).
 const KEY_LO = -3.7, KEY_HI = -2.7;   // dưới KEY_LO mới kéo sáng, trên KEY_HI hạ xuống
 const HK0 = 3.3, HK1 = 4.0;           // vùng sáng vượt độ sáng chung (stop): từ HK0 mới bắt đầu nén theo vùng
-const EXPAND = 0.4;                   // độ giãn theo vùng cho cảnh ban ngày phẳng
+const EXPAND = 0.1;                   // độ giãn theo vùng cho cảnh ban ngày phẳng (nhẹ: máy ảnh thường giữ chân tối, không bóp đen)
 const XS_MID = Math.log2(0.2);        // Xs: độ sáng chung mong muốn (sáng thoáng)
-export const CAST = [-0.003, -0.006];    // ám đích của mảng trung tính: trắng gần trung tính, không ngả đỏ (B thấp hơn ~1,5%)
+export const CAST = [0, -0.006];    // ám đích của mảng trung tính: trắng gần trung tính, hơi ấm nhẹ (B thấp hơn ~1,5%), không kéo xanh lá
 const CAST_XS = [0.0069, -0.0172];       // Xs: trắng hơi kem hồng (R 1.00, G 0.98, B 0.93)
 const CELL = 8;                    // điểm ảnh mỗi ô khi đo
 

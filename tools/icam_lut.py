@@ -2,12 +2,14 @@
 
 Phần theo vùng của Icam (js/icam.js + localTone trong js/gl.js) lo độ sáng chung, giãn / nén theo vùng và ám màu
 ánh sáng; bảng màu này mang "chất" chung của ảnh máy ảnh thường, rút ra khi so ảnh ban ngày của máy ảnh thường với
-ảnh STL (máy Android) – Oklab, cùng loại cảnh:
-  - tương phản: vùng tối sâu hơn hẳn (phân vị 5% L ~0,18 so với ~0,32), vùng giữa hơi tối, vùng sáng giữ nguyên
-  - lá cây: sắc ngả vàng ấm (~121° so với ~129°), đậm giữ
-  - trời xanh: tối hơn và đậm hơn nhiều (L ~0,70, C ~0,11 so với L ~0,85, C ~0,05)
-  - đỏ: ngả cam nhẹ (~25° so với ~12°)
-  - trung tính sáng: gần trung tính, hơi lạnh rất nhẹ, không ửng hồng (a ~-0,004, b ~+0,002 so với a ~+0,005)
+ảnh STL (máy Android) – Oklab; bản 1.9 chỉnh theo 18 cặp chụp cùng cảnh, cùng lúc (máy ảnh thường đặt kiểu màu chuẩn):
+  - tông: chân tối không bóp đen (phân vị 5% L ~0,21), vùng giữa và giữa-sáng thấp hơn rõ (trung vị ~0,60, 80% ~0,78),
+    vai sáng giữ
+  - độ đậm: vùng tối – giữa dịu hơn ~20% (màu điềm, không gắt), vùng sáng giữ
+  - lá cây: sắc ngả vàng ấm (~120°), đậm vừa
+  - trời xanh: sáng thoáng, đậm vừa (C ~0,07), sắc ~246°
+  - đỏ: ngả cam nhẹ (~31°)
+  - trung tính sáng: giữ như ảnh gốc (không kéo xanh lá / hồng)
   - trắng tuyệt đối vẫn trắng, đen vẫn đen
 
 Miền vào/ra: Display P3 (đường cong sRGB) như mọi bảng màu của STL.
@@ -55,9 +57,9 @@ def sm(a, b, x):
 
 
 def curve(L):
-    """Đường cong tông trên L (Oklab): chân tối sâu, giữa hơi tối, vai sáng giữ – nội suy đơn điệu qua các điểm."""
+    """Đường cong tông trên L (Oklab): chân tối giữ (không bóp đen), giữa và giữa-sáng hạ xuống, vai sáng giữ – nội suy đơn điệu."""
     xs = np.array([0.0, 0.08, 0.2, 0.35, 0.5, 0.65, 0.8, 0.92, 1.0])
-    ys = np.array([0.0, 0.048, 0.148, 0.305, 0.478, 0.648, 0.812, 0.932, 1.0])
+    ys = np.array([0.0, 0.059, 0.183, 0.322, 0.465, 0.603, 0.765, 0.923, 1.0])
     d = np.diff(ys) / np.diff(xs)
     m = np.concatenate([[d[0]], (d[:-1] + d[1:]) / 2, [d[-1]]])
     for i in range(len(d)):
@@ -95,20 +97,16 @@ def build():
     mid = sm(0.06, 0.2, L) * (1 - sm(0.93, 0.99, L))  # gần đen / gần trắng giữ nguyên
     leaf, sky, red, gold = band(hd, 130, 26), band(hd, 250, 24), band(hd, 15, 16), band(hd, 85, 20)
     # sắc: lá ngả vàng ấm, đỏ ngả cam nhẹ
-    hd2 = hd + (-7.0 * leaf + 8.0 * red - 4.0 * sky) * cw * mid
-    # độ đậm: trời xanh đậm hẳn, vàng nắng ấm hơn chút, đỏ chút
-    k = 1 + (0.4 * sky + 0.06 * gold + 0.05 * red - 0.12 * leaf) * cw
-    k = 1 + (k - 1) * mid
+    hd2 = hd + (-6.0 * leaf + 4.0 * red) * cw * mid
+    # độ đậm: trời xanh đậm vừa, vàng nắng ấm hơn chút, đỏ chút, lá dịu; vùng tối – giữa dịu màu (sáng giữ)
+    k = 1 + (0.15 * sky + 0.06 * gold + 0.13 * red - 0.2 * leaf) * cw
+    k = 1 + (k - 1) * mid - 0.22 * (1 - sm(0.4, 0.7, L)) * mid + 0.1 * sm(0.55, 0.7, L) * (1 - sm(0.85, 0.95, L)) * mid
     # tông
     L2 = curve(L)
-    # trời xanh sáng: tối xuống (mây trắng tách khỏi trời)
-    L2 = L2 - 0.06 * sky * cw * sm(0.55, 0.75, L) * (1 - sm(0.93, 0.99, L))
+    # trời xanh sáng: giữ sáng thoáng (không theo vùng giữa hạ xuống)
+    L2 = L2 + 0.02 * sky * cw * sm(0.55, 0.75, L) * (1 - sm(0.93, 0.99, L))
     h2 = np.radians(hd2)
     a2, b2 = C * k * np.cos(h2), C * k * np.sin(h2)
-    # trung tính: bỏ ửng hồng, hơi vàng ấm ở vùng giữa – sáng (trắng tuyệt đối giữ nguyên)
-    nw = (1 - sm(0.03, 0.08, C)) * sm(0.25, 0.6, L) * (1 - sm(0.94, 0.995, L))
-    a2 = a2 - 0.004 * nw
-    b2 = b2 + 0.001 * nw
     out = from_lab(np.stack([L2, a2, b2], -1)) @ SRGB_TO_P3.T
     lut = oetf(out)
     lut[-1, -1, -1] = 1.0

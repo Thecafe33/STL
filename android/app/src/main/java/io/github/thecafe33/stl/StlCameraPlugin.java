@@ -1137,7 +1137,7 @@ public class StlCameraPlugin extends Plugin {
     static float icomp(float comp, float key, float hi, float tone, float mode) {
         if (mode > 0.5f) return Math.max(0.05f, Math.min(0.6f, comp + 0.2f * tone));
         float x = hi - key;
-        float c = comp * sm(3.3f, 4.0f, x) * (1f - 0.5f * sm(4.5f, 5.5f, x)) - 0.4f * (1f - sm(2.0f, 2.8f, x)) * sm(-5.5f, -4f, key) * (1f - sm(-2.0f, -1.5f, key));
+        float c = comp * sm(3.3f, 4.0f, x) * (1f - 0.5f * sm(4.5f, 5.5f, x)) - 0.1f * (1f - sm(2.0f, 2.8f, x)) * sm(-5.5f, -4f, key) * (1f - sm(-2.0f, -1.5f, key));
         return Math.max(-0.4f, Math.min(0.6f, c + 0.2f * tone));
     }
 
@@ -1442,7 +1442,7 @@ public class StlCameraPlugin extends Plugin {
         volatile float pExposure, pContrast, pHighlights, pShadows, pSaturation, pTemp, pGuard, pIntensity;
         volatile float pSoft, pGlow, pGrain, pSkinK, pSkinH, pSkinHk, pSkinC = 1f, pSkinL;
         // Icam (js/icam.js): cường độ, độ nén, sửa ám màu, độ đậm, ám đích u/v, dịch tone của ô kéo – 0 cường độ = tắt
-        volatile float pIcam, pIcomp = 0.3f, pIwb = 0.3f, pIvib = 1f, pIcu = -0.003f, pIcv = -0.006f, pIt, pImode;
+        volatile float pIcam, pIcomp = 0.3f, pIwb = 0.3f, pIvib = 1f, pIcu = 0f, pIcv = -0.006f, pIt, pImode;
         volatile float iKey = -3.2f, iHi = -0.5f;   // độ sáng chung + vùng sáng (phân vị 97%) của khung (log2 Y tuyến tính), đo ở meter()
         // lưới theo vùng của khung xem (theo hướng bộ đệm camera, cạnh dài TG ô) – chỉ vẽ khi bật Icam
         int progTg = 0, tgTex = 0, tgFb = 0, tgW, tgH;
