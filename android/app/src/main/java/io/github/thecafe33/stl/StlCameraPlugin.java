@@ -30,6 +30,9 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop;
 import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.CaptureResult;
+import android.hardware.camera2.CameraCaptureSession;
+import android.hardware.camera2.TotalCaptureResult;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
@@ -123,6 +126,9 @@ public class StlCameraPlugin extends Plugin {
     // lấy nét: chạm gần đây / khoá AE-AF thì giữ nguyên lúc chụp, còn lại lấy nét lại ngay trước khi chụp
     private volatile long tapAt = 0;
     private volatile boolean afLock = false;
+    // trạng thái lấy nét / thời gian phơi sáng của khung xem trước (-1 = không biết, vd. chế độ của hãng)
+    private volatile int afState = -1;
+    private volatile long expNs = 0;
     // xử lý ảnh của chính máy (CameraX Extensions: Tự động / HDR – nhiều khung, khử nhiễu, tông như camera gốc) nếu hãng mở cho app khác
     private ExtensionsManager extMgr;
     private int extMode = -1;
@@ -215,14 +221,14 @@ public class StlCameraPlugin extends Plugin {
         ResolutionSelector ratio43 = new ResolutionSelector.Builder()
             .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
             .build();
-        preview = new Preview.Builder().setResolutionSelector(ratio43).setTargetRotation(rot).build();
         if (!front && teleK == 0f) findTele();
         if (front || teleId == null) onTele = false;
         CameraSelector base = front ? CameraSelector.DEFAULT_FRONT_CAMERA : onTele ? byId(teleId) : CameraSelector.DEFAULT_BACK_CAMERA;
         CameraSelector sel = base;
         extMode = -1;
         if (extMgr != null && !extBroken) {
-            for (int m : new int[] { ExtensionMode.AUTO, ExtensionMode.HDR }) {
+            // chỉ HDR: chế độ Tự động của hãng tự chuyển sang chụp đêm khi thiếu sáng (phơi 1–3 giây) → ảnh nhoè nếu máy / người động
+            for (int m : new int[] { ExtensionMode.HDR }) {
                 try {
                     if (extMgr.isExtensionAvailable(base, m)) {
                         sel = extMgr.getExtensionEnabledCameraSelector(base, m);
@@ -232,15 +238,38 @@ public class StlCameraPlugin extends Plugin {
                 } catch (Exception ignored) {}
             }
         }
+        afState = -1;
+        expNs = 0;
+        // giới hạn thời gian phơi sáng (khung hình/giây tối thiểu cao) để cảnh động / tay rung không nhoè – áp cho cả khung xem lẫn ảnh chụp
+        Range<Integer> fps = extMode < 0 ? fastFps(base) : null;
+        Preview.Builder pb = new Preview.Builder().setResolutionSelector(ratio43).setTargetRotation(rot);
+        if (extMode < 0) {
+            Camera2Interop.Extender<Preview> pe = new Camera2Interop.Extender<>(pb);
+            if (fps != null) pe.setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fps);
+            pe.setSessionCaptureCallback(new CameraCaptureSession.CaptureCallback() {
+                @Override
+                public void onCaptureCompleted(@NonNull CameraCaptureSession s, @NonNull CaptureRequest rq, @NonNull TotalCaptureResult tr) {
+                    Integer af = tr.get(CaptureResult.CONTROL_AF_STATE);
+                    if (af != null) afState = af;
+                    Long et = tr.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+                    if (et != null) expNs = et;
+                }
+            });
+        }
+        preview = pb.build();
         ImageCapture.Builder cb = new ImageCapture.Builder()
-            // luôn chụp chất lượng cao (khung chụp riêng, khử nhiễu mức cao) – khung lấy từ luồng xem trước (ZSL) nhiễu nặng khi ngược sáng
-            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+            // chụp ngay khung đang có (không chạy bước đo sáng trước khi chụp – bước đó trễ 0,3–1 giây, bấm xong máy đã lệch khung);
+            // vẫn khử nhiễu / làm nét mức cao
+            .setCaptureMode(extMode < 0 ? ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY : ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
             .setJpegQuality(95)
             .setResolutionSelector(ratio43)
             .setTargetRotation(rot);
-        if (extMode < 0) new Camera2Interop.Extender<>(cb)
-            .setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY)
-            .setCaptureRequestOption(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_HIGH_QUALITY);
+        if (extMode < 0) {
+            Camera2Interop.Extender<ImageCapture> ce = new Camera2Interop.Extender<>(cb)
+                .setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY)
+                .setCaptureRequestOption(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_HIGH_QUALITY);
+            if (fps != null) ce.setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fps);
+        }
         capture = cb.build();
         analysis = new ImageAnalysis.Builder()
             .setResolutionSelector(
@@ -280,6 +309,28 @@ public class StlCameraPlugin extends Plugin {
                 extBroken = true;
                 bind();
             }
+        }
+    }
+
+    /**
+     * Dải khung hình/giây cho đo sáng tự động: chọn dải có mức thấp nhất cao nhất (≤ 30) – máy không được kéo dài phơi sáng
+     * quá ~1/30 giây (mặc định nhiều máy cho tới 1/7–1/15 giây trong nhà → người đi lại / tay rung là nhoè). null = để mặc định.
+     */
+    @OptIn(markerClass = ExperimentalCamera2Interop.class)
+    private Range<Integer> fastFps(CameraSelector sel) {
+        try {
+            List<CameraInfo> l = sel.filter(provider.getAvailableCameraInfos());
+            if (l.isEmpty()) return null;
+            Range<Integer>[] rs = Camera2CameraInfo.from(l.get(0)).getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
+            if (rs == null) return null;
+            Range<Integer> best = null;
+            for (Range<Integer> r : rs) {
+                if (r.getUpper() > 30 || r.getLower() < 20) continue;
+                if (best == null || r.getLower() > best.getLower() || (r.getLower().equals(best.getLower()) && r.getUpper() > best.getUpper())) best = r;
+            }
+            return best;
+        } catch (Exception e) {
+            return null;
         }
     }
 
@@ -760,7 +811,11 @@ public class StlCameraPlugin extends Plugin {
         // Lấy nét lại ngay trước khi chụp (vùng giữa, rộng) nếu người dùng không vừa chạm lấy nét / khoá AE-AF:
         // lấy nét liên tục của luồng xem trước hay dừng ở mức "gần nét" – nhất là khi phóng hoặc vật ở gần.
         Camera cm = camera;
-        if (cm != null && !afLock && System.currentTimeMillis() - tapAt > 3500) {
+        // Chỉ lấy nét lại khi khung xem đang chưa nét (đang quét / mất nét); đã nét thì bấm là chụp ngay.
+        int afs = afState;
+        boolean sharp = !(afs == CaptureResult.CONTROL_AF_STATE_PASSIVE_SCAN || afs == CaptureResult.CONTROL_AF_STATE_PASSIVE_UNFOCUSED
+            || afs == CaptureResult.CONTROL_AF_STATE_ACTIVE_SCAN || afs == CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED);
+        if (cm != null && !afLock && !sharp && System.currentTimeMillis() - tapAt > 3500) {
             AtomicBoolean done = new AtomicBoolean(false);
             Runnable once = () -> {
                 if (done.compareAndSet(false, true)) fire.run();
@@ -771,7 +826,7 @@ public class StlCameraPlugin extends Plugin {
                     .getCameraControl()
                     .startFocusAndMetering(new FocusMeteringAction.Builder(p, FocusMeteringAction.FLAG_AF).setAutoCancelDuration(2, TimeUnit.SECONDS).build());
                 f.addListener(once, ContextCompat.getMainExecutor(getContext()));
-                new Handler(Looper.getMainLooper()).postDelayed(once, 800);
+                new Handler(Looper.getMainLooper()).postDelayed(once, 300);
             } catch (Exception e) {
                 once.run();
             }

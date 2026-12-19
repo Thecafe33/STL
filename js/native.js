@@ -144,6 +144,8 @@ export const nativeCam = isNative ? {
   params: (o) => sendParams({ ...o }),
   /** Đo sáng do Android tính: cb(trung vị độ sáng 0..1) mỗi ~0,4 giây. */
   onMeter(cb) { const h = cap.addListener('StlCamera', 'meter', (d) => cb(d?.med, d?.hi, d?.clip, d?.p99)); return () => h.remove(); },
+  /** Máy đã nhận xong ảnh chụp (cảm biến chụp xong – từ lúc này rời máy không làm nhoè ảnh). */
+  onShutter(cb) { const h = cap.addListener('StlCamera', 'shutter', () => cb()); return () => h.remove(); },
   zoom: (v) => cam('zoom', { v }).catch(() => ({})),
   ev: (v) => cam('ev', { v }).catch(() => {}),
   torch: (on) => cam('torch', { on }).catch(() => {}),

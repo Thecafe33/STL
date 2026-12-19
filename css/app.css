@@ -983,3 +983,9 @@ body.cam-open .toast { z-index: 1000; bottom: auto; top: calc(max(12px, env(safe
 @media (pointer: coarse) { .cam-mode::after { content: ""; position: absolute; inset: -7px 0; } }
 @media (max-width: 380px) { .cam-mode { padding: 0 7px; font-size: 12.5px; } .cam-modes { padding: 0 16px; column-gap: 4px; } .cam-shoot { column-gap: 30px; } }
 .cam-top > .cam-ic { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55)); }
+
+/* chụp: cảm biến chưa chụp xong → nhắc giữ yên máy */
+.cam-hold { position: absolute; left: 50%; bottom: 14px; transform: translate(-50%, 6px); z-index: 4; padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; color: #fff; background: rgba(0, 0, 0, 0.45); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); opacity: 0; pointer-events: none; transition: opacity 0.15s, transform 0.15s; }
+.cam-holding .cam-hold { opacity: 1; transform: translate(-50%, 0); }
+.cam-holding .cam-shutter { animation: cam-hold-ring 0.8s ease-in-out infinite; }
+@keyframes cam-hold-ring { 50% { box-shadow: inset 0 0 0 3px #fff, 0 0 0 6px rgba(255, 255, 255, 0.35); } }

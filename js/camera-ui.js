@@ -76,7 +76,18 @@ export function createCamera(deps) {
   let timer = 0, countT = 0, caps = {}, af = { ev: 0, lock: false, t: 0 }, focusEl = null, countEl = null;
   // Bản Android: camera thuần (khung xem do Android vẽ phía sau trang) – xem js/native.js. Bản web: getUserMedia như cũ.
   const NC = deps.nativeCam || null;
-  let nf = null, snapT = 0, ncOn = false, ncLook = undefined, offMeter = null;
+  let nf = null, snapT = 0, ncOn = false, ncLook = undefined, offMeter = null, offShut = null;
+  // ảnh đang chờ cảm biến chụp xong: quá 250 ms thì nhắc giữ yên máy (vòng nút chụp + chữ)
+  let pend = 0, holdT = 0, holdMax = 0;
+  function holdOn() {
+    pend++; clearTimeout(holdT); clearTimeout(holdMax);
+    holdT = setTimeout(() => { if (pend > 0) root.classList.add('cam-holding'); }, 250);
+    holdMax = setTimeout(() => holdOff(true), 5000);
+  }
+  function holdOff(all = false) {
+    pend = all ? 0 : Math.max(0, pend - 1);
+    if (!pend) { clearTimeout(holdT); clearTimeout(holdMax); root?.classList.remove('cam-holding'); }
+  }
   // Nhớ lâu (localStorage): chỉ tuỳ chọn khung – tỉ lệ, lưới, hẹn giờ, sáng tự động.
   // Bộ màu, chỉnh, kết cấu, tông da, dáng: chỉ nhớ trong phiên (sessionStorage) – mở lại app là máy ảnh về mặc định.
   try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); ratioI = s.ratioI || 0; grid = s.grid ?? true; autoT.on = s.auto ?? true; timer = [0, 3, 10].includes(s.timer) ? s.timer : 0; } catch { /* bỏ qua */ }
@@ -118,6 +129,7 @@ export function createCamera(deps) {
         <div class="cam-zoom"></div>
         <div class="cam-focus" hidden><i class="cf-ring"></i><span class="cf-sun"><i></i></span><span class="cf-lab"></span></div>
         <div class="cam-count" hidden></div>
+        <div class="cam-hold" aria-live="polite">Giữ yên máy…</div>
       </div>
       <div class="cam-bottom">
         <div class="cam-shoot">
@@ -320,7 +332,7 @@ export function createCamera(deps) {
   function stopStream() {
     if (stream) for (const t of stream.getTracks()) t.stop();
     stream = null; track = null;
-    if (ncOn) { ncOn = false; clearTimeout(snapT); offMeter?.(); offMeter = null; nf?.img.close?.(); nf = null; NC.stop(); }
+    if (ncOn) { ncOn = false; clearTimeout(snapT); offMeter?.(); offMeter = null; offShut?.(); offShut = null; holdOff(true); nf?.img.close?.(); nf = null; NC.stop(); }
   }
   async function startNative() {
     let st;
@@ -329,6 +341,7 @@ export function createCamera(deps) {
       close(); return;
     }
     ncOn = true; ncLook = undefined;
+    offShut?.(); offShut = NC.onShutter ? NC.onShutter(() => holdOff()) : null;
     offMeter?.(); offMeter = NC.onMeter((med, hi, clip, p99) => { if (ncOn) { autoT.at = performance.now(); applyMeter(med, hi, clip, p99); } });
     caps = { torch: !!st.torch };
     if (st.ext && !extTold) { extTold = true; deps.toast(st.ext === 'hdr' ? 'Ảnh chụp dùng HDR của máy (nhiều khung, ít nhiễu)' : 'Ảnh chụp dùng xử lý tự động của máy (HDR/đêm, ít nhiễu)', 3000); }
@@ -676,6 +689,7 @@ export function createCamera(deps) {
     shooting = true;
     root.classList.add('flash'); setTimeout(() => root.classList.remove('flash'), 180);
     if (ncOn && NC.shoot) return shootNative();
+    holdOn();
     try {
       let src = video, sw = video.videoWidth, sh = video.videoHeight;
       if (ncOn) {
@@ -694,6 +708,7 @@ export function createCamera(deps) {
           if (Math.abs(bmp.width / bmp.height - sw / sh) < 0.05) { src = bmp; sw = bmp.width; sh = bmp.height; } else bmp.close?.();
         } catch { /* dùng khung hình video */ }
       }
+      holdOff(true);   // đã có ảnh: rời máy được
       const r = cropRect(sw, sh), d = new Date(), z = (n) => String(n).padStart(2, '0');
       const stamp = `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`;
       // 1) bản gốc (cắt đúng khung) – để mở trong trình sửa, chỉnh tiếp không mất chất lượng
@@ -732,7 +747,7 @@ export function createCamera(deps) {
       syncBtns();
       deps.toast(`Đã lưu ảnh vào ${deps.savePlace || 'máy'}`, 1800);
     } catch (e) { deps.toast('Chụp lỗi: ' + e.message, 3000); }
-    finally { shooting = false; }
+    finally { shooting = false; holdOff(true); }
   }
 
   /** Bản Android: máy tự cắt, áp màu (GPU) và lưu vào Thư viện; web chỉ nhận bản gốc cho trình sửa + ảnh nhỏ. */
@@ -742,6 +757,7 @@ export function createCamera(deps) {
     const name = `STL_${stamp}${lookId ? '_' + lookId.replace(/[^\w.-]/g, '') : ''}.jpg`;
     // chụp liên tiếp được ngay: Android xếp hàng xử lý, không cần chờ ảnh trước lưu xong
     setTimeout(() => { shooting = false; }, 350);
+    holdOn();
     try {
       const r = await NC.shoot({ aspect: frame.clientWidth / frame.clientHeight, mirror: facing === 'user', name, apply: tuned() });
       shots.push(new File([r.orig], `STL_${stamp}_goc.jpg`, { type: 'image/jpeg', lastModified: Date.now() }));
@@ -750,7 +766,7 @@ export function createCamera(deps) {
       if (r.thumb) thumb.style.backgroundImage = `url(${r.thumb})`;
       syncBtns();
       deps.toast(`Đã lưu ảnh vào ${deps.savePlace || 'máy'}`, 1800);
-    } catch (e) { deps.toast('Chụp lỗi: ' + (e?.message || e), 3000); }
+    } catch (e) { holdOff(true); deps.toast('Chụp lỗi: ' + (e?.message || e), 3000); }
   }
 
   // ---------- dải dáng ----------
