@@ -1,4 +1,5 @@
 // Đọc ảnh, nhận diện không gian màu (P3/sRGB), xuất JPEG kèm hồ sơ màu Display P3.
+import { VERSION } from './version.js';
 
 /** Tìm hồ sơ màu ICC trong file và đoán có phải Display P3 không. */
 export function detectColorSpace(bytes) {
@@ -97,7 +98,7 @@ export function injectIcc(jpeg, icc) {
 }
 
 /** Ảnh JPEG do STL tạo ra: thêm EXIF Software = "STL …" (đặt sau APP0 JFIF nếu có) để lần mở sau nhận ra ảnh đã qua STL. */
-export const STL_SOFTWARE = 'STL 1.4.0';   // > 4 byte: chuỗi nằm ngoài mục IFD
+export const STL_SOFTWARE = 'STL ' + VERSION;   // > 4 byte: chuỗi nằm ngoài mục IFD
 export function tagStl(jpeg) {
   const b = jpeg instanceof Uint8Array ? jpeg : new Uint8Array(jpeg);
   if (b[0] !== 0xff || b[1] !== 0xd8 || /^STL\b/.test(readCamera(b).software)) return b;

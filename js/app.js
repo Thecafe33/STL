@@ -1691,7 +1691,7 @@ function initCamera() {
       }
       refreshAll(); commit(true); renderBatchBar();
       if (state.skin.tone !== 'off' || state.adjust.soft > 0) ensureRegions();
-      if (n > 1 && !batch.linked) toast(`Mỗi ảnh giữ đúng màu lúc chụp – đang ở chế độ Riêng`, 3000);
+      if (n > 1 && !batch.linked) toast(`Mỗi ảnh giữ đúng màu lúc chụp – đang chỉnh từng ảnh (Ảnh này)`, 3000);
     },
     looks: () => state.looks.filter((l) => !l.adaptive && !l.temp),
     lut: async (id) => { await lutsReady; return lutData(state.looks.find((l) => l.id === id)); },
@@ -2130,11 +2130,22 @@ function removeItem(i) {
   } });
 }
 function setLinked(on) {
+  if (on === batch.linked) return renderBatchBar();
   batch.linked = on;
   if (on && batch.items.length > 1) {
     stashActive();
+    // ảnh khác đang có chỉnh riêng: áp ngay nhưng cho hoàn tác cả lô về đúng từng ảnh
+    const key = (e) => JSON.stringify(e ? { ...sharedOf(e), adjust: { ...e.adjust, base: 0 } } : null);
+    const act = batch.items[batch.active], ref = key(act.edit);
+    const differ = batch.items.some((it, i) => i !== batch.active && (it.edit || it.pending) && key(it.edit || it.pending) !== ref);
+    const snap = batch.items.map((it) => ({ it, edit: it.edit && clone(it.edit), pending: it.pending && clone(it.pending) }));
     propagateShared();
-    toast(`Chung: chỉnh sửa của ảnh ${batch.active + 1} đã áp cho cả ${batch.items.length} ảnh`, 2800);
+    const n = batch.items.length, msg = `Đã áp màu và chỉnh của ảnh ${batch.active + 1} cho cả ${n} ảnh (khung cắt giữ riêng)`;
+    if (differ) toast(msg, 6000, { label: 'Hoàn tác', run: () => {
+      for (const s of snap) if (batch.items.includes(s.it) && s.it !== batch.items[batch.active]) { s.it.edit = s.edit; s.it.pending = s.pending; }
+      batch.linked = false; renderBatchBar(); toast('Đã trả lại chỉnh riêng của từng ảnh', 2200);
+    } });
+    else toast(msg, 2800);
   }
   renderBatchBar();
 }
@@ -2161,12 +2172,18 @@ function renderBatchBar() {
     wrap.append(b);
   });
   $('#batch-add').hidden = batch.items.length >= BATCH_MAX;
-  for (const s of $$('#batch-mode .seg-btn')) s.setAttribute('aria-selected', String((s.dataset.m === 'chung') === batch.linked));
+  for (const s of $$('#batch-mode .seg-btn')) {
+    s.setAttribute('aria-selected', String((s.dataset.m === 'chung') === batch.linked));
+    // nói rõ phạm vi: chỉnh áp cho cả lô hay chỉ ảnh đang chọn
+    s.textContent = s.dataset.m === 'chung' ? `Cả ${batch.items.length}` : 'Ảnh này';
+    s.title = s.dataset.m === 'chung' ? `Màu và chỉnh áp cho cả ${batch.items.length} ảnh (khung cắt, điểm nét giữ riêng)` : `Chỉ chỉnh ảnh ${batch.active + 1}`;
+  }
   $('#batch-mode').hidden = batch.items.length < 2;
   fitCanvas(); draw();
 }
 
 async function openFile(file, { append = false } = {}) {
+  hidePendExport();
   const files = (file instanceof FileList || Array.isArray(file)) ? [...file] : file ? [file] : [];
   if (!files.length) return;
   const vid = files.find(isVideoFile);
@@ -2228,15 +2245,7 @@ function openSaveSheet() {
     const warn = (p.ratio && !ratioMatches(p.ratio) ? `<span class="export-warn">Sẽ đổi khung sang ${p.ratio}</span>` : '')
       + (!video && upPlan(p) ? `<span class="export-up">${starSVG()}Phóng to AI → ${size.w}×${size.h}</span>` : '');
     b.innerHTML = `<span class="export-name">${p.ten}</span><span class="export-sub">${mo}</span>${warn}`;
-    b.addEventListener('click', async () => {
-      closeSaveSheet();
-      shareBin = canShare && state.shareAfter ? [] : null;
-      try {
-        await exportWith(p);
-        if (shareBin?.length) await shareFiles(shareBin);
-      } catch (e) { toast('Chia sẻ lỗi: ' + (e?.message || e), 3000); }
-      finally { shareBin = null; }
-    });
+    b.addEventListener('click', () => { closeSaveSheet(); runExport(p); });
     list.appendChild(b);
   }
   const seg = $('#export-share');
@@ -2245,28 +2254,69 @@ function openSaveSheet() {
   $('#export-sheet').hidden = false;
 }
 function closeSaveSheet() { $('#export-sheet').hidden = true; }
+async function runExport(p) {
+  hidePendExport();
+  shareBin = canShare && state.shareAfter ? [] : null;
+  try {
+    await exportWith(p);
+    if (shareBin?.length) await shareFiles(shareBin);
+  } catch (e) { toast('Chia sẻ lỗi: ' + (e?.message || e), 3000); }
+  finally { shareBin = null; }
+}
+// Đang chờ căn khung cho một kiểu xuất (vd. TikTok 9:16): thanh nhỏ giữ sẵn nút Xuất / Huỷ, không phải mở lại bảng xuất
+let pendExport = null;
+function showPendExport(p, prev, tab, changed) {
+  pendExport = { p, prev, tab };
+  const bar = $('#export-pend');
+  $('#export-pend-t').textContent = (p.ten.includes(p.ratio) ? p.ten : `${p.ten} · ${p.ratio}`) + (changed > 1 ? ` · căn lại ${changed} ảnh` : ' · căn khung');
+  $('#export-pend-go').textContent = batch.items.length > 1 ? `Xuất ${batch.items.length} ảnh` : 'Xuất ảnh';
+  bar.hidden = false;
+}
+function hidePendExport() { pendExport = null; const b = $('#export-pend'); if (b) b.hidden = true; }
+function cancelPendExport() {
+  const pe = pendExport; if (!pe) return;
+  hidePendExport();
+  // trả lại khung cũ của từng ảnh đã bị đổi
+  const back = batch.active;
+  for (const [i, g] of pe.prev) {
+    if (!batch.items[i]) continue;
+    activate(i, { silent: true }); state.geo = clone(g); commit(true);
+  }
+  activate(back, { silent: true }); refreshAll(); refreshCropUI(); fitCanvas(); renderBatchBar(); updateHistoryButtons(); draw();
+  if (pe.tab && pe.tab !== 'tab-crop') $(`.tab-btn[data-tab="${pe.tab}"]`)?.click();
+  toast('Đã huỷ – trả lại khung cũ', 2000);
+}
+/** Quay lại (Android) / Esc: đóng bảng đang mở trước khi thoát. → true nếu đã xử lý. */
+function appBack() {
+  for (const id of ['#export-sheet', '#match-sheet']) { const el = $(id); if (el && !el.hidden) { el.hidden = true; if (id === '#match-sheet') editId = null; $('#btn-save')?.focus?.(); return true; } }
+  if (pendExport) { cancelPendExport(); return true; }
+  return false;
+}
 function ratioMatches(id) {
   const r = RATIOS.find((x) => x.id === id)?.r, c = state.geo.crop;
   return !r || Math.abs(c.w / c.h - r) < 0.005;
 }
 /** Preset cần tỉ lệ khác khung hiện tại: đổi khung (cắt giữa), mở tab Cắt để người dùng chỉnh vùng rồi lưu lại. */
 function ensureRatio(p) {
+  const tab0 = state.tab, prev = new Map();
   if (p.ratio && batch.items.length > 1 && state.media !== 'video') {
     const back = batch.active; let changed = 0;
     batch.items.forEach((_, i) => {
       activate(i, { silent: true });
-      if (!ratioMatches(p.ratio)) { state.geo.ratio = p.ratio; resetCrop(); changed++; history.list = history.list.slice(0, history.i + 1); history.list.push(snapshot()); history.i++; }
+      if (!ratioMatches(p.ratio)) { prev.set(i, clone(state.geo)); state.geo.ratio = p.ratio; resetCrop(); changed++; history.list = history.list.slice(0, history.i + 1); history.list.push(snapshot()); history.i++; }
     });
     activate(back, { silent: true }); refreshAll(); renderBatchBar(); updateHistoryButtons();
     if (!changed) return true;
     $('.tab-btn[data-tab="tab-crop"]').click();
-    toast(`Đã đặt khung ${p.ratio} cho ${changed} ảnh – chạm từng ảnh ở dưới để chỉnh vùng cắt rồi bấm Lưu lần nữa`, 4200);
+    showPendExport(p, prev, tab0, changed);
+    toast(`Đã đặt khung ${p.ratio} cho ${changed} ảnh – chạm từng ảnh ở dưới để căn vùng cắt rồi bấm Xuất`, 4200);
     return false;
   }
   if (!p.ratio || ratioMatches(p.ratio)) return true;
+  prev.set(batch.active, clone(state.geo));
   state.geo.ratio = p.ratio; resetCrop(); refreshCropUI(); fitCanvas(); draw(); commit(true);
   $('.tab-btn[data-tab="tab-crop"]').click();
-  toast(`Đã đặt khung ${p.ratio} – kéo chọn vùng rồi bấm Lưu lần nữa`, 3500);
+  showPendExport(p, prev, tab0, 1);
   return false;
 }
 const even = (x) => Math.max(2, Math.round(x / 2) * 2);
@@ -2523,6 +2573,7 @@ async function saveVideo(p) {
 async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
   if (!state.full || state.busy) return false;
   busy(true, idx ? `Đang lưu ảnh ${idx}/${batch.items.length}…` : 'Đang lưu ảnh…');
+  let r = null;
   try {
     const v = currentView('export');
     const { w, h } = imageOutSize(p), social = p.id !== 'goc';
@@ -2532,7 +2583,7 @@ async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
     let rw = Math.round(w * k), rh = Math.round(h * k);
     if (upF) { rw = Math.round(v.size[0]); rh = Math.round(v.size[1]); }   // phóng to AI: render đúng cỡ gốc của vùng ảnh
     const off = new OffscreenCanvas(rw, rh);
-    const r = new Renderer(off, { preserve: true });
+    r = new Renderer(off, { preserve: true });
     await lutsReady; await ensureMatch(state.looks.find((l) => l.id === state.lookId));
     if (state.lookId) r.addLut(state.lookId, await lutData(state.looks.find((l) => l.id === state.lookId)), LUT_N);
     const lr = state.lookId ? lookRender() : { lutId: null, region: null };
@@ -2550,7 +2601,12 @@ async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
     const lensIt = batch.items[batch.active];
     if (state.bokeh.mode === 'depth' && lensIt?.lens) r.setDepth(lensIt.lens.data, lensIt.lens.w, lensIt.lens.h);
     // thu nhỏ nhiều (ảnh 50MP -> 2048px): dùng mipmap để không bị răng cưa
-    r.setImage(state.full, state.srcSRGB, { mipmap: Math.max(v.size[0] / rw, v.size[1] / rh) > 1.4 });
+    // ảnh lớn hơn giới hạn GPU: dùng bản thu nhỏ vừa giới hạn (như khi phóng to xem), không nạp thẳng ảnh gốc lên GPU
+    const it0 = batch.items[batch.active];
+    let img = state.full;
+    if (Math.max(img.width, img.height) > r.maxTex) img = it0?.viewSrc && Math.max(it0.viewSrc.width, it0.viewSrc.height) <= r.maxTex ? it0.viewSrc : await shrink(state.full, r.maxTex);
+    if (it0 && img !== state.full) it0.viewSrc = img;
+    r.setImage(img, state.srcSRGB, { mipmap: Math.max(v.size[0] / rw, v.size[1] / rh) > 1.4 });
     const bp = beautyParams(); if (bp) r.setFace(faceOf());
     const stp = studioParams();
     if (stp) r.setStudio(batch.items[batch.active].geo);
@@ -2580,7 +2636,6 @@ async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
     // gốc: giá trị P3 -> gắn hồ sơ Display P3 · mạng xã hội: sRGB, không cần hồ sơ
     if (!social) await p3Ready;
     const bytes = tagStl(social ? jpg : injectIcc(jpg, p3Icc));
-    r.gl.getExtension('WEBGL_lose_context')?.loseContext();
     const name = fileName(state.lookId).replace(/\.jpg$/, (PRESET_TAG[p.id] ? `_${PRESET_TAG[p.id]}` : '') + (idx ? `_${idx}` : '') + '.jpg');
     if (!(await download(new Blob([bytes], { type: 'image/jpeg' }), name, { quiet }))) return false;
     if (!quiet) toast(social ? `Đã lưu ${w}×${h} ${isNative ? 'vào ' + SAVE_PLACE : '(đã gửi tải xuống)'}` : isNative ? `Đã lưu vào ${SAVE_PLACE}` : 'Đã gửi tải xuống ảnh');
@@ -2588,7 +2643,7 @@ async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
   } catch (e) {
     console.error(e); if (!quiet || e.message !== 'Đã huỷ') toast(e.message === 'Đã huỷ' ? 'Đã huỷ lưu ảnh' : 'Lưu ảnh thất bại: ' + e.message, 4000);
     return false;
-  } finally { busy(false); }
+  } finally { r?.gl.getExtension('WEBGL_lose_context')?.loseContext(); busy(false); }   // trả bộ nhớ GPU cả khi lỗi / huỷ
 }
 
 // ---------- gợi ý thao tác: hiện 2,5 giây, mỗi loại tối đa 2 lần rồi thôi ----------
@@ -2682,22 +2737,38 @@ function initGestures() {
   const v = $('#viewer'), frame = $('#frame');
   const pts = new Map();
   let wheelK = 1, pinch = null, pan = null, holdTimer = 0, lastTap = { t: 0, x: 0, y: 0 }, moved = false, focusDrag = false, lightDrag = false;
+  // công cụ chạm 1 ngón (lấy nét / hướng đèn / xoá đốm): chỉ áp khi thả tay hoặc khi kéo; đặt ngón thứ 2 (chụm zoom) thì huỷ và trả lại như cũ
+  let tool = null, multi = false;
+  const cancelTool = () => {
+    if (!tool) return;
+    if (tool.applied && tool.kind === 'focus') { state.bokeh.depth = tool.snap; ruler?.set({ c: tool.snap }); if (state.lens.peek) lensPeek(false); draw(); }
+    if (tool.applied && tool.kind === 'light') { Object.assign(state.light, tool.snap); layoutLightUI(false); draw(); }
+    tool = null; focusDrag = lightDrag = false;
+  };
+  const applyTool = (x, y) => {
+    tool.applied = true;
+    if (tool.kind === 'focus') { focusDrag = true; setFocusAt(x, y); }
+    else if (tool.kind === 'light') { lightDrag = true; setLightAt(x, y); }
+  };
   const stopOriginal = () => { clearTimeout(holdTimer); if (state.showOriginal) { state.showOriginal = false; v.classList.remove('comparing'); draw(); } };
 
   v.addEventListener('pointerdown', (e) => {
     if (!state.preview || state.tab === 'tab-crop' || e.target.closest('button, .split-knob')) return;
     e.preventDefault(); v.setPointerCapture(e.pointerId);
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size >= 2) multi = true;
     if (pts.size === 2) {
-      stopOriginal();
+      stopOriginal(); cancelTool();
       const [a, b] = [...pts.values()];
       pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: state.zoom.z, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; pan = null;
       return;
     }
     moved = false;
-    if (state.tab === 'tab-bokeh' && state.proSec === 'phong' && state.bokeh.mode === 'depth') { setFocusAt(e.clientX, e.clientY); pan = null; focusDrag = true; return; }
-    if (lightTapOn()) { setLightAt(e.clientX, e.clientY); pan = null; lightDrag = true; return; }
-    if (spotTapOn()) { tapSpot(e.clientX, e.clientY); pan = null; return; }
+    if (multi) { pan = null; return; }   // còn ngón từ lần chụm trước: chờ nhấc hết tay
+    const at = { x: e.clientX, y: e.clientY };
+    if (state.tab === 'tab-bokeh' && state.proSec === 'phong' && state.bokeh.mode === 'depth') { tool = { kind: 'focus', ...at, snap: state.bokeh.depth }; pan = null; return; }
+    if (lightTapOn()) { tool = { kind: 'light', ...at, snap: { ...state.light } }; pan = null; return; }
+    if (spotTapOn()) { tool = { kind: 'spot', ...at }; pan = null; return; }
     pan = { x: e.clientX, y: e.clientY, px: state.zoom.px, py: state.zoom.py };
     if (state.split < 0) holdTimer = setTimeout(() => { state.showOriginal = true; v.classList.add('comparing'); draw(); }, 180);
   });
@@ -2710,8 +2781,11 @@ function initGestures() {
       gestureRun(() => zoomAt(z, px, py));
       return;
     }
-    if (focusDrag && pts.size === 1) { setFocusAt(e.clientX, e.clientY); return; }
-    if (lightDrag && pts.size === 1) { setLightAt(e.clientX, e.clientY); return; }
+    if (tool && pts.size === 1) {
+      if (!tool.applied && Math.hypot(e.clientX - tool.x, e.clientY - tool.y) > 6) { if (tool.kind === 'spot') { tool = null; return; } applyTool(e.clientX, e.clientY); }
+      else if (tool.applied) { if (tool.kind === 'focus') setFocusAt(e.clientX, e.clientY); else setLightAt(e.clientX, e.clientY); }
+      return;
+    }
     if (!pan) return;
     const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
     if (Math.hypot(dx, dy) > 6) { moved = true; stopOriginal(); }
@@ -2729,6 +2803,12 @@ function initGestures() {
     if (!pts.has(e.pointerId)) return;
     pts.delete(e.pointerId);
     if (pts.size < 2) pinch = null;
+    if (pts.size === 0 && tool && !multi) {   // chạm-thả 1 ngón: áp công cụ tại điểm chạm
+      const t = tool; tool = null;
+      if (t.kind === 'spot') { tapSpot(t.x, t.y); pan = null; return; }
+      if (!t.applied) { tool = t; applyTool(t.x, t.y); tool = null; }
+    }
+    if (pts.size === 0) { const wasMulti = multi; multi = false; tool = null; if (wasMulti) { focusDrag = lightDrag = false; stopOriginal(); gestureEnd(60); pan = null; return; } }
     if (pts.size === 0 && focusDrag) { focusDrag = false; if (state.lens.peek) lensPeek(false); commit(true); return; }
     if (pts.size === 0 && lightDrag) { lightDrag = false; layoutLightUI(false); commit(true); return; }
     if (pts.size === 0) {
@@ -3439,6 +3519,10 @@ async function main() {
   for (const s of $$('#batch-mode .seg-btn')) s.addEventListener('click', () => setLinked(s.dataset.m === 'chung'));
   $('#btn-save').addEventListener('click', openSaveSheet);
   $('#export-cancel').addEventListener('click', closeSaveSheet);
+  $('#export-pend-go').addEventListener('click', () => { const pe = pendExport; if (pe) runExport(pe.p); });
+  $('#export-pend-x').addEventListener('click', cancelPendExport);
+  { const prevBack = window.stlBack; window.stlBack = () => !!(prevBack?.()) || appBack(); }
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && appBack()) e.preventDefault(); });
   try { state.shareAfter = localStorage.getItem('stl-share-after') === '1'; } catch { /* bỏ qua */ }
   $('#export-share').addEventListener('click', (e) => {
     const b = e.target.closest('.seg-btn'); if (!b) return;

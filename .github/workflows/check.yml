@@ -1,0 +1,26 @@
+# Kiểm tra nhanh mọi lần đẩy mã (kể cả commit "[no apk]"): cú pháp JS, đủ file của app offline, phiên bản trùng nhau.
+name: Kiểm tra
+
+on:
+  push:
+    branches: [claude/trusting-galileo-7w2gba]
+    paths-ignore: ['**.md', 'tools/logo/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Cú pháp JavaScript
+        run: for f in $(git ls-files 'js/*.js' 'js/**/*.js' 'intro/*.js' sw.js); do node --check "$f" || exit 1; done
+      - name: Đủ file offline + phiên bản trùng nhau
+        run: node tools/build-www.mjs
+      - name: Mọi file bộ màu trong looks.json đều có
+        run: node -e "const L=require('./looks/looks.json'),fs=require('fs');let m=[];for(const l of L.bo_mau)for(const f of [l.file,l.vung?.lut,l.vung?.duong_cong])if(f&&!fs.existsSync('looks/'+f))m.push(f);if(m.length){console.error('THIẾU',m);process.exit(1)}console.log(L.bo_mau.length,'bộ màu đủ file')"

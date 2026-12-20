@@ -20,6 +20,8 @@
   <script>
   (function () {
     var el = document.getElementById('intro'), f = document.getElementById('intro-frame'), t = null, done = false;
+    // mở từ lối tắt "Chụp ảnh" (?cam=1): vào thẳng camera, không qua màn chào
+    if (/[?&]cam=1(&|$)/.test(location.search)) { el.remove(); window.__introDone = true; return; }
     try { t = localStorage.getItem('stl-theme'); } catch (e) { /* bỏ qua */ }
     var dark = t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
     el.className = dark ? 'dark' : 'light';
@@ -117,6 +119,7 @@
         <span id="video-time" class="video-time">0:00</span>
       </div>
       <div id="hint" class="hint glass pill"></div>
+      <div id="export-pend" class="export-pend glass pill" hidden><span id="export-pend-t"></span><button id="export-pend-x" class="btn-txt" type="button">Huỷ</button><button id="export-pend-go" class="btn-go" type="button">Xuất ảnh</button></div>
       <div class="compare-badge glass pill">Ảnh gốc</div>
     </div>
   </main>

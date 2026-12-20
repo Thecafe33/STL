@@ -833,10 +833,22 @@ public class StlCameraPlugin extends Plugin {
         } else fire.run();
     }
 
-    /** Thêm EXIF Software = "STL 1.4.0" (như tagStl trong js/image-io.js) để trình sửa nhận ra ảnh đã có tông nền + bộ màu. */
+    /** Chuỗi EXIF Software: "STL <phiên bản app>" (lấy từ versionName của APK – CI đặt theo package.json). */
+    static volatile String SW_TAG = "STL app";   // luôn > 4 byte: chuỗi nằm ngoài mục IFD
+
+    @Override
+    public void load() {
+        super.load();
+        try {
+            String v = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0).versionName;
+            if (v != null && !v.isEmpty()) SW_TAG = "STL " + v;
+        } catch (Exception ignored) {}
+    }
+
+    /** Thêm EXIF Software = "STL x.y.z" (như tagStl trong js/image-io.js) để trình sửa nhận ra ảnh đã có tông nền + bộ màu. */
     static byte[] tagStl(byte[] j) {
         if (j.length < 4 || (j[0] & 0xff) != 0xff || (j[1] & 0xff) != 0xd8) return j;
-        byte[] txt = "STL 1.4.0\0".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        byte[] txt = (SW_TAG + "\0").getBytes(java.nio.charset.StandardCharsets.US_ASCII);
         ByteBuffer t = ByteBuffer.allocate(26 + txt.length).order(java.nio.ByteOrder.LITTLE_ENDIAN);
         t.put(new byte[] { 0x49, 0x49, 0x2a, 0x00 }).putInt(8).putShort((short) 1);
         t.putShort((short) 0x0131).putShort((short) 2).putInt(txt.length).putInt(26).putInt(0).put(txt);

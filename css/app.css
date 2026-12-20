@@ -434,7 +434,7 @@ code { font-size: 0.92em; }
 .toast.has-action { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 18px; }
 .toast-act { border: 0; border-radius: 999px; padding: 6px 14px; font-weight: 700; font-size: 13px; background: var(--ink); color: var(--ink-text); }
 .batch-bar .bt.active .x { width: 18px; height: 18px; font-size: 13px; }
-.toast.has-action { white-space: nowrap; } .toast-act { white-space: nowrap; }
+.toast.has-action { white-space: normal; text-align: left; } .toast-act { white-space: nowrap; flex: none; }   /* chữ dài thì xuống dòng, nút luôn trong màn hình */
 
 /* nút so sánh nằm cạnh STL */
 .left-tools { display: flex; align-items: center; gap: 8px; }
@@ -993,3 +993,14 @@ body.cam-open .toast { z-index: 1000; bottom: auto; top: calc(max(12px, env(safe
 /* thông báo có nút: chỉ nhận chạm khi đang hiện; ẩn rồi thì nút cũ ra khỏi thứ tự bàn phím (sau khi mờ hẳn) */
 .toast.show.has-action { pointer-events: auto; }
 .toast:not(.show) .toast-act { visibility: hidden; transition: visibility 0s 0.25s; }
+
+/* bảng xuất: màn thấp (xoay ngang) – tiêu đề và Huỷ đứng yên, chỉ danh sách cuộn */
+.sheet { max-height: calc(100dvh - 24px - env(safe-area-inset-bottom)); }
+#export-sheet .export-list { overflow-y: auto; min-height: 0; flex: 1 1 auto; overscroll-behavior: contain; }
+/* đang căn khung cho một kiểu xuất: giữ sẵn Xuất / Huỷ */
+.export-pend { position: absolute; left: 50%; top: calc(var(--hdr, 0px) + 10px); transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 6px; padding: 5px 5px 5px 14px; font-size: 13px; font-weight: 600; white-space: nowrap; max-width: calc(100% - 24px); }
+.export-pend[hidden] { display: none; }
+.export-pend span { overflow: hidden; text-overflow: ellipsis; }
+.export-pend button { border: 0; border-radius: 999px; padding: 7px 12px; font: inherit; }
+.export-pend .btn-txt { background: none; color: inherit; }
+.export-pend .btn-go { background: var(--ink); color: var(--ink-text); }
