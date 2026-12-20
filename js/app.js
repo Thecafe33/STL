@@ -194,7 +194,8 @@ let view, thumbR, p3Icc, dialI, dialA, dialS, dialB, pad, tempS, ruler;
 
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
-  set(k, v) { try { localStorage.setItem(k, v); } catch { /* bỏ qua */ } },
+  /** → true khi đã ghi được (bộ nhớ đầy / bị chặn → false) */
+  set(k, v) { try { localStorage.setItem(k, v); return localStorage.getItem(k) === v; } catch { return false; } },
 };
 
 function toast(msg, ms = 2400, action = null) {
@@ -359,18 +360,32 @@ function dropTempMatch() {
 function saveTempMatch() {
   if (!tempMatch) return;
   const m = tempMatch, l = state.looks.find((x) => x.id === m.id);
-  tempMatch = null;
-  if (!l) return;
-  const list = matchList(), used = new Set(list.map((x) => x.ten));
+  if (!l) { tempMatch = null; return; }
+  const list = matchList();
+  // đủ chỗ: không tự xoá màu cũ – hỏi rõ màu sẽ bị thay
+  let drop = [];
+  if (list.length >= MATCH_MAX) {
+    const old = list[list.length - 1];
+    if (!confirm(`Đã lưu đủ ${MATCH_MAX}/${MATCH_MAX} màu ghép. Thay màu cũ nhất “${old.ten}” bằng màu mới?\n\n(Huỷ: giữ cả ${MATCH_MAX} màu cũ – màu mới vẫn dùng tạm được; xoá bớt bằng cách giữ lâu thẻ màu rồi bấm Lưu lại.)`)) {
+      toast('Chưa lưu màu mới – màu tạm vẫn còn trong lần chỉnh này', 3500); return;
+    }
+    drop = list.slice(MATCH_MAX - 1);
+  }
+  const rest = list.filter((x) => !drop.includes(x)), used = new Set(rest.map((x) => x.ten));
   let k = 1; while (used.has('Ghép ' + k)) k++;
-  m.ten = l.ten = 'Ghép ' + k; delete m.temp; l.temp = false; l.ghi_chu = matchNote(false, l.extra, l.adaptive);
-  const keep = [m, ...list].slice(0, MATCH_MAX);
-  for (const old of [m, ...list].slice(MATCH_MAX)) removeMatchLook(old.id, false);
-  store.set(MATCH_KEY, JSON.stringify(keep));
+  const ten = 'Ghép ' + k, saved = { ...m, ten }; delete saved.temp;
+  // chỉ đổi danh sách sau khi đã ghi chắc chắn vào máy
+  if (!store.set(MATCH_KEY, JSON.stringify([saved, ...rest]))) {
+    toast('Chưa lưu được màu (bộ nhớ của trình duyệt đầy) – màu tạm vẫn còn trong lần chỉnh này', 4500); return;
+  }
+  tempMatch = null;
+  for (const old of drop) removeMatchLook(old.id, false);
+  Object.assign(m, saved); delete m.temp;
+  l.ten = ten; l.temp = false; l.ghi_chu = matchNote(false, l.extra, l.adaptive);
   const name = $(`#looks .look[data-id="${CSS.escape(m.id)}"] .look-name`);
   if (name) name.textContent = l.ten;
   if (state.lookId === l.id) selectLook(l.id);
-  toast(`Đã lưu ${l.ten} vào danh sách màu – bấm Sửa để đổi tên / xoá`, 3000);
+  toast(`Đã lưu ${l.ten} vào danh sách màu${drop.length ? ` (thay ${drop.map((x) => x.ten).join(', ')})` : ''} – bấm Sửa để đổi tên / xoá`, 3000);
 }
 async function refThumbURL(file) {
   try {
@@ -413,8 +428,8 @@ function renameMatch() {
   if (!l) return closeMatchSheet();
   if (!ten) { $('#match-name').focus(); return; }
   if (state.looks.some((x) => x !== l && x.ten.toLowerCase() === ten.toLowerCase())) { toast('Đã có màu tên này – chọn tên khác', 2500); return; }
+  if (!store.set(MATCH_KEY, JSON.stringify(matchList().map((m) => (m.id === l.id ? { ...m, ten } : m))))) { toast('Chưa lưu được tên mới (bộ nhớ đầy)', 3000); return; }
   l.ten = ten;
-  store.set(MATCH_KEY, JSON.stringify(matchList().map((m) => (m.id === l.id ? { ...m, ten } : m))));
   const name = $(`#looks .look[data-id="${CSS.escape(l.id)}"] .look-name`); if (name) name.textContent = ten;
   if (state.lookId === l.id) { selectNote(l); layoutSplit(); }
   closeMatchSheet(); toast(`Đã đổi tên thành ${ten}`, 2000);
@@ -1642,14 +1657,41 @@ function initCamera() {
     needPoseAi: () => needPoseAi(false),
     detect: (cv) => AIPose.detect(cv, 384),
     // mở ảnh gốc trong trình sửa với đúng bộ màu + cường độ + các chỉnh (màu, tông, sáng tự động, nhiệt độ) đã dùng khi chụp
-    onPhotos: async (files, t = {}) => {
-      await openFile(files);
-      const look = t.lookId && state.looks.some((l) => l.id === t.lookId) ? t.lookId : null;
-      if (look) state.intensity[look] = t.k ?? 100;
-      for (const [k, v] of Object.entries(t.adjust || {})) state.adjust[k] = Math.max(-100, Math.min(100, v || 0));
-      if (t.skin && SKIN_TONES.some((x) => x.id === t.skin.tone)) state.skin = { tone: t.skin.tone, k: t.skin.k ?? 60 };
-      state.lookId = look; refreshAll(); commit(true);
+    // metas[i]: thông số lúc chụp ảnh i (bộ màu, cường độ, chỉnh, tông da) – mỗi ảnh mở đúng như đã chụp
+    onPhotos: async (files, metas = []) => {
+      if (!Array.isArray(metas)) metas = files.map(() => metas);
+      let f = files, m = metas;
+      if (f.length > BATCH_MAX) {   // chụp nhiều hơn 1 lượt chỉnh: mở các ảnh mới nhất (ảnh nào cũng đã lưu trong máy)
+        f = f.slice(-BATCH_MAX); m = m.slice(-BATCH_MAX);
+        toast(`Đã chụp ${files.length} ảnh (đều đã lưu) – mở ${BATCH_MAX} ảnh mới nhất để chỉnh`, 3500);
+      }
+      const shared = (t) => {
+        const o = { lookId: null, intensity: { ...state.intensity }, adjust: { ...DEFAULT_ADJUST }, skin: { tone: 'off', k: 60 } };
+        const look = t?.lookId && state.looks.some((l) => l.id === t.lookId) ? t.lookId : null;
+        o.lookId = look; if (look) o.intensity[look] = t.k ?? 100;
+        for (const [k, v] of Object.entries(t?.adjust || {})) o.adjust[k] = Math.max(-100, Math.min(100, v || 0));
+        if (t?.skin && SKIN_TONES.some((x) => x.id === t.skin.tone)) o.skin = { tone: t.skin.tone, k: t.skin.k ?? 60 };
+        return o;
+      };
+      // khác bộ màu / chỉnh giữa các ảnh → mở ở chế độ Riêng (Chung sẽ ghi đè ảnh khác)
+      const key = (t) => JSON.stringify(shared(t));
+      if (f.length > 1 && m.some((t) => key(t) !== key(m[0]))) batch.linked = false;
+      await openFile(f);
+      const n = batch.items.length;
+      batch.items.forEach((it, i) => {
+        const t = m[i]; if (!t) return;
+        if (t.adjust?.base != null) it.forceBase = t.adjust.base;   // ảnh đã qua xử lý của máy: không bù Tông nền
+        if (i !== batch.active) it.pending = shared(t);
+      });
+      const t = m[batch.active];
+      if (t) {
+        const o = shared(t);
+        Object.assign(state, { lookId: o.lookId, intensity: o.intensity, skin: o.skin });
+        state.adjust = { ...o.adjust, base: t.adjust?.base ?? state.adjust.base };
+      }
+      refreshAll(); commit(true); renderBatchBar();
       if (state.skin.tone !== 'off' || state.adjust.soft > 0) ensureRegions();
+      if (n > 1 && !batch.linked) toast(`Mỗi ảnh giữ đúng màu lúc chụp – đang ở chế độ Riêng`, 3000);
     },
     looks: () => state.looks.filter((l) => !l.adaptive && !l.temp),
     lut: async (id) => { await lutsReady; return lutData(state.looks.find((l) => l.id === id)); },
@@ -1932,21 +1974,29 @@ function resetEditState() {
   state.light = lightDef();
   state.ai.weights = null; state.ai.forImage = null; state.ai.light = null; view.setMask(null); view.setLight(null);
 }
-async function openVideo(file) {
-  if (!Video.webCodecsOK()) { toast('Trình duyệt này chưa hỗ trợ chỉnh video (cần Chrome mới)', 4000); return; }
+/** Mở video. Video chưa phát được / lỗi → giữ nguyên phiên đang chỉnh (lô ảnh, thông số, lịch sử). onReady: dọn phiên cũ khi chắc chắn mở được. */
+async function openVideo(file, onReady = null) {
+  if (!Video.webCodecsOK()) { toast('Trình duyệt này chưa hỗ trợ chỉnh video (cần Chrome mới)', 4000); return false; }
   busy(true, 'Đang mở video…');
+  let url = null, el = null, swapped = false;
   try {
-    closeVideo();
-    const url = URL.createObjectURL(file);
-    const el = Object.assign(document.createElement('video'), { src: url, playsInline: true, preload: 'auto', loop: true });
+    url = URL.createObjectURL(file);
+    el = Object.assign(document.createElement('video'), { src: url, playsInline: true, preload: 'auto', loop: true, muted: true });
     el.className = 'video-src';
     document.body.appendChild(el);
     await new Promise((res, rej) => { el.onloadeddata = res; el.onerror = () => rej(new Error('Không phát được video này')); });
-    state.full?.close?.();
     const preview = await createImageBitmap(el);
-    orderCards(isPocket(readCamera(new Uint8Array(await file.slice(0, 65536).arrayBuffer())), file.name));
+    const thumb = await shrink(preview, THUMB_MAX);
+    const pocket = isPocket(readCamera(new Uint8Array(await file.slice(0, 65536).arrayBuffer())), file.name);
+    // từ đây mới thay phiên cũ
+    swapped = true;
+    el.muted = false;
+    onReady?.();
+    closeVideo();
+    state.full?.close?.();
+    orderCards(pocket);
     dropTempMatch();
-    Object.assign(state, { file, media: 'video', srcSRGB: true, preview, thumb: await shrink(preview, THUMB_MAX),
+    Object.assign(state, { file, media: 'video', srcSRGB: true, preview, thumb,
       full: { width: el.videoWidth, height: el.videoHeight }, video: { el, url, duration: el.duration } });
     document.body.classList.add('is-video', 'has-image');
     if (state.tab === 'tab-bokeh') $('.tab-btn[data-tab="tab-looks"]').click();
@@ -1961,8 +2011,13 @@ async function openVideo(file) {
     el.addEventListener('timeupdate', updateVideoBar);
     el.addEventListener('play', updateVideoBar); el.addEventListener('pause', () => { updateVideoBar(); refreshVideoThumb(); });
     showHint('video', 'Video: Phông và Flash tắt · Gx7 chỉ dùng phần màu');
+    return true;
   } catch (e) {
-    console.error(e); closeVideo(); toast('Không mở được video: ' + e.message, 4000);
+    console.error(e);
+    if (swapped) closeVideo();
+    else if (el) { el.removeAttribute('src'); el.load(); el.remove(); if (url) URL.revokeObjectURL(url); }
+    toast(swapped ? 'Không mở được video: ' + e.message : 'Không mở được video: ' + e.message + ' – vẫn giữ ảnh đang chỉnh', 4000);
+    return false;
   } finally { busy(false); }
 }
 async function refreshVideoThumb() {
@@ -2004,7 +2059,9 @@ function propagateShared() {
   const sh = sharedOf(captureEdit());
   batch.items.forEach((it, i) => {
     if (i === batch.active) return;
-    if (it.edit) Object.assign(it.edit, clone(sh)); else it.pending = clone(sh);
+    // Tông nền là của từng ảnh (theo nguồn: ảnh gốc camera STL 100, ảnh đã qua STL 0) – không chép từ ảnh đang chọn
+    if (it.edit) { const base = it.edit.adjust?.base; Object.assign(it.edit, clone(sh)); if (base !== undefined) it.edit.adjust.base = base; }
+    else it.pending = clone(sh);
   });
 }
 async function decodeItem(file) {
@@ -2038,7 +2095,7 @@ function activate(i, { silent = false } = {}) {
     resetEditState();
     const sh = it.pending || (batch.linked && prev ? sharedOf(prev) : null);
     if (sh) Object.assign(state, sh);
-    state.adjust = { ...state.adjust, base: it.src === 'raw' ? 100 : 0 };   // tông nền theo nguồn ảnh, không chép từ ảnh khác
+    state.adjust = { ...state.adjust, base: it.forceBase ?? (it.src === 'raw' ? 100 : 0) };   // tông nền theo nguồn ảnh, không chép từ ảnh khác
   }
   state.ai.weights = it.ai.weights; state.ai.light = it.ai.light; state.ai.forImage = it.ai.done ? it.full : null;
   view.setMask(it.ai.weights?.data || null, it.ai.weights?.w, it.ai.weights?.h);
@@ -2113,7 +2170,13 @@ async function openFile(file, { append = false } = {}) {
   const files = (file instanceof FileList || Array.isArray(file)) ? [...file] : file ? [file] : [];
   if (!files.length) return;
   const vid = files.find(isVideoFile);
-  if (vid) { batch.items = []; batch.active = -1; renderBatchBar(); return openVideo(vid); }
+  if (vid) {
+    return openVideo(vid, () => {   // chỉ bỏ lô ảnh khi video đã mở được
+      stashActive();
+      for (const it of batch.items) if (it.full !== state.full) it.full?.close?.();
+      batch.items = []; batch.active = -1; renderBatchBar();
+    });
+  }
   closeVideo();
   const room = append ? BATCH_MAX - batch.items.length : BATCH_MAX;
   if (files.length > room) toast(`Tối đa ${BATCH_MAX} ảnh một lượt – chỉ lấy ${room} ảnh`, 3200);
@@ -2329,41 +2392,57 @@ async function exportWith(p) {
   if (!ensureRatio(p)) return;
   if (state.media === 'video') return saveVideo(p);
   if (batch.items.length > 1) return saveAll(p);
+  busy(true, 'Đang chờ AI xử lý xong…');
+  try { await waitAi(); } finally { busy(false); }
   return save(p);
 }
 /** Đợi phần AI (Gx7 / tông da) của ảnh đang chọn chạy xong. */
 async function waitAi() {
-  ensureRegions(); ensureFace();
+  ensureRegions(); ensureFace(); ensureLens(); ensureStudio();
   while (state.ai.running) { try { await state.ai.running; } catch { /* bỏ qua */ } }
   const it = batch.items[batch.active];
   while (it?.faceRun) { try { await it.faceRun; } catch { /* bỏ qua */ } }
+  // xoá phông theo độ sâu và ánh sáng studio cũng phải xong, không thì ảnh lưu thiếu hiệu ứng đang thấy
+  while (state.lens.running && state.lens.for === it) { try { await state.lens.running; } catch { /* bỏ qua */ } }
+  while (it?.geoRun) { try { await it.geoRun; } catch { /* bỏ qua */ } }
 }
-async function saveAll(p) {
+async function saveAll(p, only = null) {
   if (state.busy) return;
-  const back = batch.active, n = batch.items.length;
+  const back = batch.active, n = batch.items.length, all = only || batch.items.map((_, i) => i), bad = [];
   try {
-    for (let i = 0; i < n; i++) {
+    for (const i of all) {
       activate(i, { silent: i !== back });
       if (i !== back) { refreshAll(); renderBatchBar(); }
       busy(true, `Đang lưu ảnh ${i + 1}/${n}…`);
       await waitAi();
       busy(false);
-      await save(p, { idx: i + 1, quiet: true });
-      await new Promise((r) => setTimeout(r, 350));   // trình duyệt cho tải nhiều file liên tiếp
+      if (!(await save(p, { idx: i + 1, quiet: true }))) bad.push(i);
+      if (!isNative) await new Promise((r) => setTimeout(r, 350));   // trình duyệt cho tải nhiều file liên tiếp
     }
-    toast(`Đã lưu ${n} ảnh vào ${SAVE_PLACE}`, 3000);
   } finally { busy(false); activate(back); }
+  // chỉ báo đúng số ảnh đã ghi xong; ảnh lỗi cho thử lại riêng (không lưu lại ảnh đã thành công)
+  const ok = all.length - bad.length, where = isNative ? `vào ${SAVE_PLACE}` : '(đã gửi tải xuống)';
+  if (!bad.length) toast(`Đã lưu ${ok} ảnh ${where}`, 3000);
+  else toast(`Đã lưu ${ok}/${all.length} ảnh · lỗi ảnh ${bad.map((i) => i + 1).join(', ')}`, 8000,
+    { label: 'Thử lại', run: () => saveAll(p, bad) });
 }
 /** Đang lưu kèm chia sẻ: gom các file vừa lưu để mở bảng chia sẻ một lần khi xong. */
 let shareBin = null;
-function download(blob, name) {
-  shareBin?.push({ blob, name });
+/** Lưu file → true khi đã ghi xong (Android: đợi Thư viện xác nhận) · false + báo lỗi khi không ghi được. */
+async function download(blob, name, { quiet = false } = {}) {
   // bản Android: lưu thẳng vào Thư viện ảnh/video của máy
-  if (isNative) { saveToGallery(blob, name).catch((e) => toast('Lưu lỗi: ' + (e?.message || e), 4000)); return; }
+  if (isNative) {
+    try { await saveToGallery(blob, name); }
+    catch (e) { if (!quiet) toast('Lưu lỗi: ' + (e?.message || e), 4000); return false; }
+    shareBin?.push({ blob, name });
+    return true;
+  }
+  shareBin?.push({ blob, name });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  return true;
 }
 async function exportRenderer(canvas) {
   const r = new Renderer(canvas, { preserve: true });
@@ -2394,7 +2473,10 @@ async function saveVideoNative(p) {
       intensity: state.lookId ? state.intensity[state.lookId] / 100 : 0,
     }, (f) => { busyText(`Đang xuất video… ${Math.round(f * 100)}%`); });
     if (res?.cancelled) { toast('Đã huỷ xuất video'); return true; }
-    if (!res.saved && res.out) saveToGallery(res.out, name).catch((e) => toast('Lưu lỗi: ' + (e?.message || e), 4000));
+    if (!res.saved && res.out) {
+      try { await saveToGallery(res.out, name); }
+      catch (e) { toast('Lưu video lỗi: ' + (e?.message || e), 4500); return true; }
+    }
     shareBin?.push({ path: res.path, name, mime: 'video/mp4' });
     console.log('xuất video (Android)', { ...res, giay: ((performance.now() - t0) / 1000).toFixed(1) });
     toast(`Đã lưu video vào ${SAVE_PLACE} (${(res.size / 1e6).toFixed(1)}MB)`, 3000);
@@ -2430,16 +2512,16 @@ async function saveVideo(p) {
     });
     r.gl.getExtension('WEBGL_lose_context')?.loseContext();
     if (!res) { toast('Đã huỷ xuất video'); return; }
-    download(res.blob, fileName(state.lookId).replace(/\.jpg$/, `_${PRESET_TAG[p.id]}.mp4`));
+    if (!(await download(res.blob, fileName(state.lookId).replace(/\.jpg$/, `_${PRESET_TAG[p.id]}.mp4`), { quiet: true }))) { toast('Không lưu được video vào máy', 4500); return; }
     console.log('xuất video', { ...res, blob: res.blob.size, giay: ((performance.now() - t0) / 1000).toFixed(1) });
-    toast(`Đã lưu video vào ${SAVE_PLACE} (${(res.blob.size / 1e6).toFixed(1)}MB)`, 3000);
+    toast(isNative ? `Đã lưu video vào ${SAVE_PLACE} (${(res.blob.size / 1e6).toFixed(1)}MB)` : `Đã gửi tải xuống video (${(res.blob.size / 1e6).toFixed(1)}MB)`, 3000);
   } catch (e) {
     console.error(e); toast('Xuất video thất bại: ' + e.message, 4500);
   } finally { lock?.release?.(); busy(false); }
 }
 
 async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
-  if (!state.full || state.busy) return;
+  if (!state.full || state.busy) return false;
   busy(true, idx ? `Đang lưu ảnh ${idx}/${batch.items.length}…` : 'Đang lưu ảnh…');
   try {
     const v = currentView('export');
@@ -2500,10 +2582,12 @@ async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
     const bytes = tagStl(social ? jpg : injectIcc(jpg, p3Icc));
     r.gl.getExtension('WEBGL_lose_context')?.loseContext();
     const name = fileName(state.lookId).replace(/\.jpg$/, (PRESET_TAG[p.id] ? `_${PRESET_TAG[p.id]}` : '') + (idx ? `_${idx}` : '') + '.jpg');
-    download(new Blob([bytes], { type: 'image/jpeg' }), name);
-    if (!quiet) toast(social ? `Đã lưu ${w}×${h} vào ${SAVE_PLACE}` : `Đã lưu vào ${SAVE_PLACE}`);
+    if (!(await download(new Blob([bytes], { type: 'image/jpeg' }), name, { quiet }))) return false;
+    if (!quiet) toast(social ? `Đã lưu ${w}×${h} ${isNative ? 'vào ' + SAVE_PLACE : '(đã gửi tải xuống)'}` : isNative ? `Đã lưu vào ${SAVE_PLACE}` : 'Đã gửi tải xuống ảnh');
+    return true;
   } catch (e) {
-    console.error(e); toast(e.message === 'Đã huỷ' ? 'Đã huỷ lưu ảnh' : 'Lưu ảnh thất bại: ' + e.message, 4000);
+    console.error(e); if (!quiet || e.message !== 'Đã huỷ') toast(e.message === 'Đã huỷ' ? 'Đã huỷ lưu ảnh' : 'Lưu ảnh thất bại: ' + e.message, 4000);
+    return false;
   } finally { busy(false); }
 }
 

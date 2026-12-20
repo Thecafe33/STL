@@ -1,5 +1,5 @@
 // Service worker: lưu sẵn toàn bộ app để chạy offline.
-const VERSION = 'stl-v1.9.6';
+const VERSION = 'stl-v1.9.7';
 // Bản Android (Capacitor, gốc https://localhost): file app đã nằm sẵn trong APK – không lưu bản sao, không hỏi máy chủ;
 // service worker chỉ còn việc phục vụ mô-đun AI đã tải về.
 const NATIVE = self.location.origin === 'https://localhost';
@@ -14,12 +14,21 @@ const SHELL = [
 self.addEventListener('install', (e) => {
   if (NATIVE) { e.waitUntil(self.skipWaiting()); return; }
   // bản mới: tải thẳng từ máy chủ (bỏ qua bộ nhớ đệm HTTP 10 phút của GitHub Pages) để không lưu nhầm bản cũ
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then(async (c) => {
+    await c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })));
+    // mọi file bộ màu lấy thẳng từ danh mục (looks.json) – thêm bộ màu mới không phải nhớ sửa danh sách trên
+    const L = await (await c.match('looks/looks.json')).json();
+    const files = new Set();
+    for (const l of L.bo_mau || []) for (const f of [l.file, l.vung?.lut, l.vung?.duong_cong]) if (f) files.add('looks/' + f);
+    const more = [...files].filter((u) => !SHELL.includes(u));
+    if (more.length) await c.addAll(more.map((u) => new Request(u, { cache: 'reload' })));
+  }).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys()
-    .then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== 'stl-ai-v1').map((k) => caches.delete(k))))
+    // chỉ dọn bản cũ của chính STL (stl-v…); cache AI và cache của app khác cùng tên miền giữ nguyên
+    .then((keys) => Promise.all(keys.filter((k) => /^stl-v\d/.test(k) && k !== VERSION).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
