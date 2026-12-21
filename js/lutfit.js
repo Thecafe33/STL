@@ -132,3 +132,34 @@ export function pairError(rgba, n, src, dst) {
   for (let i = 0; i < m; i++) { lutAt(rgba, n, src[3 * i], src[3 * i + 1], src[3 * i + 2], o); s += Math.abs(o[0] - dst[3 * i]) + Math.abs(o[1] - dst[3 * i + 1]) + Math.abs(o[2] - dst[3 * i + 2]); }
   return m ? (s / (3 * m)) * 255 : 0;
 }
+
+/**
+ * Độ phủ màu của các cặp đã học: lưới n³ đếm số mẫu quanh mỗi nút (nhoè ±1 nút).
+ * Dùng để đo một ảnh có bao nhiêu phần màu nằm ngoài vùng đã học (LUT chỉ đoán ở đó).
+ */
+export function coverageGrid(src, n = 17) {
+  let d = new Float32Array(n * n * n);
+  const m = src.length / 3;
+  for (let i = 0; i < m; i++) {
+    const r = Math.round(Math.min(1, Math.max(0, src[3 * i])) * (n - 1)), g = Math.round(Math.min(1, Math.max(0, src[3 * i + 1])) * (n - 1)), b = Math.round(Math.min(1, Math.max(0, src[3 * i + 2])) * (n - 1));
+    d[(b * n + g) * n + r]++;
+  }
+  for (const st of [1, n, n * n]) {
+    const o = new Float32Array(d.length);
+    for (let j = 0; j < d.length; j++) { const q = st === 1 ? j % n : st === n ? Math.floor(j / n) % n : Math.floor(j / (n * n));
+      o[j] = d[j] + (q > 0 ? d[j - st] : 0) + (q < n - 1 ? d[j + st] : 0); }
+    d = o;
+  }
+  return { d, n, m };
+}
+/** Phần ảnh (0..1) có màu ở vùng chưa học (ít hơn minCount mẫu quanh đó). */
+export function uncovered(grid, px, minCount = 3) {
+  const { d, n } = grid, step = Math.max(1, Math.floor(px.length / 4 / 40000));
+  let u = 0, k = 0;
+  for (let i = 0; i < px.length; i += 4 * step) {
+    const r = Math.round((px[i] / 255) * (n - 1)), g = Math.round((px[i + 1] / 255) * (n - 1)), b = Math.round((px[i + 2] / 255) * (n - 1));
+    if (d[(b * n + g) * n + r] < minCount) u++;
+    k++;
+  }
+  return k ? u / k : 0;
+}

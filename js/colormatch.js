@@ -374,11 +374,40 @@ function applyFn(fn, px, maxN = 60000) {
  * - lực theo độ giống cảnh: cùng cảnh → đủ lực; khác cảnh → giảm dần (đường tông theo phân phối sáng là phần làm hỏng ảnh khác cảnh nhất);
  * - lượt 2 (học lại trên ảnh đã ghép) chỉ giữ khi thật sự kéo gần ảnh mẫu hơn.
  */
-// midT: cảnh giống vừa (w < 0.9) chỉ kéo hai đầu sáng/tối thay vì cả đường tông; tone…chroma: lực từng phần khi khác cảnh
-export const LOW = { midT: 0.9, tone: 0.5, cast: 0.35, spread: 0.25, hue: 0.35, chroma: 0.25 };
+// blend: khoảng w trộn từ "chỉ hai đầu sáng/tối" sang "cả đường tông"; tone…chroma: lực từng phần khi khác cảnh
+export const STRUCT = [0.4, 0.7];   // độ giống bố cục → coi là cùng cảnh
+export const LOW = { blend: [0.65, 0.95], tone: 0.5, cast: 0.35, spread: 0.25, hue: 0.35, chroma: 0.25 };
 let V_LO = 0.2, V_HI = 0.45;   // độ giống cảnh (sắc − lệch sáng): dưới V_LO gần như giữ nguyên
 export function setV(a, b) { V_LO = a; V_HI = b; }   // cho bộ thử
-export function matchLut(srcPx, refPx, { n = 33, S: S0 = null, R: R0 = null } = {}) {
+/**
+ * Độ giống bố cục (−1..1, ~1 = cùng khung hình): so bản đồ cạnh (độ lớn gradient độ sáng, đã chuẩn hoá) ở 64 điểm ngang,
+ * dò lệch ±2 điểm. Không phụ thuộc màu / đường tông – nhận ra ảnh mẫu là CHÍNH ảnh này đã chỉnh màu mạnh.
+ * Khác tỉ lệ khung → 0.
+ */
+export function structSim(a, aw, ah, b, bw, bh) {
+  if (!aw || !ah || !bw || !bh || Math.abs((aw / ah) / (bw / bh) - 1) > 0.03) return 0;
+  const W = 64, H = Math.max(8, Math.round((W * ah) / aw));
+  const edges = (px, w, h) => {
+    const L = new Float32Array(W * H), c = new Float32Array(W * H);
+    for (let y = 0; y < h; y++) { const Y = Math.min(H - 1, Math.floor((y * H) / h));
+      for (let x = 0; x < w; x++) { const X = Math.min(W - 1, Math.floor((x * W) / w)), i = (y * w + x) * 4; L[Y * W + X] += 0.3 * px[i] + 0.59 * px[i + 1] + 0.11 * px[i + 2]; c[Y * W + X]++; } }
+    for (let i = 0; i < W * H; i++) L[i] /= c[i] || 1;
+    const G = new Float32Array(W * H); let m = 0, k = 0;
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x; G[i] = Math.log1p(Math.abs(L[i + 1] - L[i - 1]) + Math.abs(L[i + W] - L[i - W])); m += G[i]; k++; }
+    m /= k; let v = 0; for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x; G[i] -= m; v += G[i] * G[i]; }
+    v = Math.sqrt(v / k) || 1; for (let i = 0; i < W * H; i++) G[i] /= v;
+    return G;
+  };
+  const A = edges(a, aw, ah), B = edges(b, bw, bh);
+  let best = -1;
+  for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+    let s = 0, k = 0;
+    for (let y = 3; y < H - 3; y++) for (let x = 3; x < W - 3; x++) { s += A[y * W + x] * B[(y + dy) * W + x + dx]; k++; }
+    best = Math.max(best, s / k);
+  }
+  return best;
+}
+export function matchLut(srcPx, refPx, { n = 33, S: S0 = null, R: R0 = null, sw = srcPx?.w, sh = srcPx?.h, rw = refPx?.w, rh = refPx?.h } = {}) {
   const S = S0 || samples(srcPx), R = R0 || samples(refPx);
   if (S.n < 100 || R.n < 100) throw new Error('Ảnh quá nhỏ');
   const sim = sceneSim(S, R), score = sim.bc - sim.ks;
@@ -387,22 +416,32 @@ export function matchLut(srcPx, refPx, { n = 33, S: S0 = null, R: R0 = null } = 
     const id = bakeLut((r, g, b, o) => { o[0] = r; o[1] = g; o[2] = b; return o; }, n);
     id.info = { ident: true, sim, w: 0, pass2: false }; return id;
   }
-  const w = smooth01(0.35, 0.6, score);
+  // cùng khung hình (ảnh mẫu là chính ảnh này đã chỉnh màu) → đủ lực dù màu đã đổi nhiều
+  const st = srcPx && refPx ? structSim(srcPx, sw, sh, refPx, rw, rh) : 0;
+  const w = Math.max(smooth01(0.35, 0.6, score), smooth01(STRUCT[0], STRUCT[1], st));
   // khác cảnh: chỉ kéo hai đầu sáng/tối + ám màu nhẹ; càng ít điểm chung càng nhẹ, rất khác → gần như giữ nguyên
   // (không đủ bằng chứng đâu là màu đã chỉnh, đâu là màu của vật / ánh sáng trong cảnh)
   const v = smooth01(V_LO, V_HI, score);
-  const opt = w >= 0.3 ? { tone: w, cast: w, spread: w, hue: w, chroma: w, toneMode: w < LOW.midT ? 'ends' : 'full' }
+  const opt = w >= 0.3 ? { tone: w, cast: w, spread: w, hue: w, chroma: w }
     : { toneMode: 'ends', tone: LOW.tone * v, cast: (LOW.cast + 0.3 * w) * v, spread: LOW.spread * v, hue: LOW.hue * v, chroma: LOW.chroma * v };
-  const f1 = buildMatch(null, null, { S, R, ...opt });
+  // cảnh giống vừa: trộn mềm giữa "chỉ kéo hai đầu sáng/tối" và "cả đường tông" (không nhảy lực ở một ngưỡng)
+  let f1;
+  const tFull = smooth01(LOW.blend[0], LOW.blend[1], w);
+  if (w < 0.3 || tFull >= 1) f1 = buildMatch(null, null, { S, R, ...opt });
+  else if (tFull <= 0) f1 = buildMatch(null, null, { S, R, ...opt, toneMode: 'ends' });
+  else {
+    const fa = buildMatch(null, null, { S, R, ...opt, toneMode: 'ends' }), fb = buildMatch(null, null, { S, R, ...opt }), ta = [0, 0, 0], tb = [0, 0, 0];
+    f1 = (r, g, b, o) => { fa(r, g, b, ta); fb(r, g, b, tb); for (let c = 0; c < 3; c++) o[c] = ta[c] + (tb[c] - ta[c]) * tFull; return o; };
+  }
   let fn = f1, pass2 = false;
   if (w >= 0.9 && srcPx) {
     const o1 = applyFn(f1, srcPx), S1 = samples(o1), d1 = distDist(S1, R);
-    const f2 = buildMatch(null, null, { S: S1, R, ...opt }), t = [0, 0, 0];
+    const f2 = buildMatch(null, null, { S: S1, R, ...opt, toneMode: tFull >= 0.5 ? 'full' : 'ends' }), t = [0, 0, 0];
     const f12 = (r, g, b, o) => { f1(r, g, b, t); return f2(t[0], t[1], t[2], o); };
     const d2 = distDist(samples(applyFn(f12, srcPx)), R);
     if (d2 < d1 * 0.85) { fn = f12; pass2 = true; }
   }
   const lut = bakeLut(fn, n);
-  lut.info = { ident: false, sim, w, v, faint: w < 0.3 && v < 0.35, pass2 };
+  lut.info = { ident: false, sim, st, w, v, faint: w < 0.3 && v < 0.35, pass2 };
   return lut;
 }
