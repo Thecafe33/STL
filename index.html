@@ -142,6 +142,9 @@
           <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>
           <span>Sửa</span>
         </button>
+        <button id="btn-fav" class="adv-btn fav-btn" type="button" aria-pressed="false" aria-label="Ghim màu này vào Yêu thích" title="Ghim vào Yêu thích (đưa lên đầu danh sách)" hidden>
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>
+        </button>
         <button id="btn-adv" class="adv-btn" type="button" aria-pressed="false" title="Ô chỉnh nâng cao: ngang = cường độ màu, dọc = độ sáng">
           <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><g fill="currentColor"><circle cx="6" cy="6" r="1.6"/><circle cx="12" cy="6" r="1.6"/><circle cx="18" cy="6" r="1.6"/><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="3"/><circle cx="6" cy="18" r="1.6"/><circle cx="12" cy="18" r="1.6"/><circle cx="18" cy="18" r="1.6"/></g></svg>
           <span>Nâng cao</span>
@@ -303,7 +306,7 @@
     <nav class="tabs glass pill" role="tablist">
       <button class="tab-btn" role="tab" aria-selected="true" data-tab="tab-looks">Màu</button>
       <button class="tab-btn" role="tab" aria-selected="false" data-tab="tab-adjust">Chỉnh</button>
-      <button class="tab-btn tab-star" role="tab" aria-selected="false" data-tab="tab-bokeh" aria-label="Tông da và xoá phông"><svg class="mk" viewBox="-1 -1 2 2" aria-hidden="true"><circle r="0.9250" fill="none" stroke="currentColor" stroke-width="0.15"/><g class="mk-e" style="--r:52.0deg;--i:0"><ellipse rx="0.7585" ry="0.3515" fill="none" stroke="currentColor" stroke-width="0.13"/></g><path class="mk-star" d="M0.0000 -0.3145 Q0.0463 -0.0267 0.2724 0.1573 Q0.0000 0.0535 -0.2724 0.1573 Q-0.0463 -0.0267 0.0000 -0.3145Z" fill="currentColor"/></svg></button>
+      <button class="tab-btn tab-star" role="tab" aria-selected="false" data-tab="tab-bokeh" aria-label="Công cụ AI" title="Công cụ AI: tông da, xoá phông, ánh sáng, làm đẹp"><svg class="mk" viewBox="-1 -1 2 2" aria-hidden="true"><circle r="0.9250" fill="none" stroke="currentColor" stroke-width="0.15"/><g class="mk-e" style="--r:52.0deg;--i:0"><ellipse rx="0.7585" ry="0.3515" fill="none" stroke="currentColor" stroke-width="0.13"/></g><path class="mk-star" d="M0.0000 -0.3145 Q0.0463 -0.0267 0.2724 0.1573 Q0.0000 0.0535 -0.2724 0.1573 Q-0.0463 -0.0267 0.0000 -0.3145Z" fill="currentColor"/></svg><span class="tab-ai">AI</span></button>
       <button class="tab-btn" role="tab" aria-selected="false" data-tab="tab-crop">Cắt</button>
     </nav>
   </section>
@@ -336,5 +339,9 @@
     </div>
   </div>
   <div id="toast" class="toast glass pill" role="status" aria-live="polite"></div>
+  <div id="gl-fail" class="gl-fail" role="alertdialog" aria-modal="true" aria-labelledby="gl-fail-t" aria-describedby="gl-fail-d" hidden>
+    <div class="gl-fail-box glass"><h2 id="gl-fail-t"></h2><p id="gl-fail-d"></p>
+      <div class="gl-fail-btns"><button class="btn" id="gl-fail-reload">Tải lại app</button><button class="btn primary" id="gl-fail-retry">Thử lại</button></div></div>
+  </div>
 </body>
 </html>

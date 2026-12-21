@@ -218,7 +218,7 @@ function syncVeil(matching = null) {
   const on = !!(seg || lens || geo) && state.media !== 'video' || veilMatch;
   $('#ai-veil').hidden = !on;
   document.body.classList.toggle('ai-run', on);   // tab ✦: dấu logo xoay khi AI đang chạy
-  if (on) $('#ai-veil-text').textContent = veilMatch ? 'Đang ghép màu theo ảnh mẫu…' : lens ? 'Đang đo chiều sâu…' : geo && !seg ? 'Đang dựng khối 3D cho ánh sáng…' : (state.ai.msg || 'Đang tách chủ thể…');
+  if (on) $('#ai-veil-text').textContent = veilMatch ? 'Đang ghép màu theo ảnh mẫu…' : lens ? 'Đang đo độ sâu…' : geo && !seg ? 'Đang dựng khối 3D cho ánh sáng…' : (state.ai.msg || 'Đang tách chủ thể…');
 }
 function busy(on, text = 'Đang xử lý…', onCancel = null) {
   state.busy = on; $('#busy').hidden = !on; busyText(text);
@@ -601,7 +601,8 @@ function lookCard(l) {
   b.className = 'look' + (l.user ? ' user' : ''); b.dataset.id = l.id ?? '';
   b.innerHTML = '<canvas class="look-thumb" width="120" height="160"></canvas><span class="look-name"></span>';
   b.querySelector('.look-name').textContent = l.ten;
-  b.addEventListener('click', () => { selectLook(l.id); commit(true); centerCard(b, true); });
+  b.addEventListener('click', () => { selectLook(l.id); commit(true); centerCard(b, true); noteRecent(l.id); });
+  if (l.id && !l.user) b.addEventListener('contextmenu', (e) => { e.preventDefault(); toggleFav(l.id); });   // giữ lâu: ghim / bỏ ghim
   if (l.user) b.addEventListener('contextmenu', (e) => {   // giữ lâu (điện thoại) / chuột phải: xoá màu ghép
     e.preventDefault();
     if (l.temp) { dropTempMatch(); selectLook(state.lookId); commit(true); return; }
@@ -625,16 +626,54 @@ function buildCards() {
  * Thứ tự thẻ màu: Gốc, rồi theo looks.json (đã xếp theo nhóm). Ảnh/video từ Pocket -> nhóm P4 lên ngay sau Gốc,
  * kèm nhãn "Pocket". Chỉ đổi chỗ thẻ (giữ ảnh thu nhỏ), không dựng lại.
  */
-function orderCards(pocket) {
-  pocket = !!pocket;
+const FAV_KEY = 'stl-look-fav', RECENT_KEY = 'stl-look-recent', RECENT_MAX = 4;
+const readIds = (k) => { try { const v = JSON.parse(store.get(k) || '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; } };
+const favIds = () => readIds(FAV_KEY).filter((id) => lookOf(id) && !lookOf(id).temp);
+/** Màu vừa dùng: ghi lại khi chọn (không đổi chỗ thẻ ngay – tránh dải màu nhảy dưới tay), xếp lại khi mở ảnh mới. */
+function noteRecent(id) {
+  if (!id || lookOf(id)?.temp) return;
+  store.set(RECENT_KEY, JSON.stringify([id, ...readIds(RECENT_KEY).filter((x) => x !== id)].slice(0, 12)));
+}
+function toggleFav(id = state.lookId) {
+  const l = lookOf(id); if (!l || l.temp) return;
+  const list = readIds(FAV_KEY), on = !list.includes(id);
+  if (!store.set(FAV_KEY, JSON.stringify(on ? [id, ...list] : list.filter((x) => x !== id)))) { toast('Không lưu được – bộ nhớ trình duyệt đầy', 2500); return; }
+  syncFavBtn(); orderCards(undefined, true);
+  toast(on ? `Đã ghim ${l.ten} vào Yêu thích` : `Đã bỏ ghim ${l.ten}`, 1800);
+}
+function syncFavBtn() {
+  const b = $('#btn-fav'); if (!b) return;
+  const l = lookOf(state.lookId), on = !!l && favIds().includes(l.id);
+  b.hidden = !l || !!l.temp;
+  b.setAttribute('aria-pressed', String(on));
+  b.setAttribute('aria-label', on ? 'Bỏ ghim màu này khỏi Yêu thích' : 'Ghim màu này vào Yêu thích');
+  b.title = on ? 'Bỏ ghim khỏi Yêu thích' : 'Ghim vào Yêu thích (đưa lên đầu danh sách)';
+}
+/**
+ * Thứ tự thẻ màu: Gốc, (ảnh Pocket: nhóm P4), Yêu thích, Gần đây, rồi theo looks.json (đã xếp theo nhóm).
+ * Chỉ đổi chỗ thẻ (giữ ảnh thu nhỏ), không dựng lại.
+ */
+function orderCards(pocket, force = false) {
   const wrap = $('#looks');
-  if (wrap.dataset.pocket === String(pocket)) return;
-  wrap.dataset.pocket = String(pocket);
+  pocket = pocket === undefined ? wrap.dataset.pocket === 'true' : !!pocket;
+  const ids = state.looks.map((l) => l.id), p4 = pocket ? ids.filter((id) => lookOf(id)?.nhom === 'P4') : [];
+  const fav = favIds().filter((id) => !p4.includes(id));
+  const rec = readIds(RECENT_KEY).filter((id) => lookOf(id) && !lookOf(id).temp && !p4.includes(id) && !fav.includes(id)).slice(0, RECENT_MAX);
+  const sig = [pocket, fav, rec, ids.length].join('|');
+  if (!force && wrap.dataset.sig === sig) return;
+  const first = wrap.dataset.pocket !== String(pocket);
+  wrap.dataset.sig = sig; wrap.dataset.pocket = String(pocket);
   const cards = new Map([...wrap.children].map((c) => [c.dataset.id, c]));
-  const ids = state.looks.map((l) => l.id), p4 = ids.filter((id) => lookOf(id)?.nhom === 'P4');
-  const order = ['', ...(pocket ? [...p4, ...ids.filter((id) => !p4.includes(id))] : ids)];
-  for (const id of order) { const c = cards.get(id); if (c) { c.classList.toggle('pocket-first', pocket && p4.includes(id)); wrap.appendChild(c); } }
-  if (pocket) showHint('pocket', 'Ảnh từ Pocket – màu P4 được đưa lên đầu');
+  const top = [...p4, ...fav, ...rec];
+  const order = ['', ...top, ...ids.filter((id) => !top.includes(id))];
+  for (const id of order) {
+    const c = cards.get(id); if (!c) continue;
+    c.classList.toggle('pocket-first', p4.includes(id));
+    c.classList.toggle('fav', fav.includes(id));
+    if (id && id === fav[0]) c.dataset.grp = 'Yêu thích'; else if (id && id === rec[0]) c.dataset.grp = 'Gần đây'; else delete c.dataset.grp;
+    wrap.appendChild(c);
+  }
+  if (pocket && first) showHint('pocket', 'Ảnh từ Pocket – màu P4 được đưa lên đầu');
   const act = wrap.querySelector('.look.active'); if (act) centerCard(act, false);
 }
 function centerCard(el, smooth) {
@@ -766,6 +805,7 @@ function initAdv() {
     },
     onEnd: () => { renderThumbs(120); commit(); },
   });
+  $('#btn-fav').addEventListener('click', () => toggleFav());
   $('#btn-adv').addEventListener('click', () => { state.adv = !state.adv; store.set('stl-adv', state.adv ? '1' : '0'); applyAdv(); });
   applyAdv();
 }
@@ -783,6 +823,7 @@ function selectLook(id) {
   selectNote(l);
   const kb = $('#btn-keep'); if (kb) kb.hidden = !l?.temp;
   const eb = $('#btn-edit-match'); if (eb) eb.hidden = !(l?.user && !l.temp);
+  syncFavBtn();
   if (l?.adaptive && state.full && !l._built.has(state.full)) refreshMatches();
   syncMatchRef();
   $('#intensity').classList.toggle('disabled', !l);
@@ -3473,6 +3514,48 @@ function initSplit() {
 
 addEventListener('error', (e) => { try { toast('Lỗi app: ' + (e.message || e.error), 5000); } catch {} });
 addEventListener('unhandledrejection', (e) => { try { toast('Lỗi app: ' + (e.reason?.message || e.reason), 5000); } catch {} });
+// ---------- bộ dựng hình hỏng ----------
+const GL_MSG = {
+  nogl: ['Máy chưa hỗ trợ WebGL2', 'STL cần WebGL2 (tăng tốc đồ hoạ) để dựng ảnh.\nHãy cập nhật trình duyệt hoặc Android System WebView, bật tăng tốc phần cứng, rồi thử lại.'],
+  shader: ['Không dựng được bộ xử lý ảnh', 'Trình điều khiển đồ hoạ của máy từ chối bộ xử lý ảnh của STL.\nCập nhật hệ thống hoặc trình duyệt rồi thử lại.'],
+  lost: ['Bộ đồ hoạ bị hệ thống thu hồi', 'Thường do máy thiếu bộ nhớ – đóng bớt app khác rồi bấm Thử lại.'],
+};
+/** Hiện màn lỗi phủ kín (khoá mọi nút phía sau). live = đang chỉnh dở: Thử lại dựng lại bộ vẽ, giữ ảnh và chỉnh sửa. */
+function glFail(kind, err, live) {
+  const [t, d] = GL_MSG[kind] || GL_MSG.shader;
+  const line = kind === 'shader' && err?.message ? '\nChi tiết: ' + String(err.message).split('\n')[0].slice(0, 120) : '';
+  $('#gl-fail-t').textContent = t;
+  $('#gl-fail-d').textContent = d + (live && batch.items.length ? '\nẢnh và chỉnh sửa vẫn còn. Tải lại app sẽ mất phần chưa lưu.' : '') + line;
+  $('#gl-fail-reload').hidden = !live;
+  $('#gl-fail-retry').onclick = live ? () => rebuildView() : () => location.reload();
+  $('#gl-fail-reload').onclick = () => location.reload();
+  const box = $('#gl-fail'); box.hidden = false; box.dataset.kind = kind;
+  $('#gl-fail-retry').focus();
+}
+/** Dựng lại bộ vẽ chính sau khi hệ thống thu hồi: nạp lại bộ màu, ảnh, mặt nạ AI rồi vẽ. */
+function rebuildView() {
+  let r;
+  try { r = new Renderer($('#view'), { displayP3: true }); } catch (e) { glFail(e.kind || 'lost', e, true); toast('Chưa dựng lại được – thử lại sau giây lát', 2500); return false; }
+  if (r.gl.isContextLost()) { glFail('lost', null, true); return false; }
+  view = r;
+  for (const [id, rgba] of lutCache) view.addLut(id, rgba, LUT_N);
+  for (const [id, c] of curvesCache) view.addCurves(id, c);
+  toneOf = { img: null, grid: null };
+  const it = batch.items[batch.active];
+  if (state.video?.el) view.setImage(state.video.el, true, { mipmap: true });
+  else if (it) {
+    view.setImage(it.preview, it.srcSRGB, { mipmap: true }); viewHi = it.preview === it.full ? it : null;
+    view.setMask(state.ai.weights?.data || null, state.ai.weights?.w, state.ai.weights?.h);
+    view.setLight(state.ai.light?.data || null, state.ai.light?.w, state.ai.light?.h);
+    view.setDepth(it.lens?.data || null, it.lens?.w, it.lens?.h);
+    view.setFace(faceOf(it));
+    view.setStudio(it.geo && it.geo !== 'none' ? geoOf(it) : null);
+  }
+  $('#gl-fail').hidden = true;
+  reviveThumbR();
+  draw(); renderThumbs(100);
+  return true;
+}
 async function main() {
   // trang (index.html) cũ hơn mã app – thường do máy chủ cập nhật lệch nhau: tải lại 1 lần để lấy trang mới
   if (!$('#match-ref') || !$('#btn-keep')) {
@@ -3483,10 +3566,14 @@ async function main() {
   try {
     view = new Renderer($('#view'), { displayP3: true });
     thumbR = new Renderer(new OffscreenCanvas(THUMB_MAX, THUMB_MAX), { preserve: true });
-  } catch {
-    $('#empty-title').textContent = 'Thiết bị không hỗ trợ WebGL2'; $('#empty-title').classList.remove('sr-only');
+  } catch (e) {
+    console.error('khởi tạo WebGL2 lỗi', e);
+    $('#empty-title').textContent = 'Không dựng được ảnh trên máy này'; $('#empty-title').classList.remove('sr-only');
+    glFail(e.kind || 'shader', e, false);
     return;
   }
+  $('#view').addEventListener('webglcontextlost', (e) => { e.preventDefault(); glFail('lost', null, true); });
+  $('#view').addEventListener('webglcontextrestored', () => { if (!$('#gl-fail').hidden) rebuildView(); });
   dialI = new Dial($('#dial-intensity'), {
     min: 0, max: 100, value: 100, def: 100,
     onInput: (v) => { if (!state.lookId) return; state.intensity[state.lookId] = v; showValue($('#intensity-value'), String(v), '%'); draw(); },
@@ -3556,7 +3643,7 @@ async function main() {
 
   // danh sách màu dựng trước mọi thứ khác có thể lỗi / chờ lâu (kiểm tra mô-đun AI…)
   try { await loadLooks(); } catch (e) { console.error('nạp bộ màu lỗi', e); }
-  buildCards();
+  buildCards(); orderCards(false);
   try { state.ai.installed = await AI.isInstalled(); } catch { state.ai.installed = false; }
   Touch.isInstalled().then((v) => { state.touch.installed = v; refreshBokehUI(); }).catch(() => {});
   $('#ai-note').addEventListener('click', installAi);

@@ -693,7 +693,7 @@ const FACE_UNI = ['uFaceM1', 'uFaceM2', 'uFaceM3', 'uFaceLow', 'uFaceFill', 'uFa
 export class Renderer {
   constructor(canvas, { displayP3 = false, preserve = false } = {}) {
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, premultipliedAlpha: false, preserveDrawingBuffer: preserve });
-    if (!gl) throw new Error('Thiết bị không hỗ trợ WebGL2');
+    if (!gl) throw Object.assign(new Error('Thiết bị không hỗ trợ WebGL2'), { kind: 'nogl' });
     this.gl = gl;
     this.canvas = canvas;
     this.p3Output = false;
@@ -808,7 +808,7 @@ export class Renderer {
   #shader(type, src) {
     const gl = this.gl, s = gl.createShader(type);
     gl.shaderSource(s, src); gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Object.assign(new Error(gl.getShaderInfoLog(s) || 'shader'), { kind: gl.isContextLost() ? 'lost' : 'shader' });
     return s;
   }
 
@@ -818,7 +818,7 @@ export class Renderer {
     gl.attachShader(p, this.#shader(gl.FRAGMENT_SHADER, frag));
     gl.bindAttribLocation(p, 0, 'aPos');
     gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Object.assign(new Error(gl.getProgramInfoLog(p) || 'link'), { kind: gl.isContextLost() ? 'lost' : 'shader' });
     const u = {};
     for (const n of names) u[n] = gl.getUniformLocation(p, n);
     return { p, u };
