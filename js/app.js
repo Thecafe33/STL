@@ -1,6 +1,7 @@
 // STL – See The Light · điều khiển giao diện
 import { Renderer, DEFAULT_ADJUST } from './gl.js';
-import { buildMatch, bakeLut, crispness } from './colormatch.js';
+import { matchLut, crispness, regionStatsOf, regionCurves } from './colormatch.js';
+import * as Fit from './lutfit.js';
 import { decode, shrink, detectColorSpace, injectIcc, fileName, readCamera, isPocket, tagStl } from './image-io.js';
 import { RATIOS, oriSize, rotatedHalf, inside, fit, maxRect } from './geom.js';
 import { Dial, spoken } from './ui/dial.js';
@@ -366,13 +367,14 @@ function loadBuiltinLuts(builtin) {
 // ---------- ghép màu theo ảnh mẫu (tạo LUT ngay trên máy, lưu trong máy) ----------
 const MATCH_KEY = 'stl-matches', MATCH_MAX = 8;
 let tempMatch = null;   // màu ghép vừa tạo, chưa bấm Lưu: không ghi vào máy, đổi ảnh / mở lại app là mất
-const matchNote = (temp, extra, adaptive) => (temp ? 'Màu ghép tạm theo ảnh mẫu.' : 'Màu ghép theo ảnh mẫu – tạo ngay trên máy.')
+const matchNote = (temp, extra, adaptive, pair = false) => (pair ? (temp ? 'Màu học tạm từ cặp ảnh Trước / Sau.' : 'Màu học từ cặp ảnh Trước / Sau – tạo ngay trên máy.')
+  : temp ? 'Màu ghép tạm theo ảnh mẫu.' : 'Màu ghép theo ảnh mẫu – tạo ngay trên máy.')
   + (adaptive ? ' Mỗi ảnh được tính riêng để về giống ảnh mẫu (ảnh mẫu ở góc khung ảnh).' : '') + extra
   + (temp ? ' Bấm Lưu để giữ trong danh sách – nếu không, đổi ảnh hay mở lại app sẽ mất.' : ' Bấm Sửa (hoặc giữ lâu thẻ) để đổi tên / xoá.');
 const chinhText = (c) => c && Object.keys(c).length ? ' Với ảnh này kèm ' + Object.entries(c).map(([k, v]) => `${ADJUST.find((a) => a.id === k)?.label.toLowerCase()} +${v}`).join(', ') + '.' : '';
 function dropTempMatch() {
   if (!tempMatch) return;
-  const id = tempMatch.id; tempMatch = null;
+  const id = tempMatch.id; tempMatch = null; pairAcc = null;
   const i = state.looks.findIndex((l) => l.id === id);
   if (i >= 0) state.looks.splice(i, 1);
   lutCache.delete(id);
@@ -400,10 +402,10 @@ function saveTempMatch() {
   if (!store.set(MATCH_KEY, JSON.stringify([saved, ...rest]))) {
     toast('Chưa lưu được màu (bộ nhớ của trình duyệt đầy) – màu tạm vẫn còn trong lần chỉnh này', 4500); return;
   }
-  tempMatch = null;
+  tempMatch = null; pairAcc = null;
   for (const old of drop) removeMatchLook(old.id, false);
   Object.assign(m, saved); delete m.temp;
-  l.ten = ten; l.temp = false; l.ghi_chu = matchNote(false, l.extra, l.adaptive);
+  l.ten = ten; l.temp = false; l.ghi_chu = matchNote(false, l.extra, l.adaptive, l.pair);
   const name = $(`#looks .look[data-id="${CSS.escape(m.id)}"] .look-name`);
   if (name) name.textContent = l.ten;
   if (state.lookId === l.id) selectLook(l.id);
@@ -442,9 +444,18 @@ function openMatchSheet(id) {
   editId = id;
   const img = $('#match-sheet-ref'); if (l.ref) img.src = l.ref; else img.removeAttribute('src');
   $('#match-name').value = l.ten;
+  const co = $('#match-coloronly'); co.checked = l.crisp === false; co.closest('label').hidden = !l.adaptive;
   $('#match-sheet').hidden = false;
 }
 function closeMatchSheet() { $('#match-sheet').hidden = true; editId = null; }
+/** Chỉ lấy màu: bỏ phần Độ trong / Làm nét tự thêm theo ảnh mẫu – tính lại cho ảnh đang mở. */
+function setColorOnly(on) {
+  const l = state.looks.find((x) => x.id === editId);
+  if (!l?.adaptive) return;
+  if (!store.set(MATCH_KEY, JSON.stringify(matchList().map((m) => (m.id === l.id ? { ...m, crisp: !on } : m))))) { toast('Chưa lưu được (bộ nhớ đầy)', 3000); return; }
+  l.crisp = !on; l._built = new WeakMap(); l._cur = null;
+  refreshMatches();
+}
 function renameMatch() {
   const l = state.looks.find((x) => x.id === editId), ten = $('#match-name').value.trim().replace(/\s+/g, ' ').slice(0, 24);
   if (!l) return closeMatchSheet();
@@ -463,9 +474,15 @@ function deleteMatch() {
 }
 function matchList() { try { return JSON.parse(store.get(MATCH_KEY) || '[]'); } catch { return []; } }
 function addMatchLook(m, rgba) {
-  const adaptive = !!m.ref, extra = chinhText(m.chinh);
-  const l = { id: m.id, ten: m.ten, ghi_chu: matchNote(m.temp, extra, adaptive), nhom: 'Ghép', user: true, temp: !!m.temp, extra, cuong_do_mac_dinh: 100 };
-  if (adaptive) { l.adaptive = true; l.want = m.want; l._built = new WeakMap(); }
+  const adaptive = !!m.ref && !m.pair, extra = chinhText(m.chinh) + (m.note || '');
+  const l = { id: m.id, ten: m.ten, ghi_chu: matchNote(m.temp, extra, adaptive, !!m.pair), nhom: 'Ghép', user: true, temp: !!m.temp, extra, cuong_do_mac_dinh: 100 };
+  if (adaptive) {
+    l.adaptive = true; l.want = m.want; l._built = new WeakMap();
+    l.crisp = m.crisp !== false;
+    if (m.px) l.px = m.px;     // điểm ảnh mẫu đúng như LUT nhận (P3, không nén mất) – mở lại cho kết quả y hệt
+    if (m.reg) l.reg = m.reg;  // thống kê màu từng vùng (da / áo / tóc / nền) của ảnh mẫu
+  }
+  if (m.pair) l.pair = m.pair;
   if (m.chinh) l.chinh = m.chinh;
   if (m.ref) l.ref = m.ref;
   lutCache.set(l.id, rgba);
@@ -474,14 +491,23 @@ function addMatchLook(m, rgba) {
   state.looks.unshift(l);
   return l;
 }
+/** Điểm ảnh thô → PNG data URL (không nén mất, không đổi hệ màu – đọc lại ra đúng từng giá trị). */
+async function pngURL(rgba, w, h) {
+  const cv = new OffscreenCanvas(w, h);
+  cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba), w, h), 0, 0);
+  const blob = await cv.convertToBlob({ type: 'image/png' });
+  return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); });
+}
+async function pngPixels(url) {
+  const bmp = await createImageBitmap(await (await fetch(url)).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+  const c = new OffscreenCanvas(bmp.width, bmp.height), ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(bmp, 0, 0);
+  const d = ctx.getImageData(0, 0, bmp.width, bmp.height).data; d.w = bmp.width; d.h = bmp.height; bmp.close?.();
+  return d;
+}
 async function loadMatches() {
   for (const m of matchList().reverse()) {
-    try {
-      const bmp = await createImageBitmap(await (await fetch(m.png)).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-      const c = new OffscreenCanvas(bmp.width, bmp.height), ctx = c.getContext('2d', { willReadFrequently: true });
-      ctx.drawImage(bmp, 0, 0);
-      addMatchLook(m, ctx.getImageData(0, 0, bmp.width, bmp.height).data);
-    } catch (e) { console.warn('bỏ qua màu ghép lỗi', e); }
+    try { addMatchLook(m, await pngPixels(m.png)); } catch (e) { console.warn('bỏ qua màu ghép lỗi', e); }
   }
 }
 /** Điểm ảnh đúng như LUT nhận vào (Display P3, sau bước Chỉnh) – dựng bằng chính bộ vẽ ảnh nhỏ. */
@@ -519,23 +545,26 @@ function matchCrisp(rgba, base, want, src, srcSRGB) {
   return chinh;
 }
 /**
- * Ghép đúng nghĩa: đích là ẢNH MẪU, không phải phép biến đổi cố định. Mỗi ảnh được tính riêng để về giống mẫu
- * (ảnh đã giống mẫu thì gần như không đổi). Hai lượt: lượt 1 màu theo mẫu, chọn Độ trong / Làm nét đi kèm;
- * lượt 2 cho ảnh qua màu lượt 1 + Độ trong đúng như bộ vẽ làm, so lại với mẫu và bù phần lệch.
+ * Ghép đúng nghĩa: đích là ẢNH MẪU, không phải phép biến đổi cố định. Mỗi ảnh được tính riêng để về giống mẫu.
+ * matchLut: ảnh trùng mẫu → không đổi; khác cảnh → giảm lực; lượt 2 chỉ giữ khi kéo gần mẫu hơn. Lượt 2 học trên màu
+ * lượt 1 KHÔNG kèm Độ trong (bộ vẽ làm Độ trong sau LUT) – rồi mới chọn Độ trong / Làm nét đi kèm (trừ khi Chỉ lấy màu).
  */
-async function matchTo(tgt) {
-  const big = await shrink(state.preview, 1024), base = effectiveAdjust(null, 0);
-  const srcPx = lutInputPixels(state.thumb, state.srcSRGB, base);
-  const f1 = buildMatch(srcPx, tgt.px);
-  const chinh = matchCrisp(bakeLut(f1, LUT_N), base, tgt.want, big, state.srcSRGB);
-  big.close?.();
-  const adj2 = { ...base, sharpen: 0 };
-  if (chinh.clarity) adj2.clarity = Math.min(100, base.clarity + chinh.clarity);
-  const f2 = buildMatch(lutInputPixels(state.thumb, state.srcSRGB, adj2, '__match', false, 1024), tgt.px);
-  const rgba = bakeLut((r, g, b, o) => { f1(r, g, b, o); return f2(o[0], o[1], o[2], o); }, LUT_N);
+async function matchTo(tgt, { crisp = true } = {}) {
+  const base = effectiveAdjust(null, 0);
+  const src = lutInputPixels(state.thumb, state.srcSRGB, base);
+  const rgba = matchLut(src, tgt.px, { n: LUT_N });
+  let chinh = {};
+  if (crisp && tgt.want && !rgba.info.ident) {
+    const big = await shrink(state.preview, 1024);
+    chinh = matchCrisp(rgba, base, tgt.want, big, state.srcSRGB);
+    big.close?.();
+  }
   thumbR.setImage(state.thumb, state.srcSRGB);   // trả bộ vẽ ảnh nhỏ về ảnh đang chỉnh
-  return { rgba, chinh };
+  return { rgba, chinh, info: rgba.info, src };
 }
+const matchExtra = (r) => chinhText(r.chinh) + (r.info?.ident ? ' Ảnh này trùng ảnh mẫu nên giữ nguyên.' : r.info?.w < 0.3 ? ' Ảnh khác cảnh với ảnh mẫu nên chỉ lấy nhẹ tông màu.' : '');
+/** Điểm ảnh mẫu để đo: cùng một cỡ khi tạo và khi mở lại (lưu bản PNG đúng giá trị này). */
+const MATCH_PX = 256;
 /** Màu ghép (có ảnh mẫu) cho ảnh đang mở: tính một lần cho mỗi ảnh, nhớ lại. */
 async function ensureMatch(l) {
   if (!l?.adaptive || !state.full || !state.thumb) return false;
@@ -543,15 +572,18 @@ async function ensureMatch(l) {
   let r = l._built.get(key);
   if (!r) {
     if (!l._tgt) {
-      const bmp = await createImageBitmap(await (await fetch(l.ref)).blob());
-      const px = lutInputPixels(bmp, true, DEFAULT_ADJUST);
-      let want = l.want;
-      if (!want) { const o = lutInputPixels(bmp, true, DEFAULT_ADJUST, null, true, 1024); want = crispness(o, o.w, o.h); }
-      bmp.close?.();
-      l._tgt = { px, want };
+      if (l.px) l._tgt = { px: await pngPixels(l.px), want: l.want };
+      else {   // màu ghép đời cũ: chỉ có ảnh mẫu JPEG (sRGB)
+        const bmp = await createImageBitmap(await (await fetch(l.ref)).blob());
+        const px = lutInputPixels(bmp, true, DEFAULT_ADJUST);
+        let want = l.want;
+        if (!want) { const o = lutInputPixels(bmp, true, DEFAULT_ADJUST, null, true, 1024); want = crispness(o, o.w, o.h); }
+        bmp.close?.();
+        l._tgt = { px, want };
+      }
     }
     if (state.full !== key) return false;
-    r = await matchTo(l._tgt);
+    r = await matchTo(l._tgt, { crisp: l.crisp !== false });
     if (state.full !== key) return false;
     l._built.set(key, r);
   }
@@ -560,7 +592,24 @@ async function ensureMatch(l) {
   lutCache.set(l.id, r.rgba);
   view.addLut(l.id, r.rgba, LUT_N); thumbR.addLut(l.id, r.rgba, LUT_N);
   if (r.chinh && Object.keys(r.chinh).length) l.chinh = r.chinh; else delete l.chinh;
-  l.extra = chinhText(r.chinh); l.ghi_chu = matchNote(l.temp, l.extra, true);
+  l.extra = matchExtra(r);
+  l.ghi_chu = matchNote(l.temp, l.extra, true);
+  return true;
+}
+/**
+ * Ghép theo vùng: ảnh đang chỉnh đã có mặt nạ AI + màu ghép có thống kê vùng của ảnh mẫu →
+ * thêm đường cong riêng cho da (giữ da gốc) / áo / tóc / nền, áp sau LUT chung.
+ */
+const ZERO4 = [0, 0, 0, 0];
+function matchRegion(l) {
+  const r = l?._cur;
+  if (!l?.reg || !r?.src || !state.ai.weights || state.ai.forImage !== state.full) return false;
+  if (r.mask !== state.ai.weights) {
+    const img = { px: r.src, w: r.src.w, h: r.src.h }, mask = state.ai.weights;
+    const pre = regionStatsOf(img, mask), post = regionStatsOf(img, mask, (a, g, b, o) => Fit.lutAt(r.rgba, LUT_N, a, g, b, o));
+    r.curves = regionCurves(pre, post, l.reg).curves; r.mask = mask;
+  }
+  if (l._curves !== r.curves) { l._curves = r.curves; curvesCache.set(l.id, r.curves); view.addCurves(l.id, r.curves); }
   return true;
 }
 /** Đổi ảnh: tính lại các màu ghép cho ảnh mới – màu đang chọn trước, các thẻ còn lại sau. */
@@ -579,8 +628,21 @@ async function refreshMatches() {
     await new Promise((res) => setTimeout(res, 30));   // nhường cho giao diện
   }
 }
+/** Thống kê vùng của ảnh mẫu (chỉ khi mô-đun tách chủ thể đã cài – không tự tải). Làm tròn cho gọn bộ nhớ. */
+async function refRegions(preview, px) {
+  if (!state.ai.installed) return null;
+  try {
+    const seg = await AI.segment(preview, 640);
+    if (!seg) return null;
+    const st = regionStatsOf({ px, w: px.w, h: px.h }, AI.regionWeights(seg));
+    const r4 = (v) => Math.round(v * 1e4) / 1e4;
+    return st.map((row) => row.map((q) => ({ w: r4(q.w), a: r4(q.a), b: r4(q.b), c: r4(q.c) })));
+  } catch (e) { console.warn('tách vùng ảnh mẫu lỗi', e); return null; }
+}
+const COLOR_ONLY_KEY = 'stl-match-coloronly';
 async function createMatch(file) {
   if (!state.thumb || state.busy) return;
+  const crisp = store.get(COLOR_ONLY_KEY) !== '1';
   busy(true, 'Đang ghép màu theo ảnh mẫu…');
   try {
     const head = new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer());
@@ -588,27 +650,119 @@ async function createMatch(file) {
     const ref = await shrink(preview, 480);
     const refThumb = await refThumbURL(file);   // ảnh mẫu thu nhỏ: hiện góc khung ảnh để so màu (chỉ lưu trong máy)
     const refSRGB = detectColorSpace(head) !== 'p3';
-    const tgt = { px: lutInputPixels(ref, refSRGB, DEFAULT_ADJUST) };
-    const refOut = lutInputPixels(preview, refSRGB, DEFAULT_ADJUST, null, true, 1024);   // ảnh mẫu như mắt thấy (đo độ giòn)
-    tgt.want = crispness(refOut, refOut.w, refOut.h);
-    const { rgba, chinh } = await matchTo(tgt);
-    // lưu: ảnh LUT dạng PNG trong bộ nhớ máy
-    const cv = new OffscreenCanvas(LUT_N * LUT_N, LUT_N);
-    cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba), LUT_N * LUT_N, LUT_N), 0, 0);
-    const png = await new Promise(async (res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(await cv.convertToBlob({ type: 'image/png' })); });
+    const px = lutInputPixels(ref, refSRGB, DEFAULT_ADJUST, null, false, MATCH_PX);   // P3 đúng như LUT nhận – lưu nguyên giá trị
+    const tgt = { px };
+    if (crisp) { const refOut = lutInputPixels(preview, refSRGB, DEFAULT_ADJUST, null, true, 1024); tgt.want = crispness(refOut, refOut.w, refOut.h); }
+    const reg = await refRegions(preview, px);
+    const { rgba, chinh, info, src } = await matchTo(tgt, { crisp });
+    const png = await pngURL(rgba, LUT_N * LUT_N, LUT_N), pxURL = await pngURL(px, px.w, px.h);
     // chỉ là màu tạm: bấm Lưu mới ghi vào danh sách
     dropTempMatch();
-    const m = { id: 'match-' + Date.now().toString(36), ten: 'Ghép tạm', png, chinh, temp: true, ref: refThumb, want: tgt.want };
+    const m = { id: 'match-' + Date.now().toString(36), ten: 'Ghép tạm', png, chinh, temp: true, ref: refThumb, want: tgt.want, v: 2, px: pxURL };
+    if (!crisp) m.crisp = false;
+    if (reg) m.reg = reg;
     const l = addMatchLook(m, rgba);
-    if (l.adaptive) { l._tgt = tgt; l._built.set(state.full, { rgba, chinh }); }
+    if (l.adaptive) { l._tgt = tgt; const r = { rgba, chinh, info, src }; l._built.set(state.full, r); l._cur = r; l.extra = matchExtra(r); l.ghi_chu = matchNote(true, l.extra, true); }
     tempMatch = m;
     const card = lookCard(l), gocCard = $('#looks .look[data-id=""]');
     gocCard.after(card);
     selectLook(l.id); commit(true); centerCard(card, true); renderThumbs();
-    toast('Đã ghép màu – bấm Lưu nếu muốn giữ màu này', 3800);
+    if (l.reg) ensureRegions();
+    toast(info.ident ? 'Ảnh này trùng ảnh mẫu – màu giữ nguyên' : info.w < 0.3 ? 'Ảnh mẫu khác cảnh – chỉ lấy nhẹ tông màu. Bấm Lưu nếu muốn giữ' : 'Đã ghép màu – bấm Lưu nếu muốn giữ màu này', 3800);
   } catch (e) { console.error(e); toast('Ghép màu lỗi: ' + e.message, 3500); thumbR.setImage(state.thumb, state.srcSRGB); renderThumbs(); }
   finally { busy(false); }
 }
+
+// ---------- học màu từ cặp ảnh Trước / Sau (cùng khung): LUT cố định, áp như bộ màu thường ----------
+const PAIR_SIDE = 640;
+let pairBefore = null, pairAcc = null;   // pairAcc: các cặp đã học cho màu tạm hiện tại (Thêm cặp → học lại trên tất cả)
+async function pairPixels(file) {
+  const head = new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer());
+  const { preview } = await decode(file, 1280);
+  const px = lutInputPixels(preview, detectColorSpace(head) !== 'p3', DEFAULT_ADJUST, null, false, PAIR_SIDE);
+  preview.close?.();
+  return { px, w: px.w, h: px.h };
+}
+/** Đưa hai ảnh về cùng khung: cắt giữa theo tỉ lệ chung (nếu lệch), rồi cùng cỡ. */
+function samePair(a, b) {
+  const ra = a.w / a.h, rb = b.w / b.h, crop = Math.abs(ra / rb - 1) > 0.02, R = crop ? Math.min(ra, rb) : ra;
+  const W = Math.min(a.w, b.w, Math.round(Math.min(a.h, b.h) * R)), H = Math.max(1, Math.round(W / R));
+  const fit = (im) => {
+    const c0 = new OffscreenCanvas(im.w, im.h); c0.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(im.px), im.w, im.h), 0, 0);
+    let sw = im.w, sh = im.h; if (im.w / im.h > R) sw = im.h * R; else sh = im.w / R;
+    const c = new OffscreenCanvas(W, H), ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.imageSmoothingQuality = 'high'; ctx.drawImage(c0, (im.w - sw) / 2, (im.h - sh) / 2, sw, sh, 0, 0, W, H);
+    return { px: ctx.getImageData(0, 0, W, H).data, w: W, h: H };
+  };
+  return { a: fit(a), b: fit(b), crop };
+}
+function startPair(add = false) {
+  if (!state.thumb || state.busy) return;
+  if (!add) pairAcc = null;
+  pairBefore = null;
+  const f = $('#pair-file'); f.dataset.step = 'before';
+  toast('Chọn ảnh TRƯỚC – ảnh gốc chưa chỉnh', 3000);
+  f.click();
+}
+async function onPairFile(file) {
+  const f = $('#pair-file');
+  if (f.dataset.step === 'before') {
+    busy(true, 'Đang đọc ảnh Trước…');
+    try { pairBefore = await pairPixels(file); } catch (e) { toast('Không đọc được ảnh: ' + e.message, 3000); return; }
+    finally { busy(false); thumbR.setImage(state.thumb, state.srcSRGB); }
+    f.dataset.step = 'after';
+    toast('Đã có ảnh Trước – giờ chọn ảnh SAU (đã chỉnh màu, cùng khung)', 12000, { label: 'Chọn ảnh Sau', run: () => f.click() });
+    return;
+  }
+  if (!pairBefore) return;
+  busy(true, 'Đang học màu từ cặp ảnh…');
+  try {
+    const after = await pairPixels(file);
+    thumbR.setImage(state.thumb, state.srcSRGB);
+    const { a, b, crop } = samePair(pairBefore, after);
+    const off = Fit.align(a, b, 8);
+    if (off.ncc < 0.3) { toast('Hai ảnh không cùng khung – cần ảnh Trước và Sau của CÙNG một tấm', 4500); return; }
+    await new Promise((r) => setTimeout(r, 20));
+    const s = Fit.pairSamples(a, b, off);
+    if (s.n < 500) { toast('Cặp ảnh quá ít điểm dùng được (ảnh quá nhỏ hoặc cháy sáng)', 3500); return; }
+    // tách 1/5 số điểm để đo sai lệch (không dùng để học)
+    const acc = pairAcc && tempMatch && pairAcc.id === tempMatch.id ? pairAcc : { id: null, src: [], dst: [], tsrc: [], tdst: [], n: 0 };
+    for (let i = 0; i < s.n; i++) {
+      const T = i % 5 === 4, ps = T ? acc.tsrc : acc.src, pd = T ? acc.tdst : acc.dst;
+      ps.push(s.src[3 * i], s.src[3 * i + 1], s.src[3 * i + 2]); pd.push(s.dst[3 * i], s.dst[3 * i + 1], s.dst[3 * i + 2]);
+    }
+    acc.n++;
+    const rgba = Fit.fitLut(Float32Array.from(acc.src), Float32Array.from(acc.dst), { n: LUT_N });
+    const err = Fit.pairError(rgba, LUT_N, Float32Array.from(acc.tsrc), Float32Array.from(acc.tdst));
+    const png = await pngURL(rgba, LUT_N * LUT_N, LUT_N);
+    const note = ` Học từ ${acc.n} cặp ảnh, sai lệch trung bình ~${err.toFixed(1)}/255.`;
+    if (acc.id && tempMatch?.id === acc.id) {   // thêm cặp: học lại, thay LUT của màu tạm
+      const l = state.looks.find((x) => x.id === acc.id);
+      Object.assign(tempMatch, { png, note, pair: acc.n });
+      l.extra = note; l.pair = acc.n; l.ghi_chu = matchNote(true, note, false, true);
+      lutCache.set(l.id, rgba); view.addLut(l.id, rgba, LUT_N); thumbR.addLut(l.id, rgba, LUT_N);
+      selectLook(l.id); commit(true); renderThumbs();
+    } else {
+      dropTempMatch();
+      const m = { id: 'match-' + Date.now().toString(36), ten: 'Clone tạm', png, temp: true, ref: await refThumbURL(file), pair: acc.n, note, v: 2 };
+      const l = addMatchLook(m, rgba);
+      tempMatch = m; acc.id = m.id;
+      const card = lookCard(l); $('#looks .look[data-id=""]').after(card);
+      selectLook(l.id); commit(true); centerCard(card, true); renderThumbs();
+    }
+    pairAcc = acc; pairBefore = null;
+    const warn = off.ncc < 0.5 ? 'Hai ảnh lệch khung khá nhiều – màu có thể chưa đúng. ' : crop ? 'Hai ảnh khác tỉ lệ – đã cắt giữa cho khớp. ' : '';
+    toast(warn + `Đã học màu từ ${acc.n} cặp – thêm cặp khác để màu chắc hơn, bấm Lưu để giữ`, 6000, { label: 'Thêm cặp', run: () => startPair(true) });
+  } catch (e) { console.error(e); toast('Học màu lỗi: ' + e.message, 3500); }
+  finally { busy(false); thumbR.setImage(state.thumb, state.srcSRGB); }
+}
+/** Thẻ Ghép màu: chọn cách ghép. */
+function openCloneSheet() {
+  if (!state.thumb) return;
+  $('#clone-coloronly').checked = store.get(COLOR_ONLY_KEY) === '1';
+  $('#clone-sheet').hidden = false;
+}
+function closeCloneSheet() { $('#clone-sheet').hidden = true; }
 function removeMatchLook(id, save = true) {
   const i = state.looks.findIndex((l) => l.id === id && l.user);
   if (i < 0) return;
@@ -638,8 +792,8 @@ function buildCards() {
   const add = document.createElement('button');
   add.className = 'look look-add'; add.type = 'button'; add.dataset.id = '__add';
   add.innerHTML = '<span class="look-thumb add-thumb" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3.5" y="5" width="9" height="12" rx="2.2"/><rect x="11.5" y="7" width="9" height="12" rx="2.2" fill="currentColor" fill-opacity=".18"/><path d="M15 3v3M13.5 4.5h3"/></svg></span><span class="look-name">Ghép màu</span>';
-  add.title = 'Chọn một ảnh có màu bạn thích – app tạo màu giống vậy cho ảnh này';
-  add.addEventListener('click', () => { if (!state.thumb) return; $('#match-file').click(); });
+  add.title = 'Theo một ảnh có màu bạn thích, hoặc học từ cặp ảnh Trước / Sau';
+  add.addEventListener('click', openCloneSheet);
   wrap.appendChild(add);
   for (const l of [{ id: null, ten: 'Gốc' }, ...state.looks]) wrap.appendChild(lookCard(l));
   wrap.addEventListener('scroll', tiltCards, { passive: true });
@@ -930,6 +1084,7 @@ function lookRender(id = state.lookId) {
   if (l?.vung && state.ai.weights && state.ai.forImage === state.full) {
     return { lutId: id + '#vung', region: { curvesId: id, det1: l.vung.khoi_nho, det2: l.vung.khoi_lon, smooth: l.vung.min, light: !!l.vung.den_flash } };
   }
+  if (l?.reg && id === state.lookId && matchRegion(l)) return { lutId: id, region: { curvesId: id, det1: ZERO4, det2: ZERO4, smooth: ZERO4, light: false } };
   return { lutId: id, region: null };
 }
 // Phần AI chạy ở luồng nền (js/ai/worker.js) để giao diện không bị đứng; lỗi worker thì chạy tại chỗ.
@@ -967,7 +1122,7 @@ async function ensureRegions() {
   const l = lookOf();
   if (state.media === 'video') return refreshAiNote();
   const needSkin = state.skin.tone !== 'off' || (state.adjust.soft || 0) > 0;   // tông da / mịn da: tách da bằng mô-đun AI sẵn có
-  if ((!l?.vung && !needSkin && !l?.icam?.people) || !state.preview) return refreshAiNote();
+  if ((!l?.vung && !needSkin && !l?.icam?.people && !l?.reg) || !state.preview) return refreshAiNote();
   if (!state.ai.installed) return refreshAiNote();
   // đã có mặt nạ; Gx7 cần thêm ánh sáng mà chưa có (lần trước chạy cho tông da) -> chạy lại
   if (state.ai.forImage === state.full && state.ai.weights && !(l?.vung?.den_flash && !state.ai.light)) return refreshAiNote();
@@ -2370,7 +2525,7 @@ function cancelPendExport() {
 }
 /** Quay lại (Android) / Esc: đóng bảng đang mở trước khi thoát. → true nếu đã xử lý. */
 function appBack() {
-  for (const id of ['#ai-sheet', '#export-sheet', '#match-sheet']) { const el = $(id); if (el && !el.hidden) { el.hidden = true; if (id === '#match-sheet') editId = null; return true; } }
+  for (const id of ['#ai-sheet', '#export-sheet', '#match-sheet', '#clone-sheet']) { const el = $(id); if (el && !el.hidden) { el.hidden = true; if (id === '#match-sheet') editId = null; return true; } }
   if (pendExport) { cancelPendExport(); return true; }
   return false;
 }
@@ -2681,8 +2836,8 @@ async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
     if ((sp?.ai || (softAI() && effectiveAdjust().soft > 0) || tp?.people > 0) && !lr.region) r.setMask(state.ai.weights.data, state.ai.weights.w, state.ai.weights.h);
     if (lr.region) {
       const l = lookOf();
-      r.addLut(lr.lutId, await lutData({ id: lr.lutId, file: l.vung.lut }), LUT_N);
-      r.addCurves(state.lookId, await curvesData(l));
+      if (l.vung) { r.addLut(lr.lutId, await lutData({ id: lr.lutId, file: l.vung.lut }), LUT_N); r.addCurves(state.lookId, await curvesData(l)); }
+      else r.addCurves(state.lookId, curvesCache.get(state.lookId));   // màu ghép theo vùng: đường cong đã tính cho ảnh này
       r.setMask(state.ai.weights.data, state.ai.weights.w, state.ai.weights.h);
       if (state.ai.light) r.setLight(state.ai.light.data, state.ai.light.w, state.ai.light.h);
     }
@@ -3740,6 +3895,13 @@ async function main() {
   $('#match-name')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') renameMatch(); });
   $('#match-delete')?.addEventListener('click', deleteMatch);
   $('#match-cancel')?.addEventListener('click', closeMatchSheet);
+  $('#match-coloronly')?.addEventListener('change', (e) => setColorOnly(e.target.checked));
+  $('#clone-ref')?.addEventListener('click', () => { closeCloneSheet(); $('#match-file').click(); });
+  $('#clone-pair')?.addEventListener('click', () => { closeCloneSheet(); startPair(); });
+  $('#clone-coloronly')?.addEventListener('change', (e) => store.set(COLOR_ONLY_KEY, e.target.checked ? '1' : '0'));
+  $('#clone-cancel')?.addEventListener('click', closeCloneSheet);
+  $('#clone-sheet')?.addEventListener('click', (e) => { if (e.target.id === 'clone-sheet') closeCloneSheet(); });
+  $('#pair-file')?.addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) onPairFile(f); });
   $('#match-sheet')?.addEventListener('click', (e) => { if (e.target.id === 'match-sheet') closeMatchSheet(); });
   const mr = $('#match-ref');
   if (mr) {

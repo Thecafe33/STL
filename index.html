@@ -131,6 +131,7 @@
     <div id="tab-looks" class="tab-panel">
       <div id="looks" class="looks"></div>
       <input id="match-file" type="file" accept="image/*" hidden>
+      <input id="pair-file" type="file" accept="image/*" hidden>
       <div class="row-head">
         <span id="look-title" class="row-title sr-only">S1</span>
         <span id="look-note" class="note one-line" role="button" tabindex="0" title="Chạm để xem đầy đủ"></span>
@@ -334,11 +335,23 @@
         <img id="match-sheet-ref" alt="Ảnh mẫu">
         <label class="match-name">Tên màu<input id="match-name" type="text" maxlength="24" autocomplete="off" spellcheck="false"></label>
       </div>
+      <label class="opt-check"><input id="match-coloronly" type="checkbox"><span>Chỉ lấy màu<small>Không tự thêm Độ trong / Làm nét theo ảnh mẫu</small></span></label>
       <div class="sheet-row">
         <button id="match-delete" class="btn danger" type="button">Xoá màu</button>
         <button id="match-rename" class="btn primary" type="button">Lưu tên</button>
       </div>
       <button id="match-cancel" class="btn" type="button">Huỷ</button>
+    </div>
+  </div>
+  <div id="clone-sheet" class="sheet-wrap" hidden>
+    <div class="sheet glass card" role="dialog" aria-labelledby="clone-sheet-title">
+      <div id="clone-sheet-title" class="sheet-title">Ghép màu</div>
+      <div class="export-list">
+        <button id="clone-ref" class="export-item" type="button"><span class="export-name">Theo ảnh mẫu</span><span class="export-sub">Chọn một ảnh có màu bạn thích – mỗi ảnh được tính riêng cho giống mẫu</span></button>
+        <button id="clone-pair" class="export-item" type="button"><span class="export-name">Từ cặp ảnh Trước / Sau</span><span class="export-sub">Ảnh gốc và ảnh đã chỉnh màu của cùng một tấm – học đúng cách chỉnh đó, áp cho ảnh nào cũng như nhau</span></button>
+      </div>
+      <label class="opt-check"><input id="clone-coloronly" type="checkbox"><span>Chỉ lấy màu<small>Theo ảnh mẫu: không tự thêm Độ trong / Làm nét</small></span></label>
+      <button id="clone-cancel" class="btn" type="button">Huỷ</button>
     </div>
   </div>
   <div id="ai-sheet" class="sheet-wrap" hidden>
