@@ -1,8 +1,57 @@
-# STL – Kết quả Clone LUT v1.10.4 (chế độ Nhanh)
+# STL – Kết quả Clone LUT v1.10.4 – v1.10.5 (chế độ Nhanh)
 
 Đối chiếu với [kế hoạch 9/10](./ke-hoach-clone-lut-9-diem.md). **Chưa đủ điều kiện công bố 9/10.** Bộ giải đã cải thiện rõ trên ảnh mới, nhưng còn ca xấu hơn đối chứng. Ba tiêu chí cần dữ liệu và người đánh giá mà máy phát triển không có.
 
-## 1. Thay đổi
+## 0. Cập nhật v1.10.5 – tốc độ và ca Gx7
+
+**Tốc độ.** Hệ phương trình (dữ liệu + Hessian + tiên nghiệm) được dựng sẵn thành ma trận thưa, mỗi hàng tối đa 33 phần tử. Phần Hessian chỉ phụ thuộc kích thước lưới nên được dựng một lần rồi dùng lại. Số vòng lặp giảm vì mỗi bước đã khởi đầu gần nghiệm: lưới 17 còn 100 vòng, các lượt bền vững 50 vòng, tinh chỉnh ở 33 còn 20 vòng. Kết quả gần như không đổi: TB 2,9564 → 2,9561 trên bộ hồi quy.
+
+| Thời gian học mỗi cặp (máy phát triển) | 1.10.3 | 1.10.4 | 1.10.5 |
+|---|---:|---:|---:|
+| Bộ hồi quy 14 ca (kèm align) | ~0,37 s | ~0,75–1,0 s | **~0,29 s** |
+| Bộ phát triển 80 ca | ~0,41 s | ~0,88 s | **~0,27 s** |
+
+Bản 1.10.5 nhanh hơn cả 1.10.3, nên điều kiện chặn về hiệu năng trên máy phát triển đã được gỡ. Vẫn cần đo trên điện thoại.
+
+**Ca Gx7 samp→grace (8,71 so với 5,43 ở bản cũ): đã chẩn đoán, không sửa được bằng bộ học.** Gx7 làm tối vùng xám (128 → 101) nhưng nâng sáng vùng xanh lam (80,120,170 → 94,127,172). Ảnh học samp không có điểm xanh lam nào: màu "xanh nhất" có trong đó là 159,172,178. Mọi bộ học chỉ có thể suy theo vùng xám đã thấy, ra 54,93,147. Các hướng đã thử đều làm hỏng nhiều ca khác:
+
+| Thử | Gx7 samp→grace | TB 14 ca | Ca < 5 |
+|---|---:|---:|---:|
+| Hiện hành | 8,71 | 2,96 | 13/14 |
+| Thu nhỏ phần ngoại suy theo khoảng cách tới dữ liệu (3 mức) | 5,66–7,24 | 3,09–4,19 | 7–12/14 |
+| Ridge mạnh hơn cho mô hình toàn cục (0,03 / 0,1) | 7,83 / 7,44 | 3,23 / 3,50 | 12 / 11 |
+| Đa thức không có số hạng chéo, hoặc bậc 3 theo kênh | 8,74 / 9,00 | 2,98 / 2,99 | 13/14 |
+| Tiên nghiệm đồng nhất (deg 0) | 6,90 | 3,57 | 11/14 |
+
+Thử thêm một chỉ số độ tin cậy từ dữ liệu học, như phần dư của mô hình toàn cục hay mức thay đổi của look, nhân với độ phủ. Trên 94 ca (bộ hồi quy và bộ phát triển), tương quan với sai số thực là 0,80–0,82, gần như bằng độ phủ đơn thuần (0,79). Chỉ số này không tách được Gx7 khỏi S2: hai ca cùng thiếu 29% màu với phần dư như nhau. Vì thế không thêm cảnh báo mới.
+
+Cách xử lý được chọn là cho người dùng biết **thiếu màu gì**: cảnh báo độ phủ giờ kèm nhóm màu chiếm phần lớn vùng chưa học, ví dụ “Ảnh này có ~28% màu chưa có trong cặp học (chủ yếu xanh lam / trời) – thêm một cặp có màu này để chắc hơn”. Thêm đúng cặp đó thì ca này hết lỗi:
+
+| Cặp học → áp lên grace (Gx7) | 1.10.3 | 1.10.5 |
+|---|---:|---:|
+| samp | 5,56 | 8,11 |
+| samp + beach (có trời) | 4,92 | 4,23 |
+| samp + city (có trời) | 2,59 | **0,99** |
+
+Ngưỡng cảnh báo giữ nguyên: nhắc nhẹ từ 10%, nhắc mạnh từ 30% màu chưa phủ. Đo trên 92 ca:
+- Ở mức nhẹ: bỏ sót 2/12 ca có MAE > 6, báo nhầm 23/78 ca có MAE < 5.
+- Ở mức mạnh: bỏ sót 3/12, báo nhầm 1/78.
+
+**Số liệu cuối 1.10.5:**
+- Bộ hồi quy: TB 2,9561, trung vị 2,28, P95 8,71, 13/14 ca dưới 5, giữ lại 0,2680.
+- Bộ phát triển: TB 3,31, trung vị 1,63, P95 13,63, max 26,77 (1.10.3: 26,89), 64/80 ca dưới 5.
+- Nhiều cặp (TB / max): 1 cặp 6,89 / 37,60; 2 cặp 5,53 / 24,85; 3 cặp 5,63 / 26,70; 5 cặp 3,22 / 13,55.
+- Cặp JPEG lệch khung, các chiều a→b / b→a / a→s / s→a: 5,70 / 5,31 / 3,28 / 11,97 (1.10.3: 5,92 / 5,21 / 8,76 / 12,44).
+- Bộ cũ 25 ca: 5,95.
+
+**Điều kiện chặn còn mở:**
+- Gx7 samp→grace tệ hơn bản cũ khi chỉ có 1 cặp không chứa màu trời.
+- Max ở chế độ 1 cặp cao hơn bản cũ (37,60 so với 26,87; ca J2 học từ ảnh có rất ít màu).
+- Các tiêu chí 1 (phần tập độc lập), 3, 6, 9 chưa đánh giá.
+
+Số liệu chi tiết của v1.10.4 bên dưới vẫn đúng cho thuật toán; chỉ phần tốc độ đã được thay bằng số trên.
+
+## 1. Thay đổi (v1.10.4)
 
 Chỉ thay bộ học LUT trong [lutfit.js](./js/lutfit.js). Định dạng LUT (PNG 33³), cách đọc, xem trước, xuất và LUT đã lưu đều giữ nguyên. Bộ giải 1.10.3 vẫn còn dưới tên `fitLutV1`, gọi bằng `fitLut(src, dst, { v1: true })` để đối chứng hoặc quay lại.
 

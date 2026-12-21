@@ -60,7 +60,7 @@ export function pairSamples(a, b, off, maxN = 24000) {
  * - Trọng số bền vững (2 lượt): điểm lệch bất thường do lệch khung, phản sáng, chỉnh cục bộ bị giảm trọng số.
  * - Giải ở lưới 17 (đi lên từ lưới 5, 9 cho hội tụ nhanh), phóng lên 33 rồi tinh chỉnh có kéo về nghiệm lưới 17.
  */
-export const FIT = { lamSmooth: 0.3, lamPrior: 0.002, deg: 2, ridge: 0.003, bal: 0.75, levels: [5, 9, 17], iters: 150, robust: 2, robustMin: 0.03, refineP: 0.05, refineIt: 40 };
+export const FIT = { lamSmooth: 0.3, lamPrior: 0.002, deg: 2, ridge: 0.003, bal: 0.75, levels: [5, 9, 17], iters: 100, robust: 2, robustIt: 50, robustMin: 0.03, refineP: 0.05, refineIt: 20 };
 
 // toạ độ 8 nút + trọng số tam tuyến tính của từng mẫu trên lưới n
 function stencil(src, n) {
@@ -130,48 +130,60 @@ export function balanceWeights(src, p = FIT.bal, g = 17) {
   return w;
 }
 
+// 33 độ lệch nút mà hệ phương trình có thể nối: hộp 3×3×3 (dữ liệu tam tuyến tính, Hessian chéo) + ±2 theo trục (Hessian thẳng)
+const OFFS = []; for (let dz = -2; dz <= 2; dz++) for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+  const a = Math.abs(dx), b = Math.abs(dy), c = Math.abs(dz);
+  if ((a <= 1 && b <= 1 && c <= 1) || (a + b + c === 2 && (a === 2 || b === 2 || c === 2))) OFFS.push([dx, dy, dz]);
+}
+const KO = new Int8Array(125).fill(-1); OFFS.forEach(([dx, dy, dz], k) => { KO[(dz + 2) * 25 + (dy + 2) * 5 + dx + 2] = k; });
+const K = OFFS.length, KC = KO[62];   // 62 = (0,0,0)
+
 /**
- * Gradient liên hợp có tiền điều kiện Jacobi cho
- *   (AᵀWA + λs·Hess + λp·I) x = AᵀW·dst + λp·base
+ * Dựng sẵn ma trận hệ (AᵀWA + λs·Hess + λp·I) dạng thưa, mỗi hàng ≤ 33 phần tử.
  * Hess = năng lượng đạo hàm bậc hai đầy đủ (∂rr, ∂gg, ∂bb và 2·∂rg, ∂rb, ∂gb), biên tự nhiên.
  */
-function solve(st, dst, wt, n, lamSmooth, lamPrior, iters, x0, base) {
-  const N = n * n * n, nn = n * n, { idx, wts, m } = st;
-  let AtA;
-  if (N * 27 < m * 8) {   // lưới thô: dựng sẵn AᵀWA (27 hàng xóm), mỗi vòng tốn theo số nút thay vì số mẫu
-    const M = new Float64Array(N * 27), off = new Int32Array(27);
-    for (let o = 0; o < 27; o++) off[o] = ((((o / 9) | 0) - 1) * n + (((o / 3) | 0) % 3 - 1)) * n + (o % 3 - 1);
-    for (let i = 0; i < m; i++) { const q = wt ? wt[i] : 1; for (let k1 = 0; k1 < 8; k1++) { const a = idx[i * 8 + k1], w1 = wts[i * 8 + k1] * q; if (!w1) continue; for (let k2 = 0; k2 < 8; k2++) M[a * 27 + (((k2 >> 2) & 1) - ((k1 >> 2) & 1) + 1) * 9 + (((k2 >> 1) & 1) - ((k1 >> 1) & 1) + 1) * 3 + ((k2 & 1) - (k1 & 1) + 1)] += w1 * wts[i * 8 + k2]; } }
-    const nz = []; for (let a = 0; a < N; a++) for (let o = 0; o < 27; o++) if (M[a * 27 + o]) { nz.push(a); break; }
-    AtA = (x, out) => { out.fill(0); for (const a of nz) { let r = 0, g = 0, b = 0; for (let o = 0; o < 27; o++) { const v = M[a * 27 + o]; if (!v) continue; const j = (a + off[o]) * 3; r += v * x[j]; g += v * x[j + 1]; b += v * x[j + 2]; } out[a * 3] = r; out[a * 3 + 1] = g; out[a * 3 + 2] = b; } };
-  } else {
-    const tmpS = new Float64Array(m * 3);
-    AtA = (x, out) => {
-      for (let i = 0; i < m; i++) { let r = 0, g = 0, b = 0; for (let k = 0; k < 8; k++) { const j = idx[i * 8 + k] * 3, w = wts[i * 8 + k]; r += w * x[j]; g += w * x[j + 1]; b += w * x[j + 2]; } const q = wt ? wt[i] : 1; tmpS[3 * i] = r * q; tmpS[3 * i + 1] = g * q; tmpS[3 * i + 2] = b * q; }
-      out.fill(0);
-      for (let i = 0; i < m; i++) for (let k = 0; k < 8; k++) { const j = idx[i * 8 + k] * 3, w = wts[i * 8 + k]; out[j] += w * tmpS[3 * i]; out[j + 1] += w * tmpS[3 * i + 1]; out[j + 2] += w * tmpS[3 * i + 2]; }
-    };
+const HESS = new Map();   // phần Hessian (λ = 1) chỉ phụ thuộc kích thước lưới – dựng một lần rồi dùng lại
+function hessMatrix(n) {
+  if (HESS.has(n)) return HESS.get(n);
+  const N = n * n * n, nn = n * n, M = new Float32Array(N * K), ST = [1, n, nn];
+  const term = (nodes, d, v, s) => { for (let p = 0; p < nodes.length; p++) for (let q = 0; q < nodes.length; q++) M[nodes[p] * K + KO[d[q] - d[p] + 62]] += s * v[p] * v[q]; };
+  const D = [1, 5, 25], V3 = [1, -2, 1], V4 = [1, -1, -1, 1];
+  for (let b = 0, j = 0; b < n; b++) for (let g = 0; g < n; g++) for (let r = 0; r < n; r++, j++) {
+    const c = [r, g, b];
+    for (let a = 0; a < 3; a++) if (c[a] > 0 && c[a] < n - 1) term([j - ST[a], j, j + ST[a]], [-D[a], 0, D[a]], V3, 1);
+    for (let a = 0; a < 3; a++) for (let e = a + 1; e < 3; e++) if (c[a] < n - 1 && c[e] < n - 1) term([j, j + ST[a], j + ST[e], j + ST[a] + ST[e]], [0, D[a], D[e], D[a] + D[e]], V4, 2);
   }
-  const hess = (x, out) => {
-    out.fill(0);
-    for (let b = 0; b < n; b++) for (let g = 0; g < n; g++) for (let r = 0; r < n; r++) {
-      const j3 = ((b * n + g) * n + r) * 3;
-      const ax = (s3) => { for (let c = 0; c < 3; c++) { const d = x[j3 - s3 + c] - 2 * x[j3 + c] + x[j3 + s3 + c]; out[j3 - s3 + c] += d; out[j3 + c] -= 2 * d; out[j3 + s3 + c] += d; } };
-      const mx = (s3, t3) => { for (let c = 0; c < 3; c++) { const d = 2 * (x[j3 + s3 + t3 + c] - x[j3 + s3 + c] - x[j3 + t3 + c] + x[j3 + c]); out[j3 + s3 + t3 + c] += d; out[j3 + s3 + c] -= d; out[j3 + t3 + c] -= d; out[j3 + c] += d; } };
-      const er = r < n - 1, eg = g < n - 1, eb = b < n - 1;
-      if (r > 0 && er) ax(3); if (g > 0 && eg) ax(3 * n); if (b > 0 && eb) ax(3 * nn);
-      if (er && eg) mx(3, 3 * n); if (er && eb) mx(3, 3 * nn); if (eg && eb) mx(3 * n, 3 * nn);
-    }
-  };
-  const tmpH = new Float64Array(N * 3);
-  const H = (x, out) => { AtA(x, out); hess(x, tmpH); for (let i = 0; i < N * 3; i++) out[i] += lamSmooth * tmpH[i] + lamPrior * x[i]; };
-  const rhs = new Float64Array(N * 3), Md = new Float64Array(N);
-  for (let i = 0; i < m; i++) { const q = wt ? wt[i] : 1; for (let k = 0; k < 8; k++) { const a = idx[i * 8 + k], w = wts[i * 8 + k] * q, j = a * 3; rhs[j] += w * dst[3 * i]; rhs[j + 1] += w * dst[3 * i + 1]; rhs[j + 2] += w * dst[3 * i + 2]; Md[a] += w * wts[i * 8 + k]; } }
+  HESS.set(n, M); return M;
+}
+function assemble(st, wt, n, lamSmooth, lamPrior) {
+  const N = n * n * n, nn = n * n, { idx, wts, m } = st, M = new Float64Array(N * K), Hm = hessMatrix(n);
+  for (let i = 0; i < N * K; i++) M[i] = lamSmooth * Hm[i];
+  // dữ liệu: cặp góc (k1, k2) của khối chứa mẫu
+  const dk = new Int8Array(64); for (let k1 = 0; k1 < 8; k1++) for (let k2 = 0; k2 < 8; k2++) dk[k1 * 8 + k2] = KO[(((k2 >> 2) & 1) - ((k1 >> 2) & 1) + 2) * 25 + (((k2 >> 1) & 1) - ((k1 >> 1) & 1) + 2) * 5 + (k2 & 1) - (k1 & 1) + 2];
+  for (let i = 0; i < m; i++) { const q = wt ? wt[i] : 1; for (let k1 = 0; k1 < 8; k1++) { const w1 = wts[i * 8 + k1] * q; if (!w1) continue; const r = idx[i * 8 + k1] * K; for (let k2 = 0; k2 < 8; k2++) M[r + dk[k1 * 8 + k2]] += w1 * wts[i * 8 + k2]; } }
+  for (let j = 0; j < N; j++) M[j * K + KC] += lamPrior;
+  // nén: chỉ giữ phần tử khác 0 (giá trị float32 – phép nhân ma trận bị giới hạn bởi băng thông bộ nhớ)
+  const DJ = Int32Array.from(OFFS, ([dx, dy, dz]) => dz * nn + dy * n + dx);
+  const ptr = new Int32Array(N + 1), col = new Int32Array(N * K), val = new Float32Array(N * K), dg = new Float64Array(N);
+  let e = 0;
+  for (let j = 0; j < N; j++) {
+    const o = j * K;
+    for (let k = 0; k < K; k++) { const v = M[o + k]; if (v !== 0) { col[e] = j + DJ[k]; val[e++] = v; } }
+    ptr[j + 1] = e; dg[j] = M[o + KC];
+  }
+  return { ptr, col: col.subarray(0, e), val: val.subarray(0, e), dg };
+}
+
+/** Gradient liên hợp tiền điều kiện Jacobi trên ma trận đã dựng; vế phải = AᵀW·dst + λp·base. */
+function solve(st, dst, wt, n, lamSmooth, lamPrior, iters, x0, base) {
+  const N = n * n * n, { idx, wts, m } = st, S = assemble(st, wt, n, lamSmooth, lamPrior), { ptr, col, val, dg } = S;
+  const H = (x, out) => { for (let j = 0; j < N; j++) { let r = 0, g = 0, b = 0; for (let e = ptr[j]; e < ptr[j + 1]; e++) { const v = val[e], c = col[e] * 3; r += v * x[c]; g += v * x[c + 1]; b += v * x[c + 2]; } out[3 * j] = r; out[3 * j + 1] = g; out[3 * j + 2] = b; } };
+  const rhs = new Float64Array(N * 3);
+  for (let i = 0; i < m; i++) { const q = wt ? wt[i] : 1; for (let k = 0; k < 8; k++) { const w = wts[i * 8 + k] * q, j = idx[i * 8 + k] * 3; rhs[j] += w * dst[3 * i]; rhs[j + 1] += w * dst[3 * i + 1]; rhs[j + 2] += w * dst[3 * i + 2]; } }
   for (let i = 0; i < N * 3; i++) rhs[i] += lamPrior * base[i];
-  for (let a = 0; a < N; a++) Md[a] = 1 / (Md[a] + 42 * lamSmooth + lamPrior);
   const x = Float64Array.from(x0), r = new Float64Array(N * 3), z = new Float64Array(N * 3), Hp = new Float64Array(N * 3);
   H(x, Hp); for (let i = 0; i < N * 3; i++) r[i] = rhs[i] - Hp[i];
-  const prec = () => { for (let i = 0; i < N * 3; i++) z[i] = r[i] * Md[(i / 3) | 0]; };
+  const prec = () => { for (let j = 0; j < N; j++) { const d = 1 / dg[j]; z[3 * j] = r[3 * j] * d; z[3 * j + 1] = r[3 * j + 1] * d; z[3 * j + 2] = r[3 * j + 2] * d; } };
   prec(); const p = Float64Array.from(z); let rs = 0; for (let i = 0; i < N * 3; i++) rs += r[i] * z[i];
   for (let it = 0; it < iters; it++) {
     H(p, Hp); let pHp = 0; for (let i = 0; i < N * 3; i++) pHp += p[i] * Hp[i];
@@ -211,7 +223,7 @@ export function fitLut(src, dst, opt = {}) {
     for (let i = 0; i < m; i++) w2[i] *= m / sw;
     wt = w2;
     const base = nodeIndex(pn, gm), [ls, lp] = lam(pn);
-    x = solve(st, dst, wt, pn, ls, lp, o.iters, x, base);
+    x = solve(st, dst, wt, pn, ls, lp, o.robustIt ?? o.iters, x, base);
   }
   if (top !== nOut) {
     x = upsample(x, top, nOut);
@@ -338,4 +350,34 @@ export function uncovered(grid, px, minCount = 3) {
     k++;
   }
   return k ? u / k : 0;
+}
+
+// nhóm màu dễ hiểu cho người dùng (theo HSV của điểm ảnh)
+function colorGroup(r, g, b) {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), v = mx / 255, s = mx ? (mx - mn) / mx : 0;
+  if (v < 0.16) return 'vùng tối';
+  if (s < 0.15) return mn > 225 ? 'vùng rất sáng' : 'xám / trung tính';
+  let h = 0, d = mx - mn;
+  if (mx === r) h = ((g - b) / d + 6) % 6; else if (mx === g) h = (b - r) / d + 2; else h = (r - g) / d + 4;
+  h *= 60;
+  if (h < 15 || h >= 345) return 'đỏ';
+  if (h < 45) return s < 0.65 && v > 0.35 ? 'da / cam nhạt' : 'cam';
+  if (h < 70) return 'vàng';
+  if (h < 165) return 'xanh lá';
+  if (h < 260) return 'xanh lam / trời';
+  if (h < 300) return 'tím';
+  return 'hồng';
+}
+/** Như uncovered() nhưng kèm các nhóm màu chiếm phần lớn vùng chưa học (mỗi nhóm ≥ 4% ảnh, tối đa 2 nhóm). */
+export function uncoveredColors(grid, px, minCount = 3) {
+  const { d, n } = grid, step = Math.max(1, Math.floor(px.length / 4 / 40000)), cnt = new Map();
+  let u = 0, k = 0;
+  for (let i = 0; i < px.length; i += 4 * step) {
+    const r = Math.round((px[i] / 255) * (n - 1)), g = Math.round((px[i + 1] / 255) * (n - 1)), b = Math.round((px[i + 2] / 255) * (n - 1));
+    k++;
+    if (d[(b * n + g) * n + r] >= minCount) continue;
+    u++; const name = colorGroup(px[i], px[i + 1], px[i + 2]); cnt.set(name, (cnt.get(name) || 0) + 1);
+  }
+  const groups = [...cnt].map(([name, c]) => ({ name, frac: c / k })).filter((x) => x.frac >= 0.04).sort((a, b) => b.frac - a.frac).slice(0, 2);
+  return { u: k ? u / k : 0, groups };
 }

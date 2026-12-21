@@ -640,9 +640,10 @@ function curLutPx() {
 /** Clone: ảnh đang chỉnh có bao nhiêu màu nằm ngoài vùng các cặp đã học (ở đó LUT chỉ đoán – sai nhiều hơn ~3 lần). */
 function coverText(l) {
   const px = l.cov && curLutPx(); if (!px) return '';
-  const u = Fit.uncovered(l.cov, px), p = Math.round(u * 100);
-  return u > 0.3 ? ` Ảnh này có ~${p}% màu chưa có trong cặp học – phần đó màu chỉ là đoán, dễ lệch; thêm cặp có những màu này.`
-    : u > 0.1 ? ` Ảnh này có ~${p}% màu chưa có trong cặp học.` : '';
+  const { u, groups } = Fit.uncoveredColors(l.cov, px), p = Math.round(u * 100);
+  const what = groups.length ? ` (chủ yếu ${groups.map((x) => x.name).join(', ')})` : '';
+  return u > 0.3 ? ` Ảnh này có ~${p}% màu chưa có trong cặp học${what} – phần đó màu chỉ là đoán, dễ lệch; thêm cặp có những màu này.`
+    : u > 0.1 ? ` Ảnh này có ~${p}% màu chưa có trong cặp học${what} – phần đó là đoán; thêm một cặp có màu này để chắc hơn.` : '';
 }
 function refreshCover() {
   for (const l of state.looks) if (l.pair && l.cov) {
