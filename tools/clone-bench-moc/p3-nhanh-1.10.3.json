@@ -1,0 +1,422 @@
+{
+ "che_do": "nhanh",
+ "opt": {
+  "v1": true
+ },
+ "manifest": {
+  "chuyen_mau": "sRGB → Display P3 (ma trận cố định, đường truyền sRGB)",
+  "resize": "Lanczos, cao 640 (học) / 360 (đo)",
+  "python": "3.13.18",
+  "pillow": "13.0.0",
+  "numpy": "2.5.3",
+  "matplotlib": "3.11.2",
+  "kich_thuoc": {
+   "samp_640": [
+    360,
+    640
+   ],
+   "samp_360": [
+    202,
+    360
+   ],
+   "grace_640": [
+    512,
+    600
+   ],
+   "grace_360": [
+    307,
+    360
+   ],
+   "sky1_640": [
+    853,
+    640
+   ],
+   "sky1_360": [
+    480,
+    360
+   ],
+   "sky2_640": [
+    853,
+    640
+   ],
+   "sky2_360": [
+    480,
+    360
+   ],
+   "nosky1_640": [
+    853,
+    640
+   ],
+   "nosky1_360": [
+    480,
+    360
+   ],
+   "nosky2_640": [
+    853,
+    640
+   ],
+   "nosky2_360": [
+    480,
+    360
+   ]
+  },
+  "tep": {
+   "samp": {
+    "nguon": "assets/sample-thumb.jpg",
+    "sha256": "f935b2d6178d7fb3a5542ffd679ebe098c521e1b2e9a1f7b9c407460e051f66c",
+    "rgba_640_sha256": "507bda9f3bda763f6b8600f12ab860bc16b83b5b1e6eef85ccf50fd5a22ea2de",
+    "rgba_360_sha256": "9d111e4e65f004f1d48e627fcdf11bc69b6773570bea3a95699a5a9c1dc92996"
+   },
+   "grace": {
+    "nguon": "matplotlib:grace_hopper.jpg",
+    "sha256": "a8ca6d734765703b09728ab47fe59f473d93ae3967fc24c7c0288c3c7adb7130",
+    "rgba_640_sha256": "eb2ad28eb8ab823ab7fbb6f7d112735892753e09c16bfb2f375f4cc183682396",
+    "rgba_360_sha256": "f2d1d8dd39d76930ba4e4bd337eccd5e9f4de23d3e278bdeb692235fb42bbefa"
+   },
+   "sky1": {
+    "nguon": "samples/poco/IMG_20260907_181841.jpg",
+    "sha256": "49f2d76ac42984a33df2cd94040e465cf20444634dfcb396d06e70114bb228fa",
+    "rgba_640_sha256": "33e257f6e42c4c963fe1f8d040f38e20dd45cfbe52ffc4b4b6a4d97bd38f4ecd",
+    "rgba_360_sha256": "f76bfd98972a6bd7862fb93e126a25c3e1567102b19ff1174e7bc597f50dda23"
+   },
+   "sky2": {
+    "nguon": "samples/poco/IMG_20260912_160749.jpg",
+    "sha256": "e37fcf3afe5976f04f8cfc027596d58d15b70efcc87f7d24c34b6fc3f57d8833",
+    "rgba_640_sha256": "9004e6e1a0f400d2bbf3ce8888f48a9f118003a7910f939182a31634ca058163",
+    "rgba_360_sha256": "8c6af26307e9a72842542a592d6a3657ea9e3dc90ef8dac5d24055ea55e44173"
+   },
+   "nosky1": {
+    "nguon": "samples/poco/IMG_20260912_171540.jpg",
+    "sha256": "07d4f3cc8193eedca9ea4078c91544edf845d77ccddcc490fda495fda192a432",
+    "rgba_640_sha256": "a72105710030a1f626dea3ff79a9623ccd8416ce24b081a8c30e4d52e0ecde78",
+    "rgba_360_sha256": "cc22fc87a26074e7aab4e0faa1b6668312f9382a7f376fda8fdb06392564ae6c"
+   },
+   "nosky2": {
+    "nguon": "samples/poco/IMG_20260912_171751.jpg",
+    "sha256": "bf6b6110aac5f06b847369b8e13996a5175f96840fe854f1aa6dfe900a9a3184",
+    "rgba_640_sha256": "23c747a06b5d93622831136d74fc7738a37a13481cf7975a27484365d475156c",
+    "rgba_360_sha256": "6f7e312570674a3e0381f791c855fa5409827dc15041fc93b57d2a84d73f0275"
+   },
+   "lut_S1": {
+    "nguon": "looks/S1.png",
+    "sha256": "c9d558d291844f01f08c7ec7428331f0670b0b72ee0105d485943822a723b60c"
+   },
+   "lut_S2": {
+    "nguon": "looks/S2.png",
+    "sha256": "9e4fed02e1ffd65f4d2b6075c1c3b3ba879216b6eb365c901254430ab66b2149"
+   },
+   "lut_S3": {
+    "nguon": "looks/S3.png",
+    "sha256": "1c0ae666bb45312f08c79734e04a63ce1faea4968cf5c7d215bed14bb28a9ab5"
+   },
+   "lut_X1": {
+    "nguon": "looks/X1.png",
+    "sha256": "56ed840873ee5d721e02bc8368f77478e2d73748e7fbc7f9f08c567abaa812ba"
+   },
+   "lut_Icam": {
+    "nguon": "looks/Icam.png",
+    "sha256": "7e2ff66ba7a875bd9f6e2d12971f98bfbe49b9b9c7989dc9dc96a1f56d057f3c"
+   },
+   "lut_Gx7": {
+    "nguon": "looks/Gx7.png",
+    "sha256": "ddd9c143fbcfd66b2466ea6df82a780e277ca360b46b1b415168f209ba9eed6c"
+   },
+   "lut_OTTD_Matcha": {
+    "nguon": "looks/OTTD_Matcha.png",
+    "sha256": "b813637caf97da890f1718c851c1224d6edadf511a1d139f2a366b5f1f8f2dab"
+   }
+  }
+ },
+ "tom_tat": {
+  "tb": 7.346377755116911,
+  "trung_vi": 6.8271383761611775,
+  "p95": 14.371832599926659,
+  "max": 14.371832599926659,
+  "duoi5": 4,
+  "n": 14,
+  "giu_lai": 0.4578859376366852,
+  "ms": 457.0665095
+ },
+ "rows": [
+  {
+   "id": "S1 samp→grace",
+   "lut": "S1",
+   "chieu": "samp→grace",
+   "giu_lai": 0.5548018174623268,
+   "ms": 431.754436,
+   "anh_moi": 5.7422728917842925,
+   "giu_nguyen": 10.600766075521776,
+   "chua_phu": 0.27835685848715164,
+   "mae_chua_phu": 13.463539635071296,
+   "mae_da_phu": 2.763975960011368,
+   "mae_xám": 5.15234375,
+   "dao_xám": 0,
+   "mae_da": 4.278645833333333,
+   "dao_da": 1,
+   "mae_trời": 10.709635416666666,
+   "dao_trời": 1,
+   "mae_lá": 11.095052083333334,
+   "dao_lá": 1
+  },
+  {
+   "id": "S1 grace→samp",
+   "lut": "S1",
+   "chieu": "grace→samp",
+   "giu_lai": 0.4952870584554739,
+   "ms": 487.0484829999999,
+   "anh_moi": 9.486697836450311,
+   "giu_nguyen": 19.55704987165383,
+   "chua_phu": 0.0511001100110011,
+   "mae_chua_phu": 19.621008252601364,
+   "mae_da_phu": 8.94094545243754,
+   "mae_xám": 2.9440104166666665,
+   "dao_xám": 0,
+   "mae_da": 1.4505208333333333,
+   "dao_da": 1,
+   "mae_trời": 5.04296875,
+   "dao_trời": 1,
+   "mae_lá": 11.69140625,
+   "dao_lá": 1
+  },
+  {
+   "id": "S2 samp→grace",
+   "lut": "S2",
+   "chieu": "samp→grace",
+   "giu_lai": 0.49405140953379023,
+   "ms": 361.068749,
+   "anh_moi": 9.193808058873206,
+   "giu_nguyen": 14.252479189287007,
+   "chua_phu": 0.27835685848715164,
+   "mae_chua_phu": 25.29822736531877,
+   "mae_da_phu": 2.981907317317819,
+   "mae_xám": 2.328125,
+   "dao_xám": 0,
+   "mae_da": 3.6263020833333335,
+   "dao_da": 1,
+   "mae_trời": 21.998697916666668,
+   "dao_trời": 1,
+   "mae_lá": 10.60546875,
+   "dao_lá": 1
+  },
+  {
+   "id": "S2 grace→samp",
+   "lut": "S2",
+   "chieu": "grace→samp",
+   "giu_lai": 0.46681575934807673,
+   "ms": 390.810872,
+   "anh_moi": 14.371832599926659,
+   "giu_nguyen": 26.92119086908691,
+   "chua_phu": 0.0511001100110011,
+   "mae_chua_phu": 27.013186221743812,
+   "mae_da_phu": 13.691071049021312,
+   "mae_xám": 1.9908854166666667,
+   "dao_xám": 0,
+   "mae_da": 0.9427083333333334,
+   "dao_da": 1,
+   "mae_trời": 8.97265625,
+   "dao_trời": 1,
+   "mae_lá": 11.46875,
+   "dao_lá": 1
+  },
+  {
+   "id": "S3 samp→grace",
+   "lut": "S3",
+   "chieu": "samp→grace",
+   "giu_lai": 0.4412319984770823,
+   "ms": 333.7913219999998,
+   "anh_moi": 9.10015985040415,
+   "giu_nguyen": 13.204617565448185,
+   "chua_phu": 0.27835685848715164,
+   "mae_chua_phu": 26.335652060850343,
+   "mae_da_phu": 2.4519743551164384,
+   "mae_xám": 3.08984375,
+   "dao_xám": 0,
+   "mae_da": 2.1770833333333335,
+   "dao_da": 1,
+   "mae_trời": 22.30078125,
+   "dao_trời": 1,
+   "mae_lá": 8.56640625,
+   "dao_lá": 1
+  },
+  {
+   "id": "S3 grace→samp",
+   "lut": "S3",
+   "chieu": "grace→samp",
+   "giu_lai": 0.4589359278723309,
+   "ms": 657.1513610000002,
+   "anh_moi": 12.297689768976898,
+   "giu_nguyen": 23.17320773744041,
+   "chua_phu": 0.0511001100110011,
+   "mae_chua_phu": 22.895496950125583,
+   "mae_da_phu": 11.726977180066855,
+   "mae_xám": 2.5677083333333335,
+   "dao_xám": 0,
+   "mae_da": 0.75390625,
+   "dao_da": 1,
+   "mae_trời": 9.6171875,
+   "dao_trời": 1,
+   "mae_lá": 8.76171875,
+   "dao_lá": 1
+  },
+  {
+   "id": "X1 samp→grace",
+   "lut": "X1",
+   "chieu": "samp→grace",
+   "giu_lai": 0.31165196947947454,
+   "ms": 430.5016190000001,
+   "anh_moi": 6.580851128000965,
+   "giu_nguyen": 13.518762818192785,
+   "chua_phu": 0.27835685848715164,
+   "mae_chua_phu": 8.873607679972261,
+   "mae_da_phu": 5.696474246451678,
+   "mae_xám": 4.088541666666667,
+   "dao_xám": 1,
+   "mae_da": 1.6015625,
+   "dao_da": 1,
+   "mae_trời": 7.321614583333333,
+   "dao_trời": 1,
+   "mae_lá": 4.3046875,
+   "dao_lá": 1
+  },
+  {
+   "id": "X1 grace→samp",
+   "lut": "X1",
+   "chieu": "grace→samp",
+   "giu_lai": 0.32805612625499253,
+   "ms": 448.47658200000023,
+   "anh_moi": 1.6835579391272462,
+   "giu_nguyen": 7.586720755408874,
+   "chua_phu": 0.0511001100110011,
+   "mae_chua_phu": 2.534176533907427,
+   "mae_da_phu": 1.6377504685718702,
+   "mae_xám": 2.3502604166666665,
+   "dao_xám": 0,
+   "mae_da": 0.9505208333333334,
+   "dao_da": 1,
+   "mae_trời": 2.5651041666666665,
+   "dao_trời": 1,
+   "mae_lá": 3.8020833333333335,
+   "dao_lá": 2
+  },
+  {
+   "id": "Icam samp→grace",
+   "lut": "Icam",
+   "chieu": "samp→grace",
+   "giu_lai": 0.4762979438873667,
+   "ms": 402.81123199999956,
+   "anh_moi": 4.008776692001447,
+   "giu_nguyen": 7.408858125226203,
+   "chua_phu": 0.27835685848715164,
+   "mae_chua_phu": 9.632167468469639,
+   "mae_da_phu": 1.8396860424294097,
+   "mae_xám": 2.9153645833333335,
+   "dao_xám": 0,
+   "mae_da": 2.4752604166666665,
+   "dao_da": 1,
+   "mae_trời": 8.23828125,
+   "dao_trời": 1,
+   "mae_lá": 7.05078125,
+   "dao_lá": 1
+  },
+  {
+   "id": "Icam grace→samp",
+   "lut": "Icam",
+   "chieu": "grace→samp",
+   "giu_lai": 0.37148994841727356,
+   "ms": 469.4372169999997,
+   "anh_moi": 7.560533553355335,
+   "giu_nguyen": 13.566923359002567,
+   "chua_phu": 0.0511001100110011,
+   "mae_chua_phu": 20.72470398277718,
+   "mae_da_phu": 6.8516172975479686,
+   "mae_xám": 2.37890625,
+   "dao_xám": 0,
+   "mae_da": 0.7825520833333334,
+   "dao_da": 1,
+   "mae_trời": 3.4309895833333335,
+   "dao_trời": 1,
+   "mae_lá": 7.442708333333333,
+   "dao_lá": 1
+  },
+  {
+   "id": "Gx7 samp→grace",
+   "lut": "Gx7",
+   "chieu": "samp→grace",
+   "giu_lai": 0.5312445567083813,
+   "ms": 461.3326729999999,
+   "anh_moi": 6.8271383761611775,
+   "giu_nguyen": 9.859805163469659,
+   "chua_phu": 0.27835685848715164,
+   "mae_chua_phu": 15.492317860702986,
+   "mae_da_phu": 3.484749318755538,
+   "mae_xám": 7.25390625,
+   "dao_xám": 0,
+   "mae_da": 4.049479166666667,
+   "dao_da": 1,
+   "mae_trời": 8.673177083333334,
+   "dao_trời": 1,
+   "mae_lá": 9.236979166666666,
+   "dao_lá": 1
+  },
+  {
+   "id": "Gx7 grace→samp",
+   "lut": "Gx7",
+   "chieu": "grace→samp",
+   "giu_lai": 0.6180147487846881,
+   "ms": 603.5189620000001,
+   "anh_moi": 2.6335808580858084,
+   "giu_nguyen": 7.769994499449945,
+   "chua_phu": 0.0511001100110011,
+   "mae_chua_phu": 3.784714747039828,
+   "mae_da_phu": 2.5715900527505653,
+   "mae_xám": 13.177083333333334,
+   "dao_xám": 0,
+   "mae_da": 2.0091145833333335,
+   "dao_da": 1,
+   "mae_trời": 5.436197916666667,
+   "dao_trời": 1,
+   "mae_lá": 10.299479166666666,
+   "dao_lá": 1
+  },
+  {
+   "id": "OTTD_Matcha samp→grace",
+   "lut": "OTTD_Matcha",
+   "chieu": "samp→grace",
+   "giu_lai": 0.4363289391149034,
+   "ms": 504.59516799999983,
+   "anh_moi": 3.946254071661238,
+   "giu_nguyen": 5.568744721920618,
+   "chua_phu": 0.27835685848715164,
+   "mae_chua_phu": 8.99913318597495,
+   "mae_da_phu": 1.9972248691843455,
+   "mae_xám": 3.6067708333333335,
+   "dao_xám": 0,
+   "mae_da": 2.9401041666666665,
+   "dao_da": 1,
+   "mae_trời": 8.01953125,
+   "dao_trời": 0,
+   "mae_lá": 7.868489583333333,
+   "dao_lá": 1
+  },
+  {
+   "id": "OTTD_Matcha grace→samp",
+   "lut": "OTTD_Matcha",
+   "chieu": "grace→samp",
+   "giu_lai": 0.4261949231174313,
+   "ms": 416.6324570000006,
+   "anh_moi": 9.416134946828016,
+   "giu_nguyen": 16.95545471213788,
+   "chua_phu": 0.0511001100110011,
+   "mae_chua_phu": 16.923484033010407,
+   "mae_da_phu": 9.01184955461519,
+   "mae_xám": 1.6705729166666667,
+   "dao_xám": 0,
+   "mae_da": 0.7421875,
+   "dao_da": 1,
+   "mae_trời": 3.64453125,
+   "dao_trời": 1,
+   "mae_lá": 8.200520833333334,
+   "dao_lá": 1
+  }
+ ]
+}

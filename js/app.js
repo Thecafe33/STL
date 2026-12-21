@@ -482,7 +482,7 @@ function addMatchLook(m, rgba) {
     if (m.px) l.px = m.px;     // điểm ảnh mẫu đúng như LUT nhận (P3, không nén mất) – mở lại cho kết quả y hệt
     if (m.reg) l.reg = m.reg;  // thống kê màu từng vùng (da / áo / tóc / nền) của ảnh mẫu
   }
-  if (m.pair) { l.pair = m.pair; l.pairNote = m.note || ''; if (m.cov) l.cov = covDecode(m.cov); }
+  if (m.pair) { l.pair = m.pair; l.pairNote = m.note || ''; if (m.cov) l.cov = covDecode(m.cov); if (m.uns) l.uns = covDecode(m.uns, UNS_SCALE); }
   if (m.chinh) l.chinh = m.chinh;
   if (m.ref) l.ref = m.ref;
   lutCache.set(l.id, rgba);
@@ -621,13 +621,14 @@ function matchRegion(l) {
 /** Đổi ảnh: tính lại các màu ghép cho ảnh mới – màu đang chọn trước, các thẻ còn lại sau. */
 let matchGen = 0;
 /** Độ phủ màu (lưới 17³ số mẫu, tối đa 255) ⇄ chuỗi base64 để lưu cùng màu Clone. */
-function covEncode(g) {
-  const u = new Uint8Array(g.d.length); for (let i = 0; i < u.length; i++) u[i] = Math.min(255, Math.round(g.d[i]));
+const UNS_SCALE = 1020;   // độ bất đồng (0–0,25) lưu 8 bit: ×1020
+function covEncode(g, k = 1) {
+  const u = new Uint8Array(g.d.length); for (let i = 0; i < u.length; i++) u[i] = Math.min(255, Math.round(g.d[i] * k));
   let b = ''; for (let i = 0; i < u.length; i += 4096) b += String.fromCharCode(...u.subarray(i, i + 4096));
   return btoa(b);
 }
-function covDecode(str) {
-  try { const b = atob(str), d = new Float32Array(b.length); for (let i = 0; i < b.length; i++) d[i] = b.charCodeAt(i); return { d, n: Math.round(Math.cbrt(d.length)) }; } catch { return null; }
+function covDecode(str, k = 1) {
+  try { const b = atob(str), d = new Float32Array(b.length); for (let i = 0; i < b.length; i++) d[i] = b.charCodeAt(i) / k; return { d, n: Math.round(Math.cbrt(d.length)) }; } catch { return null; }
 }
 /** Điểm ảnh đang chỉnh như LUT nhận (nhớ theo ảnh) – để đo độ phủ màu. */
 const curPxCache = new WeakMap();
@@ -637,16 +638,24 @@ function curLutPx() {
   if (!px) { px = lutInputPixels(state.thumb, state.srcSRGB, effectiveAdjust(null, 0)); thumbR.setImage(state.thumb, state.srcSRGB); curPxCache.set(state.full, px); }
   return px;
 }
-/** Clone: ảnh đang chỉnh có bao nhiêu màu nằm ngoài vùng các cặp đã học (ở đó LUT chỉ đoán – sai nhiều hơn ~3 lần). */
+/** Clone: màu nào của ảnh đang chỉnh chỉ là đoán. Có bản đồ bất đồng (1.10.6): đo chỗ hai cách đoán (kéo về mô hình chung /
+ * kéo về ảnh gốc) cho kết quả khác nhau – báo đúng hơn độ phủ (94 ca thử: bỏ sót 1/12 ca sai nhiều, báo nhầm 3/78 so với 2/12 và 16/78).
+ * Màu cũ chưa có bản đồ: dùng độ phủ như trước. */
 function coverText(l) {
-  const px = l.cov && curLutPx(); if (!px) return '';
-  const { u, groups } = Fit.uncoveredColors(l.cov, px), p = Math.round(u * 100);
-  const what = groups.length ? ` (chủ yếu ${groups.map((x) => x.name).join(', ')})` : '';
+  const px = (l.uns || l.cov) && curLutPx(); if (!px) return '';
+  const name = (g) => (g.length ? ` (chủ yếu ${g.map((x) => x.name).join(', ')})` : '');
+  if (l.uns) {
+    const r = Fit.unsureColors(l.uns, px), c = l.cov ? Fit.uncoveredColors(l.cov, px) : null, g = r.groups.length ? r.groups : c?.groups || [];
+    const p = Math.round(Math.max(r.u, c?.u || 0) * 100), what = `${p >= 3 ? ` ~${p}% màu` : ' Một phần màu'} của ảnh này chưa có trong cặp học${name(g)}`;
+    return r.mean > 3 ? `${what} – phần đó màu chỉ là đoán, dễ lệch; thêm cặp có những màu này.`
+      : r.mean > 2 ? `${what} – phần đó là đoán; thêm một cặp có màu này để chắc hơn.` : '';
+  }
+  const { u, groups } = Fit.uncoveredColors(l.cov, px), p = Math.round(u * 100), what = name(groups);
   return u > 0.3 ? ` Ảnh này có ~${p}% màu chưa có trong cặp học${what} – phần đó màu chỉ là đoán, dễ lệch; thêm cặp có những màu này.`
     : u > 0.1 ? ` Ảnh này có ~${p}% màu chưa có trong cặp học${what} – phần đó là đoán; thêm một cặp có màu này để chắc hơn.` : '';
 }
 function refreshCover() {
-  for (const l of state.looks) if (l.pair && l.cov) {
+  for (const l of state.looks) if (l.pair && (l.cov || l.uns)) {
     l.extra = (l.pairNote || '') + coverText(l); l.ghi_chu = matchNote(l.temp, l.extra, false, true);
     if (l.id === state.lookId) selectNote(l);
   }
@@ -774,7 +783,7 @@ async function onPairFile(file) {
     }
     acc.pairs.push(P); acc.n = acc.pairs.length;
     const cat = (list, k) => Float32Array.from(list.flatMap((q) => q[k]));
-    const rgba = Fit.fitLut(cat(acc.pairs, 'src'), cat(acc.pairs, 'dst'), { n: LUT_N });
+    const fit = Fit.fitLut(cat(acc.pairs, 'src'), cat(acc.pairs, 'dst'), { n: LUT_N, info: true }), rgba = fit.rgba;
     const err = Fit.pairError(rgba, LUT_N, cat(acc.pairs, 'tsrc'), cat(acc.pairs, 'tdst'));
     // kiểm tra trên cảnh khác: lần lượt bỏ riêng một cặp ra, học từ các cặp còn lại rồi đo trên cặp đã bỏ
     let cross = null;
@@ -794,17 +803,17 @@ async function onPairFile(file) {
     const note = cross == null
       ? ` Học từ 1 cặp ảnh: khớp ảnh học ~${err.toFixed(1)}/255 – chưa kiểm tra trên cảnh khác (thêm cặp để kiểm).`
       : ` Học từ ${acc.n} cặp ảnh: khớp ảnh học ~${err.toFixed(1)}/255, thử trên cảnh không dùng để học ~${cross.toFixed(1)}/255${cross > 3 * err + 4 ? ' (lệch nhiều – nên thêm cặp có màu giống ảnh cần chỉnh)' : ''}.`;
-    const grid = Fit.coverageGrid(cat(acc.pairs, 'src')), cov = covEncode(grid);
+    const grid = Fit.coverageGrid(cat(acc.pairs, 'src')), cov = covEncode(grid), uns = covEncode(fit.unsure, UNS_SCALE);
     if (acc.id && tempMatch?.id === acc.id) {   // thêm cặp: học lại, thay LUT của màu tạm
       const l = state.looks.find((x) => x.id === acc.id);
-      Object.assign(tempMatch, { png, note, pair: acc.n, cov });
-      l.pairNote = note; l.cov = covDecode(cov); l.pair = acc.n;
+      Object.assign(tempMatch, { png, note, pair: acc.n, cov, uns });
+      l.pairNote = note; l.cov = covDecode(cov); l.uns = covDecode(uns, UNS_SCALE); l.pair = acc.n;
       l.extra = note + coverText(l); l.ghi_chu = matchNote(true, l.extra, false, true);
       lutCache.set(l.id, rgba); view.addLut(l.id, rgba, LUT_N); thumbR.addLut(l.id, rgba, LUT_N);
       selectLook(l.id); commit(true); renderThumbs();
     } else {
       dropTempMatch();
-      const m = { id: 'match-' + Date.now().toString(36), ten: 'Clone tạm', png, temp: true, ref: await refThumbURL(file), pair: acc.n, note, cov, v: 2 };
+      const m = { id: 'match-' + Date.now().toString(36), ten: 'Clone tạm', png, temp: true, ref: await refThumbURL(file), pair: acc.n, note, cov, uns, v: 2 };
       const l = addMatchLook(m, rgba);
       l.extra = note + coverText(l); l.ghi_chu = matchNote(true, l.extra, false, true);
       tempMatch = m; acc.id = m.id;

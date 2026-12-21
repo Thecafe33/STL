@@ -60,7 +60,7 @@ export function pairSamples(a, b, off, maxN = 24000) {
  * - Trọng số bền vững (2 lượt): điểm lệch bất thường do lệch khung, phản sáng, chỉnh cục bộ bị giảm trọng số.
  * - Giải ở lưới 17 (đi lên từ lưới 5, 9 cho hội tụ nhanh), phóng lên 33 rồi tinh chỉnh có kéo về nghiệm lưới 17.
  */
-export const FIT = { lamSmooth: 0.3, lamPrior: 0.002, deg: 2, ridge: 0.003, bal: 0.75, levels: [5, 9, 17], iters: 100, robust: 2, robustIt: 50, robustMin: 0.03, refineP: 0.05, refineIt: 20 };
+export const FIT = { lamSmooth: 0.3, lamPrior: 0.002, deg: 2, ridge: 0.003, bal: 0.75, levels: [5, 9, 17], iters: 100, robust: 2, robustIt: 50, robustMin: 0.03, refineP: 0.05, refineIt: 20, unsureIt: 30 };
 
 // toạ độ 8 nút + trọng số tam tuyến tính của từng mẫu trên lưới n
 function stencil(src, n) {
@@ -225,11 +225,20 @@ export function fitLut(src, dst, opt = {}) {
     const base = nodeIndex(pn, gm), [ls, lp] = lam(pn);
     x = solve(st, dst, wt, pn, ls, lp, o.robustIt ?? o.iters, x, base);
   }
+  // độ không chắc: giải thêm một nghiệm kéo về ảnh gốc (thay vì mô hình toàn cục); hai nghiệm bất đồng ở đâu
+  // nghĩa là màu ở đó phụ thuộc vào giả định chứ không phải dữ liệu
+  let unsure = null;
+  if (o.info) {
+    const id = nodeIndex(pn, identityFn), [ls, lp] = lam(pn), alt = solve(st, dst, wt, pn, ls, lp, o.unsureIt, x, id);
+    unsure = new Float32Array(pn * pn * pn);
+    for (let j = 0; j < unsure.length; j++) unsure[j] = Math.max(Math.abs(x[3 * j] - alt[3 * j]), Math.abs(x[3 * j + 1] - alt[3 * j + 1]), Math.abs(x[3 * j + 2] - alt[3 * j + 2]));
+  }
   if (top !== nOut) {
     x = upsample(x, top, nOut);
     if (o.refineP) x = solve(stencil(src, nOut), dst, wt, nOut, o.lamSmooth, o.refineP, o.refineIt, x, x);
   }
-  return toStrip(x, nOut);
+  const rgba = toStrip(x, nOut);
+  return o.info ? { rgba, unsure: { d: unsure, n: pn } } : rgba;
 }
 function toStrip(x, n) {   // xếp sang dải ảnh như looks/*.png: hàng = G, cột = B*n + R
   const W = n * n, rgba = new Uint8ClampedArray(W * n * 4);
@@ -370,14 +379,25 @@ function colorGroup(r, g, b) {
 }
 /** Như uncovered() nhưng kèm các nhóm màu chiếm phần lớn vùng chưa học (mỗi nhóm ≥ 4% ảnh, tối đa 2 nhóm). */
 export function uncoveredColors(grid, px, minCount = 3) {
+  return pickColors(grid, px, (v) => v < minCount);
+}
+function pickColors(grid, px, bad) {
   const { d, n } = grid, step = Math.max(1, Math.floor(px.length / 4 / 40000)), cnt = new Map();
-  let u = 0, k = 0;
+  let u = 0, k = 0, sum = 0;
   for (let i = 0; i < px.length; i += 4 * step) {
-    const r = Math.round((px[i] / 255) * (n - 1)), g = Math.round((px[i + 1] / 255) * (n - 1)), b = Math.round((px[i + 2] / 255) * (n - 1));
-    k++;
-    if (d[(b * n + g) * n + r] >= minCount) continue;
+    const r = Math.round((px[i] / 255) * (n - 1)), g = Math.round((px[i + 1] / 255) * (n - 1)), b = Math.round((px[i + 2] / 255) * (n - 1)), v = d[(b * n + g) * n + r];
+    k++; sum += v;
+    if (!bad(v)) continue;
     u++; const name = colorGroup(px[i], px[i + 1], px[i + 2]); cnt.set(name, (cnt.get(name) || 0) + 1);
   }
   const groups = [...cnt].map(([name, c]) => ({ name, frac: c / k })).filter((x) => x.frac >= 0.04).sort((a, b) => b.frac - a.frac).slice(0, 2);
-  return { u: k ? u / k : 0, groups };
+  return { u: k ? u / k : 0, mean: k ? sum / k : 0, groups };
+}
+/** Độ bất đồng giữa hai nghiệm (kéo về mô hình toàn cục / kéo về ảnh gốc) trên các màu của ảnh px:
+ * mean = trung bình theo thang 0–255, u = tỉ lệ điểm ảnh bất đồng > 0,04 (~10/255), groups = nhóm màu đó.
+ * Trên 94 ca thử (unsureIt 30): mean > 2 bỏ sót 1/12 ca sai > 6, báo nhầm 3/78 ca sai < 5; mean > 3: 1/12 và 1/78
+ * (theo tỉ lệ chưa phủ > 10%: 2/12 và 16/78; > 30%: 3/12 và 1/78). */
+export function unsureColors(ugrid, px, thr = 0.04) {
+  const r = pickColors(ugrid, px, (v) => v > thr);
+  return { ...r, mean: r.mean * 255 };
 }
