@@ -554,7 +554,7 @@ async function matchTo(tgt, { crisp = true } = {}) {
   const src = lutInputPixels(state.thumb, state.srcSRGB, base);
   const rgba = matchLut(src, tgt.px, { n: LUT_N });
   let chinh = {};
-  if (crisp && tgt.want && !rgba.info.ident) {
+  if (crisp && tgt.want && !rgba.info.ident && !rgba.info.faint) {   // trùng mẫu / khác cảnh quá: giữ nguyên thật – không thêm Độ trong / Làm nét
     const big = await shrink(state.preview, 1024);
     chinh = matchCrisp(rgba, base, tgt.want, big, state.srcSRGB);
     big.close?.();
@@ -609,7 +609,7 @@ async function ensureMatch(l) {
 const ZERO4 = [0, 0, 0, 0];
 function matchRegion(l) {
   const r = l?._cur;
-  if (!l?.reg || !r?.src || !state.ai.weights || state.ai.forImage !== state.full) return false;
+  if (!l?.reg || !r?.src || r.info?.ident || r.info?.faint || !state.ai.weights || state.ai.forImage !== state.full) return false;   // giữ nguyên thật: không thêm đường cong vùng
   if (r.mask !== state.ai.weights) {
     const img = { px: r.src, w: r.src.w, h: r.src.h }, mask = state.ai.weights;
     const pre = regionStatsOf(img, mask), post = regionStatsOf(img, mask, (a, g, b, o) => Fit.lutAt(r.rgba, LUT_N, a, g, b, o));
@@ -753,7 +753,7 @@ async function onPairFile(file) {
         busyText(`Đang kiểm tra trên cảnh khác · ${ks.indexOf(k) + 1}/${ks.length}…`);
         await new Promise((r) => setTimeout(r, 10));
         const rest = acc.pairs.filter((_, j) => j !== k), q = acc.pairs[k];
-        const lk = Fit.fitLut(cat(rest, 'src'), cat(rest, 'dst'), { n: LUT_N, iters: 50 });
+        const lk = Fit.fitLut(cat(rest, 'src'), cat(rest, 'dst'), { n: LUT_N });
         sum += Fit.pairError(lk, LUT_N, Float32Array.from([...q.src, ...q.tsrc]), Float32Array.from([...q.dst, ...q.tdst]));
       }
       cross = sum / ks.length;
