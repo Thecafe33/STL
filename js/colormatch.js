@@ -374,6 +374,8 @@ function applyFn(fn, px, maxN = 60000) {
  * - lực theo độ giống cảnh: cùng cảnh → đủ lực; khác cảnh → giảm dần (đường tông theo phân phối sáng là phần làm hỏng ảnh khác cảnh nhất);
  * - lượt 2 (học lại trên ảnh đã ghép) chỉ giữ khi thật sự kéo gần ảnh mẫu hơn.
  */
+let V_LO = 0.2, V_HI = 0.45;   // độ giống cảnh (sắc − lệch sáng): dưới V_LO gần như giữ nguyên
+export function setV(a, b) { V_LO = a; V_HI = b; }   // cho bộ thử
 export function matchLut(srcPx, refPx, { n = 33, S: S0 = null, R: R0 = null } = {}) {
   const S = S0 || samples(srcPx), R = R0 || samples(refPx);
   if (S.n < 100 || R.n < 100) throw new Error('Ảnh quá nhỏ');
@@ -384,8 +386,11 @@ export function matchLut(srcPx, refPx, { n = 33, S: S0 = null, R: R0 = null } = 
     id.info = { ident: true, sim, w: 0, pass2: false }; return id;
   }
   const w = smooth01(0.35, 0.6, score);
+  // khác cảnh: chỉ kéo hai đầu sáng/tối + ám màu nhẹ; càng ít điểm chung càng nhẹ, rất khác → gần như giữ nguyên
+  // (không đủ bằng chứng đâu là màu đã chỉnh, đâu là màu của vật / ánh sáng trong cảnh)
+  const v = smooth01(V_LO, V_HI, score);
   const opt = w >= 0.3 ? { tone: w, cast: w, spread: w, hue: w, chroma: w }
-    : { toneMode: 'ends', tone: 0.5, cast: 0.35 + 0.3 * w, spread: 0.25, hue: 0.35, chroma: 0.25 };   // khác cảnh: chỉ kéo hai đầu sáng/tối + ám màu nhẹ
+    : { toneMode: 'ends', tone: 0.5 * v, cast: (0.35 + 0.3 * w) * v, spread: 0.25 * v, hue: 0.35 * v, chroma: 0.25 * v };
   const f1 = buildMatch(null, null, { S, R, ...opt });
   let fn = f1, pass2 = false;
   if (w >= 0.9 && srcPx) {
@@ -396,6 +401,6 @@ export function matchLut(srcPx, refPx, { n = 33, S: S0 = null, R: R0 = null } = 
     if (d2 < d1 * 0.85) { fn = f12; pass2 = true; }
   }
   const lut = bakeLut(fn, n);
-  lut.info = { ident: false, sim, w, pass2 };
+  lut.info = { ident: false, sim, w, v, faint: w < 0.3 && v < 0.35, pass2 };
   return lut;
 }

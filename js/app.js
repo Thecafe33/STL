@@ -562,7 +562,7 @@ async function matchTo(tgt, { crisp = true } = {}) {
   thumbR.setImage(state.thumb, state.srcSRGB);   // trả bộ vẽ ảnh nhỏ về ảnh đang chỉnh
   return { rgba, chinh, info: rgba.info, src };
 }
-const matchExtra = (r) => chinhText(r.chinh) + (r.info?.ident ? ' Ảnh này trùng ảnh mẫu nên giữ nguyên.' : r.info?.w < 0.3 ? ' Ảnh khác cảnh với ảnh mẫu nên chỉ lấy nhẹ tông màu.' : '');
+const matchExtra = (r) => chinhText(r.chinh) + (r.info?.ident ? ' Ảnh này trùng ảnh mẫu nên giữ nguyên.' : r.info?.faint ? ' Ảnh mẫu khác cảnh quá (gần như không có điểm chung) nên gần như giữ nguyên – nên chọn ảnh mẫu cùng kiểu cảnh.' : r.info?.w < 0.3 ? ' Ảnh khác cảnh với ảnh mẫu nên chỉ lấy nhẹ tông màu.' : '');
 /** Điểm ảnh mẫu để đo: cùng một cỡ khi tạo và khi mở lại (lưu bản PNG đúng giá trị này). */
 const MATCH_PX = 256;
 /** Màu ghép (có ảnh mẫu) cho ảnh đang mở: tính một lần cho mỗi ảnh, nhớ lại. */
@@ -581,6 +581,12 @@ async function ensureMatch(l) {
         bmp.close?.();
         l._tgt = { px, want };
       }
+    }
+    if (!l._tgt.want && l.crisp !== false && l.ref) {   // màu tạo lúc bật Chỉ lấy màu (1.10.0) rồi tắt: đo bù độ giòn từ ảnh mẫu thu nhỏ
+      const bmp = await createImageBitmap(await (await fetch(l.ref)).blob());
+      const o = lutInputPixels(bmp, true, DEFAULT_ADJUST, null, true, 1024); bmp.close?.();
+      l._tgt.want = l.want = crispness(o, o.w, o.h);
+      store.set(MATCH_KEY, JSON.stringify(matchList().map((m) => (m.id === l.id ? { ...m, want: l.want } : m))));
     }
     if (state.full !== key) return false;
     r = await matchTo(l._tgt, { crisp: l.crisp !== false });
@@ -652,7 +658,8 @@ async function createMatch(file) {
     const refSRGB = detectColorSpace(head) !== 'p3';
     const px = lutInputPixels(ref, refSRGB, DEFAULT_ADJUST, null, false, MATCH_PX);   // P3 đúng như LUT nhận – lưu nguyên giá trị
     const tgt = { px };
-    if (crisp) { const refOut = lutInputPixels(preview, refSRGB, DEFAULT_ADJUST, null, true, 1024); tgt.want = crispness(refOut, refOut.w, refOut.h); }
+    // độ giòn của mẫu: đo luôn (kể cả khi Chỉ lấy màu) – tắt Chỉ lấy màu sau này vẫn có Độ trong / Làm nét
+    { const refOut = lutInputPixels(preview, refSRGB, DEFAULT_ADJUST, null, true, 1024); tgt.want = crispness(refOut, refOut.w, refOut.h); }
     const reg = await refRegions(preview, px);
     const { rgba, chinh, info, src } = await matchTo(tgt, { crisp });
     const png = await pngURL(rgba, LUT_N * LUT_N, LUT_N), pxURL = await pngURL(px, px.w, px.h);
@@ -668,7 +675,7 @@ async function createMatch(file) {
     gocCard.after(card);
     selectLook(l.id); commit(true); centerCard(card, true); renderThumbs();
     if (l.reg) ensureRegions();
-    toast(info.ident ? 'Ảnh này trùng ảnh mẫu – màu giữ nguyên' : info.w < 0.3 ? 'Ảnh mẫu khác cảnh – chỉ lấy nhẹ tông màu. Bấm Lưu nếu muốn giữ' : 'Đã ghép màu – bấm Lưu nếu muốn giữ màu này', 3800);
+    toast(info.ident ? 'Ảnh này trùng ảnh mẫu – màu giữ nguyên' : info.faint ? 'Ảnh mẫu khác cảnh quá – gần như giữ nguyên. Nên chọn ảnh mẫu cùng kiểu cảnh (người / phong cảnh / trong nhà…)' : info.w < 0.3 ? 'Ảnh mẫu khác cảnh – chỉ lấy nhẹ tông màu. Bấm Lưu nếu muốn giữ' : 'Đã ghép màu – bấm Lưu nếu muốn giữ màu này', 3800);
   } catch (e) { console.error(e); toast('Ghép màu lỗi: ' + e.message, 3500); thumbR.setImage(state.thumb, state.srcSRGB); renderThumbs(); }
   finally { busy(false); }
 }
@@ -726,16 +733,35 @@ async function onPairFile(file) {
     const s = Fit.pairSamples(a, b, off);
     if (s.n < 500) { toast('Cặp ảnh quá ít điểm dùng được (ảnh quá nhỏ hoặc cháy sáng)', 3500); return; }
     // tách 1/5 số điểm để đo sai lệch (không dùng để học)
-    const acc = pairAcc && tempMatch && pairAcc.id === tempMatch.id ? pairAcc : { id: null, src: [], dst: [], tsrc: [], tdst: [], n: 0 };
+    const acc = pairAcc && tempMatch && pairAcc.id === tempMatch.id ? pairAcc : { id: null, pairs: [], n: 0 };
+    // mỗi cặp: 4/5 điểm để học, 1/5 để đo trên chính cặp đó
+    const P = { src: [], dst: [], tsrc: [], tdst: [] };
     for (let i = 0; i < s.n; i++) {
-      const T = i % 5 === 4, ps = T ? acc.tsrc : acc.src, pd = T ? acc.tdst : acc.dst;
+      const T = i % 5 === 4, ps = T ? P.tsrc : P.src, pd = T ? P.tdst : P.dst;
       ps.push(s.src[3 * i], s.src[3 * i + 1], s.src[3 * i + 2]); pd.push(s.dst[3 * i], s.dst[3 * i + 1], s.dst[3 * i + 2]);
     }
-    acc.n++;
-    const rgba = Fit.fitLut(Float32Array.from(acc.src), Float32Array.from(acc.dst), { n: LUT_N });
-    const err = Fit.pairError(rgba, LUT_N, Float32Array.from(acc.tsrc), Float32Array.from(acc.tdst));
+    acc.pairs.push(P); acc.n = acc.pairs.length;
+    const cat = (list, k) => Float32Array.from(list.flatMap((q) => q[k]));
+    const rgba = Fit.fitLut(cat(acc.pairs, 'src'), cat(acc.pairs, 'dst'), { n: LUT_N });
+    const err = Fit.pairError(rgba, LUT_N, cat(acc.pairs, 'tsrc'), cat(acc.pairs, 'tdst'));
+    // kiểm tra trên cảnh khác: lần lượt bỏ riêng một cặp ra, học từ các cặp còn lại rồi đo trên cặp đã bỏ
+    let cross = null;
+    if (acc.n >= 2) {
+      const ks = acc.pairs.map((_, k) => k).slice(-6);   // nhiều cặp: chỉ kiểm 6 cặp mới nhất cho nhanh
+      let sum = 0;
+      for (const k of ks) {
+        busyText(`Đang kiểm tra trên cảnh khác · ${ks.indexOf(k) + 1}/${ks.length}…`);
+        await new Promise((r) => setTimeout(r, 10));
+        const rest = acc.pairs.filter((_, j) => j !== k), q = acc.pairs[k];
+        const lk = Fit.fitLut(cat(rest, 'src'), cat(rest, 'dst'), { n: LUT_N, iters: 50 });
+        sum += Fit.pairError(lk, LUT_N, Float32Array.from([...q.src, ...q.tsrc]), Float32Array.from([...q.dst, ...q.tdst]));
+      }
+      cross = sum / ks.length;
+    }
     const png = await pngURL(rgba, LUT_N * LUT_N, LUT_N);
-    const note = ` Học từ ${acc.n} cặp ảnh, sai lệch trung bình ~${err.toFixed(1)}/255.`;
+    const note = cross == null
+      ? ` Học từ 1 cặp ảnh: khớp ảnh học ~${err.toFixed(1)}/255 – chưa kiểm tra trên cảnh khác (thêm cặp để kiểm).`
+      : ` Học từ ${acc.n} cặp ảnh: khớp ảnh học ~${err.toFixed(1)}/255, thử trên cảnh không dùng để học ~${cross.toFixed(1)}/255${cross > 3 * err + 4 ? ' (lệch nhiều – nên thêm cặp có màu giống ảnh cần chỉnh)' : ''}.`;
     if (acc.id && tempMatch?.id === acc.id) {   // thêm cặp: học lại, thay LUT của màu tạm
       const l = state.looks.find((x) => x.id === acc.id);
       Object.assign(tempMatch, { png, note, pair: acc.n });
