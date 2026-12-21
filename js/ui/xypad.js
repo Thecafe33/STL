@@ -12,16 +12,38 @@ export class XYPad {
     this.gx = this.x; this.gy = this.y; this.glow = 0; this.touch = false; this.raf = 0;
     this.cols = null; this.bg = null; this.disabled = false; this.lastTick = '';
     this.canvas = document.createElement('canvas'); this.canvas.className = 'xy-canvas';
-    this.canvas.tabIndex = 0; this.canvas.setAttribute('role', 'slider');
+    this.canvas.setAttribute('aria-hidden', 'true');   // trình đọc màn hình / bàn phím: dùng 2 thanh riêng bên dưới
     host.appendChild(this.canvas);
+    // hai điều khiển riêng (ẩn hình, vẫn nhận tiêu điểm): ngang và dọc
+    this.axes = [0, 1].map((k) => {
+      const r = document.createElement('input');
+      r.type = 'range'; r.min = '0'; r.max = '100'; r.step = '1'; r.className = 'sr-only xy-axis';
+      r.addEventListener('input', () => {
+        if (this.disabled) return;
+        const v = +r.value / 100; this.#move(k ? this.x : v, k ? v : this.y); this.#aria();
+      });
+      r.addEventListener('change', () => this.onEnd?.());
+      host.appendChild(r); return r;
+    });
     this.ctx = this.canvas.getContext('2d');
     this.#bind();
     new ResizeObserver(() => this.draw()).observe(host);
   }
 
   /** x, y trong 0..1 (y = 1 là trên cùng) */
-  set(x, y) { this.x = x; this.y = y; if (!this.touch) { this.gx = x; this.gy = y; this.draw(); } }
-  setDisabled(d) { this.disabled = d; this.host.classList.toggle('disabled', d); this.draw(); }
+  set(x, y) { this.x = x; this.y = y; this.#aria(); if (!this.touch) { this.gx = x; this.gy = y; this.draw(); } }
+  setDisabled(d) { this.disabled = d; this.host.classList.toggle('disabled', d); for (const r of this.axes) r.disabled = d; this.draw(); }
+  /** Tên + giá trị đọc của 2 thanh: o.names() → [ngang, dọc], o.say(trục, x|y) → chữ đọc giá trị. */
+  #aria() {
+    const n = this.names?.() || ['Ngang', 'Dọc'];
+    [this.x, this.y].forEach((v, k) => {
+      const r = this.axes[k]; if (!r) return;
+      r.value = String(Math.round(v * 100));
+      r.setAttribute('aria-label', n[k]);
+      r.setAttribute('aria-valuetext', this.say ? this.say(k, v) : Math.round(v * 100) + ' phần trăm');
+    });
+  }
+  relabel() { this.#aria(); }
 
   /** Lấy màu từ ảnh (canvas thu nhỏ đã áp bộ màu): nền mờ + màu từng chấm. */
   setSource(src) {
@@ -60,12 +82,6 @@ export class XYPad {
       this.touch = false; this.host.classList.remove('active'); this.onEnd?.(); this.#loop();
     };
     cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end); cv.addEventListener('lostpointercapture', end);
-    cv.addEventListener('keydown', (e) => {
-      if (this.disabled) return;
-      const d = { ArrowLeft: [-0.02, 0], ArrowRight: [0.02, 0], ArrowUp: [0, 0.02], ArrowDown: [0, -0.02] }[e.key];
-      if (!d) return; e.preventDefault();
-      this.#move(Math.min(1, Math.max(0, this.x + d[0])), Math.min(1, Math.max(0, this.y + d[1]))); this.onEnd?.();
-    });
   }
 
   #move(x, y) {
@@ -169,5 +185,5 @@ export class TempSlider {
     });
   }
   #emit(v) { if (v === this.value) return; if (v % 10 === 0) tick(v === 0); this.set(v); this.onInput(v); }
-  set(v) { this.value = v; this.host.style.setProperty('--t', String((v + 100) / 200)); this.host.setAttribute('aria-valuenow', String(v)); }
+  set(v) { this.value = v; this.host.style.setProperty('--t', String((v + 100) / 200)); this.host.setAttribute('aria-valuenow', String(v)); this.host.setAttribute('aria-valuetext', v > 0 ? 'ấm ' + v : v < 0 ? 'lạnh ' + -v : 'trung tính'); }
 }

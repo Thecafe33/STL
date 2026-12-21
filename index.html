@@ -118,7 +118,7 @@
         <input id="video-seek" type="range" min="0" max="1000" value="0" aria-label="Tua video">
         <span id="video-time" class="video-time">0:00</span>
       </div>
-      <div id="hint" class="hint glass pill"></div>
+      <div id="hint" class="hint glass pill" role="status" aria-live="polite"></div>
       <div id="export-pend" class="export-pend glass pill" hidden><span id="export-pend-t"></span><button id="export-pend-x" class="btn-txt" type="button">Huỷ</button><button id="export-pend-go" class="btn-go" type="button">Xuất ảnh</button></div>
       <div class="compare-badge glass pill">Ảnh gốc</div>
     </div>
@@ -182,12 +182,15 @@
     </div>
 
     <div id="tab-bokeh" class="tab-panel" hidden>
+      <div class="pro-top">
       <div id="pro-sections" class="seg" role="tablist" aria-label="Công cụ AI">
         <button class="seg-btn" data-sec="da" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16Z" fill="currentColor" stroke="none" opacity=".35"/></g></svg><span>Tông da</span></button>
         <button class="seg-btn" data-sec="phong" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"/><path d="M12 3.8 15.6 10M20 12.6l-7.2.1M16.3 19 12.6 12.8M7.7 19l3.5-6.2M4 11.4l7.2.1M7.9 5.1l3.5 6.2"/></g></svg><span>Xoá phông</span></button>
         <button class="seg-btn" data-sec="up" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.3"/><path d="m15.2 15.2 4.8 4.8M10.5 7.8v5.4M7.8 10.5h5.4"/></g></svg><span>Phóng to</span></button>
         <button class="seg-btn" data-sec="dep" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 15 9"/><path d="m14 6 1-2 1 2 2 1-2 1-1 2-1-2-2-1z" fill="currentColor"/><path d="m18.5 12.5.6-1.2.6 1.2 1.2.6-1.2.6-.6 1.2-.6-1.2-1.2-.6z" fill="currentColor"/></g></svg><span>Làm đẹp</span></button>
         <button class="seg-btn" data-sec="anh" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.6"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M5.6 18.4l1.6-1.6M16.8 7.2l1.6-1.6"/></g></svg><span>Ánh sáng</span></button>
+      </div>
+        <button id="btn-howto" class="howto-btn" type="button" aria-label="Cách dùng công cụ này" title="Cách dùng">?</button>
       </div>
       <div id="sec-anh" class="pro-sec" hidden>
         <div id="light-styles" class="chips"></div>
@@ -306,7 +309,7 @@
     <nav class="tabs glass pill" role="tablist">
       <button class="tab-btn" role="tab" aria-selected="true" data-tab="tab-looks">Màu</button>
       <button class="tab-btn" role="tab" aria-selected="false" data-tab="tab-adjust">Chỉnh</button>
-      <button class="tab-btn tab-star" role="tab" aria-selected="false" data-tab="tab-bokeh" aria-label="Công cụ AI" title="Công cụ AI: tông da, xoá phông, ánh sáng, làm đẹp"><svg class="mk" viewBox="-1 -1 2 2" aria-hidden="true"><circle r="0.9250" fill="none" stroke="currentColor" stroke-width="0.15"/><g class="mk-e" style="--r:52.0deg;--i:0"><ellipse rx="0.7585" ry="0.3515" fill="none" stroke="currentColor" stroke-width="0.13"/></g><path class="mk-star" d="M0.0000 -0.3145 Q0.0463 -0.0267 0.2724 0.1573 Q0.0000 0.0535 -0.2724 0.1573 Q-0.0463 -0.0267 0.0000 -0.3145Z" fill="currentColor"/></svg><span class="tab-ai">AI</span></button>
+      <button class="tab-btn tab-star" role="tab" aria-selected="false" data-tab="tab-bokeh" aria-label="Tông da và xoá phông"><svg class="mk" viewBox="-1 -1 2 2" aria-hidden="true"><circle r="0.9250" fill="none" stroke="currentColor" stroke-width="0.15"/><g class="mk-e" style="--r:52.0deg;--i:0"><ellipse rx="0.7585" ry="0.3515" fill="none" stroke="currentColor" stroke-width="0.13"/></g><path class="mk-star" d="M0.0000 -0.3145 Q0.0463 -0.0267 0.2724 0.1573 Q0.0000 0.0535 -0.2724 0.1573 Q-0.0463 -0.0267 0.0000 -0.3145Z" fill="currentColor"/></svg></button>
       <button class="tab-btn" role="tab" aria-selected="false" data-tab="tab-crop">Cắt</button>
     </nav>
   </section>
@@ -336,6 +339,15 @@
         <button id="match-rename" class="btn primary" type="button">Lưu tên</button>
       </div>
       <button id="match-cancel" class="btn" type="button">Huỷ</button>
+    </div>
+  </div>
+  <div id="ai-sheet" class="sheet-wrap" hidden>
+    <div class="sheet glass card" role="dialog" aria-labelledby="ai-sheet-title">
+      <div id="ai-sheet-title" class="sheet-title">Công cụ AI</div>
+      <button id="ai-howto" class="btn primary" type="button">Xem cách dùng</button>
+      <ul id="ai-mods" class="ai-mods" aria-label="Mô-đun AI trên máy"></ul>
+      <p id="ai-total" class="export-sub ai-total"></p>
+      <button id="ai-close" class="btn" type="button">Đóng</button>
     </div>
   </div>
   <div id="toast" class="toast glass pill" role="status" aria-live="polite"></div>

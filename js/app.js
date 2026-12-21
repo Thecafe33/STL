@@ -3,7 +3,7 @@ import { Renderer, DEFAULT_ADJUST } from './gl.js';
 import { buildMatch, bakeLut, crispness } from './colormatch.js';
 import { decode, shrink, detectColorSpace, injectIcc, fileName, readCamera, isPocket, tagStl } from './image-io.js';
 import { RATIOS, oriSize, rotatedHalf, inside, fit, maxRect } from './geom.js';
-import { Dial } from './ui/dial.js';
+import { Dial, spoken } from './ui/dial.js';
 import { markSVG, starSVG } from './mark.js';
 import { XYPad, TempSlider } from './ui/xypad.js';
 import { LensRuler, depthHist } from './ui/lensruler.js';
@@ -230,6 +230,28 @@ function busyText(t) {
   const m = /(\d+)%/.exec(t), mk = $('#busy .mk');
   mk?.classList.toggle('has-p', !!m);
   if (m) mk.style.setProperty('--p', String(Math.min(100, +m[1]) / 100));
+}
+/**
+ * Tải một mô-đun AI theo cùng một cách: (hỏi) → "Đang tải mô-đun X · khoảng N MB… P%" có nút Huỷ →
+ * xong: báo hoàn tất · lỗi: "Tải chưa xong. Ảnh đang chỉnh vẫn được giữ." + Thử lại. Trả về true khi đã tải xong.
+ */
+async function aiDownload({ name, mb, run, ask = null, retry = null, done = null }) {
+  mb = Math.max(1, Math.round(+(await mb) || 0));
+  const size = mb ? ` · khoảng ${mb} MB` : '';
+  if (ask !== null && !confirm(`${ask ? ask + '\n\n' : ''}Tải mô-đun ${name} một lần để dùng offline${size}.\nTải về?`)) return false;
+  let stop = false;
+  const head = `Đang tải mô-đun ${name}${size}`;
+  busy(true, head + '… 0%', () => { stop = true; $('#busy-cancel').hidden = true; busyText('Đang dừng sau phần đang tải…'); });
+  try {
+    await run((f) => { if (stop) throw new Error('Đã huỷ'); busyText(`${head}… ${Math.round(f * 100)}%`); });
+    toast(done || `Đã tải xong mô-đun ${name} – dùng được cả khi không có mạng`, 2800);
+    return true;
+  } catch (e) {
+    console.error('tải mô-đun', name, e);
+    if (e.message === 'Đã huỷ') toast('Đã dừng tải – phần đã tải được giữ, lần sau tải tiếp', 3500);
+    else toast(`Tải mô-đun ${name} chưa xong${navigator.onLine === false ? ' (mất mạng)' : ''}. Ảnh đang chỉnh vẫn được giữ.`, 7000, retry ? { label: 'Thử lại', run: retry } : undefined);
+    return false;
+  } finally { busy(false); }
 }
 const escH = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const sign = (v) => (v > 0 ? '+' + v : String(v));
@@ -758,7 +780,8 @@ function padSync() {
   $('#xy-exp').textContent = ic ? `Tone ${sign(a.icamT)} · Màu ${sign(a.icamC)}` : 'Sáng ' + sign(a.exposure);
   $('#xy-hx').textContent = ic ? '↔ Màu: nhạt – đậm' : '↔ Cường độ màu';
   $('#xy-hy').textContent = ic ? '↕ Tone: sâu – sáng' : '↕ Độ sáng';
-  $('#xy-pad').setAttribute('aria-label', ic ? 'Ngang: màu · Dọc: tone' : 'Ngang: cường độ màu · Dọc: độ sáng');
+  $('#xy-pad').setAttribute('aria-label', ic ? 'Ô Icam – ngang: màu · dọc: tông' : 'Ô chỉnh – ngang: cường độ màu · dọc: độ sáng');
+  $('#xy-pad').setAttribute('role', 'group');
   $('#xy-temp-value').textContent = sign(state.adjust.temperature);
 }
 /** Bộ màu đang chọn có chuỗi Icam → ô 2 chiều thành ô Tone/Màu. */
@@ -780,6 +803,8 @@ function initAdv() {
   state.adv = store.get('stl-adv') === '1';
   pad = new XYPad($('#xy-pad'), {
     def: [1, 0.5],
+    names: () => (icamPad() ? ['Icam, màu', 'Icam, tông'] : ['Cường độ ' + (lookOf()?.ten || 'màu'), 'Độ sáng']),
+    say: (k, v) => (!icamPad() && k === 0 ? Math.round(v * 100) + ' phần trăm' : spoken(Math.round(v * 200 - 100), true)),
     onInput: (x, y) => {
       if (icamPad()) {   // Icam: ô 2 chiều điều khiển chuỗi xử lý (dọc = tone, ngang = màu)
         state.adjust.icamT = Math.round(y * 200 - 100); state.adjust.icamC = Math.round(x * 200 - 100);
@@ -810,10 +835,41 @@ function initAdv() {
   applyAdv();
 }
 
+/**
+ * Hộp thoại (bảng Lưu, Sửa màu ghép, màn lỗi): mở thì đưa tiêu điểm vào trong và giữ Tab quanh quẩn bên trong,
+ * đóng thì trả tiêu điểm về nút đã mở nó.
+ */
+const FOCUSABLE = 'button:not([disabled]):not([hidden]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+function initDialogs() {
+  const wraps = [...$$('.sheet-wrap'), $('#gl-fail')];
+  const vis = (el) => !el.hidden && el.getClientRects().length > 0;
+  const items = (w) => [...w.querySelectorAll(FOCUSABLE)].filter(vis);
+  for (const w of wraps) {
+    w.querySelector('[role=dialog], [role=alertdialog]')?.setAttribute('aria-modal', 'true');
+    new MutationObserver(() => {
+      if (!w.hidden) {
+        if (w._ret) return;
+        w._ret = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+        requestAnimationFrame(() => { if (!w.contains(document.activeElement)) items(w)[0]?.focus(); });
+      } else {
+        const r = w._ret; w._ret = null;
+        if (r?.isConnected && (w.contains(document.activeElement) || document.activeElement === document.body)) r.focus();
+      }
+    }).observe(w, { attributes: true, attributeFilter: ['hidden'] });
+  }
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const w = wraps.filter((x) => !x.hidden).at(-1); if (!w) return;
+    const f = items(w); if (!f.length) return;
+    const i = f.indexOf(document.activeElement);
+    if (e.shiftKey && i <= 0) { e.preventDefault(); f.at(-1).focus(); }
+    else if (!e.shiftKey && (i < 0 || i === f.length - 1)) { e.preventDefault(); f[0].focus(); }
+  });
+}
 function selectNote(l) {
   $('#look-title').textContent = l ? l.ten : 'Gốc';
   $('#look-note').textContent = l ? l.ghi_chu : 'Ảnh gốc, chưa áp bộ màu';
-  $('#look-note').classList.remove('expanded');
+  $('#look-note').classList.remove('expanded'); $('#look-note').setAttribute('aria-expanded', 'false');
 }
 function selectLook(id) {
   if (id && !state.looks.some((x) => x.id === id)) id = null;   // màu tạm đã bỏ
@@ -934,7 +990,7 @@ async function ensureRegions() {
       if (img !== state.full || !r) return;
       if (r.none) {
         state.ai.weights = null; state.ai.forImage = img; view.setMask(null);
-        if (lookOf()?.vung) toast('Không thấy người trong ảnh – dùng bản màu thường');
+        if (lookOf()?.vung) toast('Không thấy người đủ rõ trong ảnh này – dùng bản màu thường', 3000);
       } else if (r.light) { state.ai.light = r.light; view.setLight(r.light.data, r.light.w, r.light.h); }
     } catch (e) { console.error(e); toast('Tách chủ thể lỗi: ' + e.message, 3500); }
     finally {
@@ -963,17 +1019,12 @@ function refreshAiNote(msg, step = 1) {
   el.classList.remove('busy');
   if (!state.ai.installed) { el.innerHTML = starSVG() + escH(`Tải mô-đun AI (${AI.sizeMB}MB) để có đủ ${l.ten}`); el.classList.add('cta'); return; }
   el.classList.remove('cta');
-  el.innerHTML = starSVG() + escH(state.ai.weights && state.ai.forImage === state.full ? `${l.ten} đầy đủ: đã tách chủ thể${state.ai.light ? ' + đèn flash' : ''}` : `${l.ten}: chưa có người trong ảnh`);
+  el.innerHTML = starSVG() + escH(state.ai.weights && state.ai.forImage === state.full ? `${l.ten} đầy đủ: đã tách chủ thể${state.ai.light ? ' + đèn flash' : ''}` : `${l.ten}: không thấy người đủ rõ trong ảnh này`);
 }
 async function installAi() {
   if (state.ai.installed || state.busy) return;
-  if (!confirm(`Tải mô-đun AI (tách chủ thể + đo độ sâu, ~${AI.sizeMB}MB)? Chỉ tải 1 lần, sau đó dùng offline.`)) return;
-  busy(true, 'Đang tải mô-đun AI… 0%');
-  try {
-    await AI.install((f) => { busyText(`Đang tải mô-đun AI… ${Math.round(f * 100)}%`); });
-    state.ai.installed = true; syncTouch(); toast('Đã tải xong mô-đun AI');
-  } catch (e) { console.error(e); toast('Tải mô-đun AI thất bại: ' + e.message, 4000); }
-  finally { busy(false); ensureRegions(); }
+  if (await aiDownload({ name: 'tách chủ thể', mb: AI.sizeMB, run: AI.install, ask: 'Dùng để tách người/nền và đo độ sâu.', retry: installAi })) { state.ai.installed = true; syncTouch(); }
+  ensureRegions();
 }
 
 // ---------- chỉnh cơ bản ----------
@@ -1320,13 +1371,8 @@ async function compAnalyze(needPerson) {
 }
 async function needAi(why) {
   if (state.ai.installed) return true;
-  if (!confirm(`${why}\nCần tải mô-đun AI tách người (~${AI.sizeMB}MB, chỉ tải 1 lần, sau đó dùng offline). Tải ngay?`)) return false;
-  busy(true, 'Đang tải mô-đun AI… 0%');
-  try {
-    await AI.install((f) => { busyText(`Đang tải mô-đun AI… ${Math.round(f * 100)}%`); });
-    state.ai.installed = true; syncTouch(); return true;
-  } catch (e) { toast('Tải mô-đun AI thất bại: ' + e.message, 4000); return false; }
-  finally { busy(false); }
+  if (!(await aiDownload({ name: 'tách chủ thể', mb: AI.sizeMB, run: AI.install, ask: why }))) return false;
+  state.ai.installed = true; syncTouch(); return true;
 }
 
 /** Tự khớp: dò người + chân trời của ảnh đang chỉnh, làm thẳng chân trời, đặt khung cắt theo mẫu. */
@@ -1596,15 +1642,10 @@ async function needPoseAi(withSeg) {
   if (pose && seg) return true;
   const mb = (pose ? 0 : AIPose.sizeMB) + (seg ? 0 : AI.sizeMB);
   const what = [!pose ? 'đọc dáng' : null, !seg ? 'tách người' : null].filter(Boolean).join(' + ');
-  if (!confirm(`Cần tải mô-đun AI ${what} (~${Math.round(mb)}MB, chỉ tải 1 lần, sau đó dùng offline). Tải ngay?`)) return false;
-  busy(true, 'Đang tải mô-đun AI… 0%');
-  try {
-    const steps = [!seg && AI.install, !pose && AIPose.install].filter(Boolean);
-    for (let i = 0; i < steps.length; i++) await steps[i]((f) => { busyText(`Đang tải mô-đun AI… ${Math.round((i + f) / steps.length * 100)}%`); });
-    if (!seg) state.ai.installed = true;
-    return true;
-  } catch (e) { toast('Tải mô-đun AI thất bại: ' + e.message, 4000); return false; }
-  finally { busy(false); }
+  const steps = [!seg && AI.install, !pose && AIPose.install].filter(Boolean);
+  const ok = await aiDownload({ name: what, mb, ask: '', run: async (p) => { for (let i = 0; i < steps.length; i++) await steps[i]((f) => p((i + f) / steps.length)); } });
+  if (ok && !seg) { state.ai.installed = true; syncTouch(); }
+  return ok;
 }
 
 /** Thêm dáng từ ảnh mẫu: chỉ lưu viền + toạ độ khớp + chân trời (không lưu ảnh). */
@@ -1654,7 +1695,7 @@ async function poseCompare() {
     await new Promise((r) => setTimeout(r, 30));
     const a = await compAnalyze(false);
     const det = await AIPose.detect(a.canvas, 768);
-    if (!det.people.length) { toast('Không thấy người trong ảnh', 2800); return; }
+    if (!det.people.length) { toast('Không thấy người đủ rõ trong ảnh này', 2800); return; }
     const cur = Pose.fromDetection(det.people[0], a.w, a.h);
     poseCheck = Pose.compare(e.pose, cur);
     const curCam = Cam.estimate(cur, a.horizon);
@@ -2329,7 +2370,7 @@ function cancelPendExport() {
 }
 /** Quay lại (Android) / Esc: đóng bảng đang mở trước khi thoát. → true nếu đã xử lý. */
 function appBack() {
-  for (const id of ['#export-sheet', '#match-sheet']) { const el = $(id); if (el && !el.hidden) { el.hidden = true; if (id === '#match-sheet') editId = null; $('#btn-save')?.focus?.(); return true; } }
+  for (const id of ['#ai-sheet', '#export-sheet', '#match-sheet']) { const el = $(id); if (el && !el.hidden) { el.hidden = true; if (id === '#match-sheet') editId = null; return true; } }
   if (pendExport) { cancelPendExport(); return true; }
   return false;
 }
@@ -2466,12 +2507,8 @@ function refreshUpUI() {
 }
 async function installUp() {
   if (state.busy) return;
-  busy(true, 'Đang tải mô-đun phóng to… 0%');
-  try {
-    await Up.install((f) => { busyText(`Đang tải mô-đun phóng to… ${Math.round(f * 100)}%`); });
-    state.upInstalled = true; loupeKey = ''; toast('Đã tải xong mô-đun phóng to AI');
-  } catch (e) { console.error(e); toast('Tải thất bại: ' + e.message, 4000); }
-  finally { busy(false); refreshUpUI(); }
+  if (await aiDownload({ name: 'phóng to', mb: Up.sizeMB(), run: Up.install, retry: installUp })) { state.upInstalled = true; loupeKey = ''; }
+  refreshUpUI();
 }
 function videoOutSize(p) {
   if (p.w) return { w: p.w, h: p.h };
@@ -2484,18 +2521,28 @@ async function exportWith(p) {
   if (state.media === 'video') return saveVideo(p);
   if (batch.items.length > 1) return saveAll(p);
   busy(true, 'Đang chờ AI xử lý xong…');
-  try { await waitAi(); } finally { busy(false); }
+  try { await waitAi(busyText); } finally { busy(false); }
   return save(p);
 }
 /** Đợi phần AI (Gx7 / tông da) của ảnh đang chọn chạy xong. */
-async function waitAi() {
+/** Đợi phần AI của ảnh đang chọn chạy xong; say(chữ) báo đang chờ bước nào ("Đo độ sâu · bước 2/3"). */
+async function waitAi(say = null) {
   ensureRegions(); ensureFace(); ensureLens(); ensureStudio();
-  while (state.ai.running) { try { await state.ai.running; } catch { /* bỏ qua */ } }
   const it = batch.items[batch.active];
-  while (it?.faceRun) { try { await it.faceRun; } catch { /* bỏ qua */ } }
   // xoá phông theo độ sâu và ánh sáng studio cũng phải xong, không thì ảnh lưu thiếu hiệu ứng đang thấy
-  while (state.lens.running && state.lens.for === it) { try { await state.lens.running; } catch { /* bỏ qua */ } }
-  while (it?.geoRun) { try { await it.geoRun; } catch { /* bỏ qua */ } }
+  const parts = [
+    ['Tách chủ thể', () => state.ai.running],
+    ['Tìm khuôn mặt', () => it?.faceRun],
+    ['Đo độ sâu', () => (state.lens.running && state.lens.for === it ? state.lens.running : null)],
+    ['Dựng khối 3D cho ánh sáng', () => it?.geoRun],
+  ];
+  const n = parts.filter(([, g]) => g()).length;
+  let k = 0;
+  for (const [name, g] of parts) {
+    let w = g(); if (!w) continue;
+    k++; say?.(`Đang chờ AI · ${name}${n > 1 ? ` · bước ${Math.min(k, n)}/${n}` : ''}…`);
+    while ((w = g())) { try { await w; } catch { /* bỏ qua */ } }
+  }
 }
 async function saveAll(p, only = null) {
   if (state.busy) return;
@@ -2505,7 +2552,7 @@ async function saveAll(p, only = null) {
       activate(i, { silent: i !== back });
       if (i !== back) { refreshAll(); renderBatchBar(); }
       busy(true, `Đang lưu ảnh ${i + 1}/${n}…`);
-      await waitAi();
+      await waitAi((t) => busyText(`Ảnh ${i + 1}/${n} · ${t}`));
       busy(false);
       if (!(await save(p, { idx: i + 1, quiet: true }))) bad.push(i);
       if (!isNative) await new Promise((r) => setTimeout(r, 350));   // trình duyệt cho tải nhiều file liên tiếp
@@ -2689,14 +2736,82 @@ async function save(p = IMAGE_PRESETS[0], { idx = 0, quiet = false } = {}) {
 
 // ---------- gợi ý thao tác: hiện 2,5 giây, mỗi loại tối đa 2 lần rồi thôi ----------
 let hintTimer = 0;
-function showHint(key, text) {
+/** Gợi ý ngắn trên ảnh (mỗi loại tối đa 2 lần). Thời gian hiện theo độ dài chữ. */
+function showHint(key, text, force = false) {
   let n = 0;
   try { n = +localStorage.getItem('stl-hint-' + key) || 0; } catch { /* bỏ qua */ }
-  if (n >= 2) return;
+  if (n >= 2 && !force) return;
   try { localStorage.setItem('stl-hint-' + key, String(n + 1)); } catch { /* bỏ qua */ }
-  const el = $('#hint'); el.textContent = text; el.classList.add('show');
-  clearTimeout(hintTimer); hintTimer = setTimeout(() => el.classList.remove('show'), 2500);
+  hintSteps = null;
+  putHint(text);
 }
+let hintSteps = null;
+const hintMs = (t) => Math.min(6000, Math.max(3000, t.length * 75));
+function putHint(text, ms = hintMs(text)) {
+  const el = $('#hint'); el.textContent = text; el.classList.add('show');
+  clearTimeout(hintTimer); hintTimer = setTimeout(() => { el.classList.remove('show'); const n = hintSteps; if (n) hintTimer = setTimeout(n, 350); }, ms);
+}
+/** Hướng dẫn từng bước (nút Cách dùng): các bước hiện lần lượt. */
+function showSteps(steps) {
+  let i = 0;
+  const next = () => {
+    if (i >= steps.length) { hintSteps = null; return; }
+    const t = (steps.length > 1 ? `${i + 1}/${steps.length} · ` : '') + steps[i++];
+    hintSteps = next; putHint(t);
+  };
+  next();
+}
+const SEC_NAME = { da: 'Tông da', phong: 'Xoá phông', up: 'Phóng to', dep: 'Làm đẹp', anh: 'Ánh sáng' };
+const AI_MODS = [
+  { ten: 'Tách chủ thể + độ sâu', dung: 'Màu theo vùng, tông da, xoá phông, ánh sáng', ok: () => AI.isInstalled(), files: AI.AI_FILES, mb: () => AI.sizeMB },
+  { ten: 'Tách vật', dung: 'Chạm lấy nét trọn vật', ok: () => Touch.isInstalled(), files: Touch.TOUCH_FILES, mb: () => Touch.sizeMB() },
+  { ten: 'Khuôn mặt', dung: 'Làm đẹp, ánh sáng', ok: () => Face.isInstalled(), files: Face.FACE_FILES, mb: () => Face.sizeMB() },
+  { ten: 'Đọc dáng', dung: 'Mẫu dáng ở tab Cắt', ok: () => AIPose.isInstalled(), files: AIPose.POSE_FILES, mb: () => AIPose.sizeMB },
+  { ten: 'Phóng to', dung: 'Phóng to AI khi lưu', ok: () => Up.isInstalled(), files: Up.UP_FILES, mb: () => Up.sizeMB() },
+];
+const AI_BASE = new URL('../ai/', import.meta.url).href;
+/** Dung lượng thật của các tệp đã lưu trong máy (bỏ tệp đã tính ở mô-đun khác). null = không đo được. */
+async function cachedBytes(files, seen) {
+  let c; try { c = await caches.open('stl-ai-v1'); } catch { return null; }
+  let n = 0, any = false;
+  for (const f of files || []) {
+    if (seen.has(f)) continue;
+    const r = await c.match(AI_BASE + f); if (!r) continue;
+    seen.add(f); any = true;
+    const len = +r.headers.get('content-length');
+    n += len > 0 ? len : (await r.blob()).size;
+  }
+  return any ? n : null;
+}
+const fmtMB = (b) => (b >= 1e6 ? (b / 1e6).toFixed(b >= 1e7 ? 0 : 1) + ' MB' : Math.max(1, Math.round(b / 1e3)) + ' KB');
+async function openAiSheet() {
+  $('#ai-howto').textContent = 'Xem cách dùng ' + (SEC_NAME[state.proSec] || 'công cụ này');
+  const list = $('#ai-mods'); list.textContent = 'Đang kiểm tra…';
+  $('#ai-sheet').hidden = false;
+  const seen = new Set(); let tot = 0;
+  const rows = [];
+  for (const m of AI_MODS) {
+    let ok = false; try { ok = await m.ok(); } catch { ok = false; }
+    const bytes = ok ? await cachedBytes(m.files, seen) : null;
+    if (bytes) tot += bytes;
+    let mb = null; if (!ok) { try { mb = Math.round(+(await m.mb()) || 0); } catch { mb = null; } }
+    rows.push({ m, ok, txt: ok ? 'Đã tải' + (bytes ? ' · ' + fmtMB(bytes) + ' trên máy' : '') : 'Chưa tải' + (mb ? ` · khoảng ${mb} MB` : '') });
+  }
+  list.replaceChildren(...rows.map(({ m, ok, txt }) => {
+    const li = document.createElement('li'); li.className = 'ai-mod' + (ok ? ' ok' : '');
+    li.innerHTML = '<span class="ai-mod-t"><b></b><small></small></span><span class="ai-mod-s"></span>';
+    li.querySelector('b').textContent = m.ten; li.querySelector('small').textContent = m.dung; li.querySelector('.ai-mod-s').textContent = txt;
+    return li;
+  }));
+  $('#ai-total').textContent = tot ? `Tổng trên máy: ${fmtMB(tot)} · tải một lần, dùng offline` : 'Mô-đun chỉ tải khi bạn bấm dùng · dùng offline sau khi tải';
+}
+const HOWTO = {
+  da: ['Chọn một tông da ở hàng trên', 'Kéo thanh bên dưới để chỉnh độ mạnh', 'Giữ nút so sánh để xem lúc chưa chỉnh'],
+  phong: ['Chọn Ống kính AI (tải mô-đun lần đầu)', 'Chạm vào chủ thể để lấy nét', 'Chọn Vùng nét rồi kéo hai mép thước để đổi vùng nét', 'Chụm hai ngón để zoom – không làm đổi nét'],
+  up: ['Chọn mức phóng to (tải mô-đun lần đầu)', 'Kính lúp trên ảnh cho xem trước chi tiết', 'Ảnh lưu ra được phóng to theo mức đã chọn'],
+  dep: ['Chọn một mục (Mịn da, Xoá mụn…) rồi kéo độ mạnh', 'Xoá mụn: bật ✎ rồi chạm vào đốm để xoá, chạm vòng tròn để giữ lại', 'Son môi / Má hồng: chọn màu rồi kéo độ đậm'],
+  anh: ['Chọn một kiểu ánh sáng', 'Kéo trên ảnh để đổi hướng đèn', 'Chạm Độ mạnh / Độ mềm / Nền rồi kéo thanh bên dưới'],
+};
 
 // ---------- tab ----------
 /** Bảng công cụ đổi chiều cao từ từ (ảnh phía trên co giãn theo, vẽ lại mỗi khung hình qua ResizeObserver). */
@@ -2892,7 +3007,7 @@ function buildSkin() {
     b.addEventListener('click', () => { state.skin.tone = t.id; refreshSkinUI(); draw(); commit(true); if (t.id !== 'off') ensureRegions(); });
     wrap.appendChild(b);
   }
-  dialSkin = new Dial($('#dial-skin'), { min: 0, max: 100, value: 60, def: 60,
+  dialSkin = new Dial($('#dial-skin'), { min: 0, max: 100, value: 60, def: 60, name: 'Độ mạnh tông da', unit: ' phần trăm',
     onInput: (v) => { state.skin.k = v; showValue($('#skin-value'), String(v), '%'); draw(); } });
   dialSkin.onEnd = () => commit();
   for (const c of $$('#up-modes .chip')) c.addEventListener('click', () => { state.up = c.dataset.up; refreshUpUI(); });
@@ -2900,6 +3015,10 @@ function buildSkin() {
   $('#touch-install').addEventListener('click', installTouch);
   Up.isInstalled().then((ok) => { state.upInstalled = ok; refreshUpUI(); });
   buildBeauty();
+  $('#btn-howto').addEventListener('click', openAiSheet);
+  $('#ai-howto').addEventListener('click', () => { $('#ai-sheet').hidden = true; showSteps(HOWTO[state.proSec] || []); });
+  $('#ai-close').addEventListener('click', () => { $('#ai-sheet').hidden = true; });
+  $('#ai-sheet').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.hidden = true; });
   for (const b of $$('#pro-sections .seg-btn')) b.addEventListener('click', () => {
     state.proSec = b.dataset.sec;
     for (const x of $$('#pro-sections .seg-btn')) x.setAttribute('aria-selected', String(x === b));
@@ -2919,7 +3038,7 @@ function refreshSkinUI() {
   if (!off) {
     if (state.ai.running) note = 'Đang tách da bằng AI…';
     else if (!state.ai.installed) note = 'Chưa có mô-đun AI: chỉnh theo màu da – tải mô-đun ở Gx7 để chỉ chỉnh đúng da';
-    else if (state.ai.forImage === state.full && !state.ai.weights) note = 'Không thấy người – chỉnh theo màu da';
+    else if (state.ai.forImage === state.full && !state.ai.weights) note = 'Không thấy người đủ rõ – chỉnh theo màu da';
   }
   $('#skin-note').textContent = note;
   $('#skin-dial-wrap').classList.toggle('disabled', off);
@@ -2937,7 +3056,7 @@ function buildBeauty() {
     b.addEventListener('click', () => { state.beautyParam = t.id; if (t.id !== 'spot') state.beautyTap = false; refreshBeautyUI(); syncSpotMarks(); });
     wrap.appendChild(b);
   }
-  dialBeauty = new Dial($('#dial-beauty'), { min: 0, max: 100, value: 0, def: 0,
+  dialBeauty = new Dial($('#dial-beauty'), { min: 0, max: 100, value: 0, def: 0, name: () => BEAUTY.find((b) => b.id === state.beautyParam)?.ten || 'Làm đẹp', unit: ' phần trăm',
     onInput: (v) => { state.beauty[state.beautyParam] = v; showValue($('#beauty-value'), String(v), '%'); markBeautyChips(); draw(); } });
   dialBeauty.onEnd = () => { commit(); if (!faceOf() && beautyAny()) ensureFace(); };
   $('#beauty-install').addEventListener('click', installFace);
@@ -3004,12 +3123,8 @@ function refreshBeautyUI() {
 }
 async function installFace() {
   if (state.busy || state.faceInstalled) return;
-  busy(true, 'Đang tải mô-đun khuôn mặt… 0%');
-  try {
-    await Face.install((f) => { busyText(`Đang tải mô-đun khuôn mặt… ${Math.round(f * 100)}%`); });
-    state.faceInstalled = true; toast('Đã tải xong mô-đun khuôn mặt');
-  } catch (e) { console.error(e); toast('Tải thất bại: ' + e.message, 4000); }
-  finally { busy(false); refreshBeautyUI(); ensureFace(); }
+  if (await aiDownload({ name: 'khuôn mặt', mb: Face.sizeMB(), run: Face.install, retry: installFace })) state.faceInstalled = true;
+  refreshBeautyUI(); ensureFace();
 }
 let faceKey = 0;
 /** Tìm khuôn mặt + dựng mặt nạ cho ảnh đang chọn (1 lần mỗi ảnh) – khi mở mục Làm đẹp hoặc khi đã có chỉnh làm đẹp. */
@@ -3028,7 +3143,7 @@ function ensureFace() {
     finally { it.faceRun = null; }
     if (batch.items[batch.active] === it) {
       view.setFace(faceOf(it));
-      if (it.face === 'none' && state.tab === 'tab-bokeh' && state.proSec === 'dep') toast('Không thấy khuôn mặt đủ rõ trong ảnh');
+      if (it.face === 'none' && state.tab === 'tab-bokeh' && state.proSec === 'dep') toast('Không thấy khuôn mặt đủ rõ trong ảnh này – chọn ảnh khác hoặc chỉnh tay', 3500);
       refreshBeautyUI(); draw();
     }
   })();
@@ -3164,14 +3279,12 @@ async function objectFocus(it, nx, ny, auto = false) {
 function syncTouch() { Touch.isInstalled().then((v) => { state.touch.installed = v; refreshBokehUI(); }).catch(() => {}); }
 async function installTouch() {
   if (state.busy) return;
-  busy(true, 'Đang tải mô-đun tách vật… 0%');
-  try {
-    await Touch.install((f) => { busyText(`Đang tải mô-đun tách vật… ${Math.round(f * 100)}%`); });
-    state.touch.installed = true; toast('Đã tải xong – chạm vào vật để lấy nét trọn vật');
+  if (await aiDownload({ name: 'tách vật', mb: Touch.sizeMB(), run: Touch.install, retry: installTouch, done: 'Đã tải xong mô-đun tách vật – chạm vào vật để lấy nét trọn vật' })) {
+    state.touch.installed = true;
     const it = batch.items[batch.active];
     if (it?.lensBase && !it.lensBase.person) objectFocus(it, ...(it.touchAt || [0.5, 0.56]), !it.touchAt);
-  } catch (e) { console.error(e); toast('Tải thất bại: ' + e.message, 4000); }
-  finally { busy(false); refreshBokehUI(); }
+  }
+  refreshBokehUI();
 }
 // xem vùng nét tạm thời: khi chạm lấy nét / kéo thông số, tự tắt sau khi thả tay
 let peekTimer = 0;
@@ -3198,7 +3311,7 @@ function refreshBokehUI() {
       const c = document.createElement('button'); c.className = 'knob'; c.dataset.p = k; c.type = 'button';
       c.innerHTML = KNOB_SVG;
       c.querySelector('.kl').textContent = label;
-      c.addEventListener('click', () => { state.bokehParam = k; refreshBokehUI(); });
+      c.addEventListener('click', () => { state.bokehParam = k; refreshBokehUI(); if (k === 'zone') showHint('ruler', 'Kéo hai mép thước để đổi vùng nét'); });
       return c;
     }));
   }
@@ -3249,7 +3362,7 @@ function initBokeh() {
     state.bokeh.mode = c.dataset.mode; state.bokehPick = false;
     if (changed) state.bokehParam = 'amount';
     refreshBokehUI(); draw(); commit(true);
-    if (c.dataset.mode === 'depth') { ensureLens(); showHint('lens', 'Chạm vào ảnh để lấy nét · kéo mép thước để giãn / thu vùng nét'); }
+    if (c.dataset.mode === 'depth') { ensureLens(); showHint('lens', 'Chạm vào chủ thể để lấy nét'); }
   });
   $('#bokeh-mode-btn').addEventListener('click', () => { state.bokehPick = true; refreshBokehUI(); });
   $('#lens-eye').addEventListener('click', () => { state.lens.zone = !state.lens.zone; refreshBokehUI(); draw(); });
@@ -3416,7 +3529,7 @@ function ensureStudio() {
       }
       if (here) {
         view.setStudio(geoOf(it));
-        if (!r.geo) toast('Không thấy người trong ảnh – ánh sáng studio cần có người');
+        if (!r.geo) toast('Không thấy người đủ rõ trong ảnh này – ánh sáng studio cần có người', 3500);
       }
     } catch (e) { console.error(e); toast('Dựng ánh sáng lỗi: ' + e.message, 3500); }
     finally {
@@ -3449,7 +3562,7 @@ function refreshLightUI() {
   for (const c of $$('#light-params .knob')) c.disabled = !ready;
   $('#light-note').textContent = state.media === 'video' ? 'Ánh sáng studio chỉ dùng cho ảnh'
     : pick ? (on ? 'Đổi kiểu ánh sáng' : 'Chọn kiểu ánh sáng (cần có người trong ảnh)')
-    : !state.ai.installed ? 'Cần mô-đun AI' : it?.geoRun ? 'Đang dựng khối 3D…' : it?.geo === 'none' ? 'Không thấy người trong ảnh'
+    : !state.ai.installed ? 'Cần mô-đun AI' : it?.geoRun ? 'Đang dựng khối 3D…' : it?.geo === 'none' ? 'Không thấy người đủ rõ trong ảnh này'
     : !ready ? 'Chưa dựng khối' : state.lightParam === 'bg' ? 'Mức nền ' + (['', 'tối', 'trắng'][lightRecipe(L.style, 1, 0).bg] || '') : (st?.mo || '') + ' · kéo trên ảnh để đổi hướng đèn';
 }
 function initLight() {
@@ -3474,7 +3587,7 @@ function initLight() {
     return c;
   }));
   $('#light-style-btn').addEventListener('click', () => { state.lightPick = true; refreshLightUI(); });
-  dialL = new Dial($('#dial-light'), { min: 0, max: 100, value: 60, def: 60,
+  dialL = new Dial($('#dial-light'), { min: 0, max: 100, value: 60, def: 60, name: () => 'Ánh sáng, ' + (LIGHT_P[state.lightParam]?.[0] || '').toLowerCase(),
     onInput: (v) => { state.light[state.lightParam] = v; showValue($('#light-value'), String(v)); refreshLightKnobs(); draw(); } });
   dialL.onEnd = () => commit();
   refreshLightUI();
@@ -3575,20 +3688,20 @@ async function main() {
   $('#view').addEventListener('webglcontextlost', (e) => { e.preventDefault(); glFail('lost', null, true); });
   $('#view').addEventListener('webglcontextrestored', () => { if (!$('#gl-fail').hidden) rebuildView(); });
   dialI = new Dial($('#dial-intensity'), {
-    min: 0, max: 100, value: 100, def: 100,
+    min: 0, max: 100, value: 100, def: 100, name: () => 'Cường độ ' + (lookOf()?.ten || 'màu'), unit: ' phần trăm',
     onInput: (v) => { if (!state.lookId) return; state.intensity[state.lookId] = v; showValue($('#intensity-value'), String(v), '%'); draw(); },
   });
   dialI.onEnd = () => commit();
   dialA = new Dial($('#dial-adjust'), {
-    min: -100, max: 100, value: 0, def: 0,
+    min: -100, max: 100, value: 0, def: 0, name: () => ADJUST.find((a) => a.id === state.adjustParam)?.label || 'Chỉnh',
     onInput: (v) => { state.adjust[state.adjustParam] = v; refreshAdjustUI(); draw(); renderThumbs(150); },
   });
   dialA.onEnd = () => { commit(); if (state.adjustParam === 'soft' && state.adjust.soft > 0) ensureRegions(); };
-  dialS = new Dial($('#dial-straighten'), { min: -90, max: 90, value: 0, def: 0, ppu: 7, onInput: onStraighten });
+  dialS = new Dial($('#dial-straighten'), { min: -90, max: 90, value: 0, def: 0, ppu: 7, name: 'Xoay thẳng', unit: ' độ', onInput: onStraighten });
   dialS.onEnd = () => commit();
 
   dialB = new Dial($('#dial-bokeh'), {
-    min: 0, max: 100, value: 50, def: 50,
+    min: 0, max: 100, value: 50, def: 50, name: () => LENS_P[state.bokehParam]?.[0] || 'Xoá phông',
     onInput: (v) => {
       const k = state.bokehParam;
       state.bokeh[k] = v;
@@ -3633,7 +3746,10 @@ async function main() {
     for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'dblclick']) mr.addEventListener(ev, (e) => e.stopPropagation());
     mr.addEventListener('click', (e) => { e.stopPropagation(); mr.classList.toggle('big'); });
   }
-  $('#look-note').addEventListener('click', (e) => e.currentTarget.classList.toggle('expanded'));
+  const ln = $('#look-note');
+  ln.addEventListener('click', () => ln.setAttribute('aria-expanded', String(ln.classList.toggle('expanded'))));
+  ln.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ln.click(); } });
+  initDialogs();
   new ResizeObserver(() => { fitCanvas(); draw(); }).observe($('#viewer'));
   // bảng co giãn khi đổi tab: chỉ dời các thanh nổi theo mép bảng; ảnh nền không đổi (trừ tab Cắt)
   new ResizeObserver(refit).observe($('.panel'));

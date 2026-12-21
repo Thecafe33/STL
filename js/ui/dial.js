@@ -1,9 +1,12 @@
 // Thanh chỉnh dạng vòng quay có vạch (vạch đỏ cố định ở giữa, kéo ngang để đổi giá trị).
 import { tick, unlock } from './feedback.js';
+/** Số đọc cho trình đọc màn hình: "trừ 20", "cộng 20" (thanh có hai phía), "80". */
+export const spoken = (v, signed) => (v < 0 ? 'trừ ' + -v : signed && v > 0 ? 'cộng ' + v : String(v));
 export class Dial {
   /**
    * @param {HTMLElement} host
-   * @param {{min:number,max:number,value:number,step?:number,ppu?:number,def?:number,onInput:(v:number)=>void}} o
+   * @param {{min:number,max:number,value:number,step?:number,ppu?:number,def?:number,onInput:(v:number)=>void,
+   *   name?:string|(()=>string), unit?:string, say?:(v:number)=>string}} o  name/unit/say: điều trình đọc màn hình đọc ("Phơi sáng, cộng 20")
    */
   constructor(host, o) {
     Object.assign(this, { step: 1, ppu: 9, def: o.value }, o);
@@ -29,12 +32,22 @@ export class Dial {
     this.value = NaN; this.set(value);
   }
 
+  /** Cập nhật tên + giá trị đọc (gọi lại khi đổi thông số mà giá trị không đổi). */
+  label() {
+    const name = typeof this.name === 'function' ? this.name() : this.name, v = this.value;
+    if (name) this.canvas.setAttribute('aria-label', name);
+    if (Number.isNaN(v) || v === undefined) return;
+    const txt = this.say ? this.say(v) : spoken(v, this.min < 0) + (this.unit || '');
+    this.canvas.setAttribute('aria-valuetext', name ? `${name}, ${txt}` : txt);
+  }
+
   set(v, emit = false) {
     v = Math.min(this.max, Math.max(this.min, Math.round(v / this.step) * this.step));
-    if (v === this.value) return;
+    if (v === this.value) { this.label(); return; }
     if (emit && !Number.isNaN(this.value)) tick(v % 10 === 0 || (this.min < 0 && v === 0));
     this.value = v;
     this.canvas.setAttribute('aria-valuenow', String(v));
+    this.label();
     this.draw();
     if (emit) this.onInput(v);
   }
