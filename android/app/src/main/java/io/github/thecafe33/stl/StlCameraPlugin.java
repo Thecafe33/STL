@@ -147,7 +147,7 @@ public class StlCameraPlugin extends Plugin {
     private final Object frameLock = new Object();
     private Bitmap latest;
     private volatile long wantFramesUntil = 0;
-    private long lastFrameAt = 0;
+    private volatile long lastFrameAt = 0;
 
     // ---------- mở / đóng ----------
 
@@ -1575,7 +1575,8 @@ public class StlCameraPlugin extends Plugin {
         synchronized (frameLock) {
             b = latest;
         }
-        if (b == null) {
+        // chưa có khung hoặc khung đã cũ (lâu không ai hỏi): trả rỗng, phần web hỏi lại sẽ có khung mới
+        if (b == null || System.currentTimeMillis() - lastFrameAt > 1500) {
             call.resolve(new JSObject());
             return;
         }

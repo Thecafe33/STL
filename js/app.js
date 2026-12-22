@@ -2008,7 +2008,7 @@ function initCamera() {
       if (n > 1 && !batch.linked) toast(`Mỗi ảnh giữ đúng màu lúc chụp – đang chỉnh từng ảnh (Ảnh này)`, 3000);
     },
     looks: () => state.looks.filter((l) => !l.adaptive && !l.temp),
-    lut: async (id) => { await lutsReady; return lutData(state.looks.find((l) => l.id === id)); },
+    lut: async (id) => { return lutData(state.looks.find((l) => l.id === id)); },
     get LUT_N() { return LUT_N; },
     adjust: (id, k, base) => ({ ...effectiveAdjust(id, k, { ...DEFAULT_ADJUST, ...base }), sharpen: 0 }),
     Renderer, DEFAULT_ADJUST, XYPad, TempSlider, skinTones: SKIN_TONES,

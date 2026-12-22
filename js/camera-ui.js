@@ -299,18 +299,30 @@ export function createCamera(deps) {
     const [rw, rh] = RATIOS[ratioI], r = rw / rh;
     const top = root.querySelector('.cam-top').getBoundingClientRect().bottom;
     const bottom = root.querySelector('.cam-bottom'), dz = root.querySelector('.cam-dz');
+    bottom.classList.remove('dz-up');   // ngăn kéo mở lên nằm ngoài dòng: đưa về trong dòng để đo cho đúng (fitDrawer đặt lại)
     bottom.style.bottom = 'auto';   // đo chiều cao tự nhiên
     const closedH = bottom.offsetHeight - dz.offsetHeight;   // cụm dưới khi mọi ngăn kéo đóng
     const W = innerWidth, availH = Math.max(100, innerHeight - closedH - top);
-    let w = W, h = W / r;
-    if (h > availH) { h = availH; w = h * r; }
-    const fTop = top;
+    let w = W, h = W / r, fTop = top, dock = 0;   // dock: mép trên của cụm nút
+    if (innerHeight >= W && h > availH) {
+      // máy dọc, khung dài (9:16…): giữ rộng hết màn, ảnh tràn xuống dưới cụm nút – không thu nhỏ chừa viền hai bên.
+      // Cụm nút đứng đúng chỗ như ở khung 3:4 để đổi tỉ lệ không phải tìm lại nút chụp.
+      if (h > innerHeight) { h = innerHeight; w = h * r; }
+      fTop = Math.max(0, Math.min(top, innerHeight - h));
+      dock = Math.min(top + W * 4 / 3, top + availH);
+    } else {
+      if (h > availH) { h = availH; w = h * r; }
+      dock = fTop + h;
+    }
+    const cover = Math.max(0, Math.round(fTop + h - dock));   // phần ảnh nằm dưới cụm nút
+    root.classList.toggle('cam-over', cover > 0);
+    frame.style.setProperty('--cover', cover + 'px');
+    frame.style.setProperty('--cover-top', Math.max(0, Math.round(top - fTop)) + 'px');
     frame.style.width = w + 'px'; frame.style.height = h + 'px';
     frame.style.left = (W - w) / 2 + 'px'; frame.style.top = fTop + 'px';
-    // cụm dưới phủ từ mép ảnh tới đáy: hàng công cụ sát ảnh, nút chụp nằm giữa phần còn lại; ngăn kéo mở thì lấy chỗ của phần đó
-    bottom.style.top = Math.round(fTop + h) + 'px'; bottom.style.bottom = '0';
-    // hàng công cụ + nút chụp nằm sát mép ảnh (dễ bấm); ngăn kéo mở vào khoảng trống bên dưới nút chụp
-    free = Math.max(0, innerHeight - (fTop + h) - closedH);
+    // cụm dưới phủ từ mép ảnh (hoặc từ vị trí nút khi ảnh tràn xuống) tới đáy; ngăn kéo mở vào khoảng trống bên dưới nút chụp
+    bottom.style.top = Math.round(dock) + 'px'; bottom.style.bottom = '0';
+    free = Math.max(0, innerHeight - dock - closedH);
     fitDrawer();
     if (ncOn) NC.setRect(frame.getBoundingClientRect());
     syncBtns(); refresh();
@@ -992,18 +1004,21 @@ export function createCamera(deps) {
     if (!root) return;
     const inn = root.querySelector('.cam-dz-in'), need = drawer ? inn.scrollHeight : 0;
     const up = need > free + 12;   // được lấn phần đệm 14px dưới đáy (không lấn vùng thanh điều hướng của máy)
-    root.querySelector('.cam-bottom').classList.toggle('dz-up', up);
-    root.querySelector('.cam-dz').style.marginTop = up ? -(need + 8) + 'px' : '0px';   // 8 = khoảng cách giữa các hàng
+    root.querySelector('.cam-bottom').classList.toggle('dz-up', up);   // mở lên: neo tuyệt đối trên mép ảnh, cao thấp bao nhiêu cũng không đẩy nút chụp
   }
   /** Hàng công cụ (giữa ảnh và nút chụp) đổi theo ngăn kéo: Màu → thanh cường độ, Dáng → Lật / Cách tạo dáng.
    *  Ngăn kéo chỉ còn một dải thẻ nên vừa khoảng trống dưới nút chụp. */
   function syncDk() {
     const dk = root.querySelector('.cam-dk'); if (!dk) return;
-    const showK = drawer === 'mau' && !!lookId, showD = drawer === 'dang' && !!cur();
-    dk.hidden = !showK; root.querySelector('.cam-dtools').hidden = !showD;
+    // thanh cường độ luôn giữ chỗ trong ngăn Màu (chọn Gốc thì mờ đi) – ngăn kéo không co giãn khi bật / tắt bộ màu
+    const showK = drawer === 'mau', showD = drawer === 'dang' && !!cur();
+    const dt = root.querySelector('.cam-dtools'), moved = dk.hidden === showK || dt.hidden === showD;
+    dk.hidden = !showK; dt.hidden = !showD; dk.classList.toggle('off', !lookId);
+    root.querySelector('.cam-k2').classList.toggle('off', !lookId);
+    if (moved && drawer) fitDrawer();
     if (!kS2) kS2 = slider01(root.querySelector('.cam-k2'), { onInput: (v) => { tune.k = v; syncDk(); tuneLive(); }, onEnd: () => save() });
     kS2.set(lookId ? tune.k : 0);
-    root.querySelector('.cam-kv2').textContent = lookId ? tune.k + '%' : '';
+    root.querySelector('.cam-kv2').textContent = lookId ? tune.k + '%' : '–';
   }
   /** Ngăn Kết cấu: chọn mục (Tông nền / Mịn da / Toả sáng / Hạt phim / Tông da) → một thanh độ mạnh; dải màu da để chọn tông. */
   function syncTex() {
@@ -1041,14 +1056,22 @@ export function createCamera(deps) {
     root.querySelector('.cam-mode[data-d="tex"]').classList.toggle('act', texOn());
   }
   /** Ảnh xem trước của từng bộ màu, vẽ từ một khung hình đang thấy (một lần mỗi lần mở ngăn kéo). */
+  let thumbAgain = false;
   async function drawThumbs() {
-    if (thumbBusy || drawer !== 'mau' || !deps.Renderer) return;
+    if (drawer !== 'mau' || !deps.Renderer) return;
+    if (thumbBusy) { thumbAgain = true; return; }   // đóng rồi mở lại lúc lượt trước chưa xong
     thumbBusy = true;
     let bmp = null;
     try {
-      if (ncOn) bmp = await NC.snap(320);
-      else if (video.readyState >= 2 && video.videoWidth) bmp = await createImageBitmap(video);
-      if (!bmp) return;
+      // khung đầu tiên tới trễ (Android chỉ bắt đầu lấy khung khi được hỏi; web thì video chưa chạy) → hỏi lại tới khi có
+      for (let i = 0; i < 12 && !bmp; i++) {
+        if (i) await new Promise((ok) => setTimeout(ok, 150));
+        if (drawer !== 'mau' || root.hidden) return;
+        if (NC) bmp = ncOn ? await NC.snap(320).catch(() => null) : null;
+        else if (video.readyState >= 2 && video.videoWidth) bmp = await createImageBitmap(video).catch(() => null);
+      }
+      // máy không cho lấy khung (chỉ chạy được 2 luồng camera): dùng ảnh mẫu, không để thẻ trống
+      if (!bmp) bmp = await createImageBitmap(await (await fetch('assets/sample-thumb.jpg')).blob());
       const bw = bmp.width, bh = bmp.height, R = TW / TH;
       const c = bw / bh > R ? { x: (bw - bh * R) / 2, y: 0, w: bh * R, h: bh } : { x: 0, y: (bh - bw / R) / 2, w: bw, h: bw / R };
       if (!thumbR) { const cv = new OffscreenCanvas(TW, TH); thumbR = { cv, r: new deps.Renderer(cv, { preserve: true }), luts: new Set() }; }
@@ -1066,7 +1089,7 @@ export function createCamera(deps) {
         await new Promise((ok) => requestAnimationFrame(ok));   // không giật khung xem
       }
     } catch (e) { console.warn('ảnh xem trước bộ màu', e); }
-    finally { bmp?.close?.(); thumbBusy = false; }
+    finally { bmp?.close?.(); thumbBusy = false; if (root.hidden || drawer !== 'mau') thumbAgain = false; else if (thumbAgain) { thumbAgain = false; drawThumbs(); } }
   }
   // ---------- Nâng cao: ô XY (ngang = cường độ màu, dọc = độ sáng) + nhiệt độ ----------
   function buildAdv() {
