@@ -273,10 +273,12 @@ public class StlCameraPlugin extends Plugin {
         expNs = 0;
         // giới hạn thời gian phơi sáng (khung hình/giây tối thiểu cao) để cảnh động / tay rung không nhoè – áp cho cả khung xem lẫn ảnh chụp
         Range<Integer> fps = extMode < 0 ? fastFps(base) : null;
+        final boolean ois = extMode < 0 && hasOis(base);   // chống rung quang (ống chính, tele): bật hẳn, không trông vào mặc định của máy
         Preview.Builder pb = new Preview.Builder().setResolutionSelector(ratio43).setTargetRotation(rot);
         if (extMode < 0) {
             Camera2Interop.Extender<Preview> pe = new Camera2Interop.Extender<>(pb);
             if (fps != null) pe.setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fps);
+            if (ois) pe.setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON);
             pe.setSessionCaptureCallback(new CameraCaptureSession.CaptureCallback() {
                 @Override
                 public void onCaptureCompleted(@NonNull CameraCaptureSession s, @NonNull CaptureRequest rq, @NonNull TotalCaptureResult tr) {
@@ -300,6 +302,7 @@ public class StlCameraPlugin extends Plugin {
                 .setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_FAST)
                 .setCaptureRequestOption(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_HIGH_QUALITY);
             if (fps != null) ce.setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fps);
+            if (ois) ce.setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON);
         }
         capture = cb.build();
         analysis = new ImageAnalysis.Builder()
@@ -363,6 +366,16 @@ public class StlCameraPlugin extends Plugin {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    @OptIn(markerClass = ExperimentalCamera2Interop.class)
+    private boolean hasOis(CameraSelector sel) {
+        try {
+            List<CameraInfo> l = sel.filter(provider.getAvailableCameraInfos());
+            int[] m = l.isEmpty() ? null : Camera2CameraInfo.from(l.get(0)).getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION);
+            if (m != null) for (int v : m) if (v == CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON) return true;
+        } catch (Exception ignored) {}
+        return false;
     }
 
     /** Camera theo mã (Camera2) – dùng cho ống tele riêng. */
@@ -819,6 +832,8 @@ public class StlCameraPlugin extends Plugin {
         final Runnable free = () -> {
             if (freed.compareAndSet(false, true)) notifyListeners("shutter", new JSObject());
         };
+        ZoomState zs = camera != null ? camera.getCameraInfo().getZoomState().getValue() : null;
+        final double zoomK = (zs != null ? zs.getZoomRatio() : 1) * (onTele ? teleK : 1);   // mức phóng lúc bấm, so với ống chính
         inFlight.incrementAndGet();
         quickThumb(r);
         Runnable fire = () -> {
@@ -860,7 +875,7 @@ public class StlCameraPlugin extends Plugin {
                         free.run();
                         final byte[] fj = jpg;
                         final int fr = rot;
-                        proc.execute(() -> process(call, fj, fr, aspect, mir, apply, name, prm, lb, ln, ext, new long[] { t0, tm[0], tm[1] }));
+                        proc.execute(() -> process(call, fj, fr, aspect, mir, apply, name, prm, lb, ln, ext, new long[] { t0, tm[0], tm[1], Math.round(zoomK * 1000) }));
                     }
 
                     @Override
@@ -878,7 +893,9 @@ public class StlCameraPlugin extends Plugin {
         int afs = afState;
         boolean sharp = !(afs == CaptureResult.CONTROL_AF_STATE_PASSIVE_SCAN || afs == CaptureResult.CONTROL_AF_STATE_PASSIVE_UNFOCUSED
             || afs == CaptureResult.CONTROL_AF_STATE_ACTIVE_SCAN || afs == CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED);
-        if (cm != null && !afLock && !sharp && System.currentTimeMillis() - tapAt > 3500) {
+        // ống góc rộng và camera trước lấy nét cố định: chờ lấy nét chỉ làm trễ
+        final boolean fixedFocus = front || zoomK < 0.95;
+        if (cm != null && !fixedFocus && !afLock && !sharp && System.currentTimeMillis() - tapAt > 3500) {
             AtomicBoolean done = new AtomicBoolean(false);
             Runnable once = () -> {
                 if (done.compareAndSet(false, true)) fire.run();
@@ -922,6 +939,25 @@ public class StlCameraPlugin extends Plugin {
         ByteArrayOutputStream tb = new ByteArrayOutputStream();
         b.compress(Bitmap.CompressFormat.JPEG, 80, tb);
         return "data:image/jpeg;base64," + Base64.encodeToString(tb.toByteArray(), Base64.NO_WRAP);
+    }
+
+    // Ba cảm biến sau của máy đích (Redmi K100 Pro Max), nhận ra bằng tiêu cự thật ghi trong EXIF:
+    //   { tiêu cự mm, mức phóng gốc so với ống chính, diện tích điểm ảnh gộp (µm²) }
+    //   góc rộng OV50M 1/2,88" f/2.4 17mm (0,61µm gộp 2×2) · chính HP5 1/1,56" f/1.68 24mm (0,5µm gộp 4×4) · tele JN5 1/2,76" f/3.0 120mm (0,64µm gộp 2×2)
+    private static final double[][] LENS = { { 2.56, 17 / 24.0, 1.49 }, { 5.84, 1, 4.0 }, { 17.27, 5, 1.64 } };
+    private static final String[] LENS_TEN = { "góc rộng", "chính", "tele" };
+
+    /** Ảnh do ống nào chụp: 0 góc rộng, 1 chính, 2 tele, -1 không rõ (máy khác). */
+    static int lensOf(double fl) {
+        for (int i = 0; i < LENS.length; i++) if (Math.abs(fl - LENS[i][0]) < LENS[i][0] * 0.04) return i;
+        return -1;
+    }
+
+    /** Cùng ISO nhưng điểm ảnh nhỏ hơn (tele, góc rộng) hoặc đang phóng số thì mỗi điểm nhận ít sáng hơn → nhiễu như ISO cao hơn bấy nhiêu lần. */
+    static float isoGain(int lens, double zoom) {
+        if (lens < 0) return 1f;
+        double d = Math.max(1, zoom / LENS[lens][1]);
+        return (float) Math.min(4, LENS[1][2] / LENS[lens][2] * d * d);
     }
 
     /** Độ mạnh khử nhiễu theo ISO của ảnh: ISO thấp thì thôi (máy đã xử lý sạch, làm nữa chỉ mất chi tiết). Không đọc được ISO → nhẹ. */
@@ -988,10 +1024,11 @@ public class StlCameraPlugin extends Plugin {
                 cw = W;
                 ch = H;
             }
-            int iso = 0, exRot = -1;
+            int iso = 0, exRot = -1, lens = -1;
             try {
                 android.media.ExifInterface ex = new android.media.ExifInterface(new java.io.ByteArrayInputStream(jpg));
                 iso = ex.getAttributeInt(android.media.ExifInterface.TAG_ISO_SPEED_RATINGS, 0);
+                lens = lensOf(ex.getAttributeDouble(android.media.ExifInterface.TAG_FOCAL_LENGTH, 0));
                 int eo = ex.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 0);
                 exRot = eo == 6 ? 90 : eo == 3 ? 180 : eo == 8 ? 270 : eo == 1 ? 0 : -1;
             } catch (Exception ignored) {}
@@ -1017,7 +1054,7 @@ public class StlCameraPlugin extends Plugin {
             long t = System.currentTimeMillis();
             // khử nhiễu gộp chung một lượt GPU với áp màu
             prm = prm.clone();
-            if (prm.length > 17 && prm[17] > 0f) prm[17] = noiseK(iso);
+            if (prm.length > 17 && prm[17] > 0f) prm[17] = noiseK(Math.round(iso * isoGain(lens, tm[3] / 1000.0)));
             if (prm.length > 17 && prm[17] < 0.02f) prm[17] = 0f;
             File origF = new File(dir, "O_" + t + ".jpg");
             if (whole) {
@@ -1096,6 +1133,7 @@ public class StlCameraPlugin extends Plugin {
             ms.put("queue", tp - tm[2]);
             ms.put("proc", te - tp);
             ms.put("iso", iso);
+            ms.put("lens", lens < 0 ? "" : LENS_TEN[lens]);
             ms.put("w", out.getWidth());
             ms.put("h", out.getHeight());
             res.put("ms", ms);
@@ -1696,6 +1734,30 @@ public class StlCameraPlugin extends Plugin {
         }
         Size px = c.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE);
         if (px != null) o.put("mp", Math.round(px.getWidth() * (double) px.getHeight() / 1e5) / 10.0);
+        // thông số chi tiết để chỉnh theo đúng máy (bảng Ống kính → Sao chép thông số)
+        try {
+            StringBuilder b = new StringBuilder();
+            float[] ap = c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_APERTURES);
+            b.append("f=").append(java.util.Arrays.toString(fl)).append(" N=").append(java.util.Arrays.toString(ap)).append(" cb=").append(ss);
+            b.append(" gannhat=").append(c.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE));
+            b.append(" iso=").append(c.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)).append(" isoGoc=").append(c.get(CameraCharacteristics.SENSOR_MAX_ANALOG_SENSITIVITY));
+            b.append(" ois=").append(java.util.Arrays.toString(c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)));
+            b.append(" nr=").append(java.util.Arrays.toString(c.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES)));
+            b.append(" cap=").append(java.util.Arrays.toString(c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)));
+            b.append(" muc=").append(c.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL));
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) b.append(" zoom=").append(c.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE));
+            android.hardware.camera2.params.StreamConfigurationMap sm = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+            if (sm != null) {
+                b.append(" jpg=").append(java.util.Arrays.toString(sm.getOutputSizes(android.graphics.ImageFormat.JPEG)));
+                b.append(" jpgLon=").append(java.util.Arrays.toString(sm.getHighResolutionOutputSizes(android.graphics.ImageFormat.JPEG)));
+                b.append(" raw=").append(java.util.Arrays.toString(sm.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)));
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                android.hardware.camera2.params.StreamConfigurationMap mm = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP_MAXIMUM_RESOLUTION);
+                if (mm != null) b.append(" jpgMax=").append(java.util.Arrays.toString(mm.getOutputSizes(android.graphics.ImageFormat.JPEG)));
+            }
+            o.put("more", b.toString());
+        } catch (Exception ignored) {}
         if (deep && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             JSArray phys = new JSArray();
             for (String p : c.getPhysicalCameraIds()) {

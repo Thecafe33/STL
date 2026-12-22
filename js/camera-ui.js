@@ -21,7 +21,7 @@ import { tagStl } from './image-io.js';
 import { toneGrid, toneParams as icamParams, castFor } from './icam.js';
 import { starPath } from './mark.js';
 
-const F_LONG = 0.75;                   // tiêu cự ống 1x theo cạnh dài khung hình (≈ 26mm)
+const F_LONG = 0.71;                   // tiêu cự ống 1x theo cạnh dài ảnh 4:3 (24mm: tiêu cự 5,84mm / cảm biến 8,19mm)
 const RATIOS = [[3, 4], [9, 16], [1, 1]];
 const KEY = 'stl-cam';
 const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -248,6 +248,7 @@ export function createCamera(deps) {
     else if (a === 'add') root.querySelector('.cam-file').click();
     else if (a === 'zoom') setZoom(+b.dataset.z);
     else if (a === 'sheet-close') sheet.hidden = true;
+    else if (a === 'lens-copy') navigator.clipboard.writeText(lensTxt).then(() => deps.toast('Đã sao chép', 1500), () => deps.toast('Máy không cho sao chép', 2000));
     else if (a === 'tab') { guideTab = b.dataset.t; openSheet(); }
     else if (a === 'drawer') setDrawer(drawer === b.dataset.d ? null : b.dataset.d);
     else if (a === 'look') { setLook(b.dataset.id || null); }
@@ -411,6 +412,7 @@ export function createCamera(deps) {
     if (f) return [f.w, f.h];
     return innerHeight >= innerWidth ? [3, 4] : [4, 3];
   }
+  let lensTxt = '';
   async function openLenses() {
     let list = [];
     try { list = await NC.lenses(); } catch (e) { deps.toast('Không đọc được thông tin ống kính', 2500); return; }
@@ -419,8 +421,9 @@ export function createCamera(deps) {
     for (const l of list) { rows += row(l, false); for (const p of l.physical || []) rows += row(p, true); }
     const zr = zoomCaps ? `<p class="pc-tip">Camera đang dùng phóng ${r1(zoomCaps.min)}x – ${r1(zoomCaps.max)}x. Máy tự chuyển ống kính (góc rộng / chính / tele) theo mức phóng nếu hãng cho phép app ngoài dùng.</p>` : '';
     const sec = (v) => (Math.max(0, v || 0) / 1000).toFixed(2).replace('.', ',') + ' giây';
-    const tm = lastMs ? `<p class="pc-tip">Ảnh vừa chụp (${lastMs.w}×${lastMs.h}): bấm tới lúc cảm biến chụp ${sec(lastMs.wait)} · nhận ảnh ${sec(lastMs.shot)} · chờ lượt ${sec(lastMs.queue)} · áp màu và lưu ${sec(lastMs.proc)}.</p>` : '';
-    sheet.innerHTML = `<div class="cam-sheet-in"><div class="pc-head"><b>Ống kính máy cho STL dùng</b><button class="cam-ic" data-a="sheet-close" aria-label="Đóng">${ICON.close}</button></div><div class="pc-rows">${rows || '<p class="pc-tip">Không có thông tin.</p>'}${zr}${tm}</div></div>`;
+    const tm = lastMs ? `<p class="pc-tip">Ảnh vừa chụp (${lastMs.w}×${lastMs.h}${lastMs.lens ? ' · ống ' + lastMs.lens : ''}${lastMs.iso ? ' · ISO ' + lastMs.iso : ''}): bấm tới lúc cảm biến chụp ${sec(lastMs.wait)} · nhận ảnh ${sec(lastMs.shot)} · chờ lượt ${sec(lastMs.queue)} · áp màu và lưu ${sec(lastMs.proc)}.</p>` : '';
+    sheet.innerHTML = `<div class="cam-sheet-in"><div class="pc-head"><b>Ống kính máy cho STL dùng</b><button class="cam-ic" data-a="sheet-close" aria-label="Đóng">${ICON.close}</button></div><div class="pc-rows">${rows || '<p class="pc-tip">Không có thông tin.</p>'}${zr}${tm}<button class="cam-chip" data-a="lens-copy">Sao chép thông số</button></div></div>`;
+    lensTxt = `STL ${deps.version || ''} · phóng ${JSON.stringify(zoomCaps)} · ${JSON.stringify(lastMs)}\n` + list.flatMap((l) => [l, ...(l.physical || [])]).map((l) => `#${l.id} ${l.facing} ${l.mm}mm ${l.mp}MP ${l.more || ''}`).join('\n');
     sheet.hidden = false;
   }
   async function setTorch(on) {
@@ -433,7 +436,7 @@ export function createCamera(deps) {
     if (!zoomCaps || !(zoomCaps.max > 1.4)) { z.innerHTML = ''; return; }
     // có ống tele riêng: nút đúng tiêu cự của ống đó (ảnh quang học, không cắt số)
     const tl = zoomCaps.tele;
-    const opts = [zoomCaps.min < 0.9 ? zoomCaps.min : null, 1, tl && tl < 2.6 ? null : 2, tl || (zoomCaps.max >= 5 ? 5 : zoomCaps.max >= 3 ? 3 : null)].filter((v) => v != null && v >= zoomCaps.min && v <= zoomCaps.max);
+    const opts = [zoomCaps.min < 0.9 ? zoomCaps.min : null, 1, tl && tl < 2.6 ? null : 2, tl || (zoomCaps.max >= 5 ? 5 : zoomCaps.max >= 3 ? 3 : null), (tl || 5) * 2].filter((v) => v != null && v >= zoomCaps.min && v <= zoomCaps.max);
     // đang ở mức phóng lẻ (chụm ngón) thì hiện luôn mức đó
     if (!opts.some((v) => Math.abs(v - zoom) < 0.05)) { opts.push(zoom); opts.sort((a, b) => a - b); }
     z.innerHTML = opts.map((v) => `<button data-a="zoom" data-z="${v}" class="${Math.abs(v - zoom) < 0.05 ? 'on' : ''}">${r1(v)}<small>×</small></button>`).join('');
@@ -512,7 +515,7 @@ export function createCamera(deps) {
     if (sens.ok) {
       const pitch = sens.pitch;
       // chân trời thật theo độ chúc hiện tại và tiêu cự (đổi theo zoom); vẽ ngang (không theo độ nghiêng – quá nhạy)
-      const long = Math.max(W, H), f = F_LONG * long * zoom;
+      const long = Math.max(W, H, Math.min(W, H) * 4 / 3), f = F_LONG * long * zoom;
       const yh = Math.round(H / 2 - f * Math.tan(pitch * Math.PI / 180));
       const hz = live.querySelector('.cam-hz') || (() => { const l = document.createElementNS('http://www.w3.org/2000/svg', 'line'); l.setAttribute('class', 'cam-hz'); live.prepend(l); return l; })();
       hz.setAttribute('x1', 0); hz.setAttribute('x2', W); hz.setAttribute('y1', yh); hz.setAttribute('y2', yh);

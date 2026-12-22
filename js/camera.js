@@ -8,7 +8,7 @@
 // Không phụ thuộc giao diện.
 
 const J = { eyeL: 2, eyeR: 5, nose: 0, shL: 11, shR: 12, hipL: 23, hipR: 24, knL: 25, knR: 26, anL: 27, anR: 28, heelL: 29, heelR: 30, ftL: 31, ftR: 32 };
-const F_LONG = 0.75;               // tiêu cự ống 1x tính theo cạnh dài ảnh (≈ 26mm tương đương)
+const F_LONG = 0.71;               // tiêu cự ống 1x tính theo cạnh dài ảnh (24mm tương đương)
 const mid = (a, b) => a.map((v, i) => (v + b[i]) / 2);
 const deg = (r) => r * 180 / Math.PI, rad = (d) => d * Math.PI / 180;
 const r5 = (v) => Math.round(Math.abs(v) / 5) * 5;

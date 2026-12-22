@@ -1028,6 +1028,7 @@ body.cam-open .toast { z-index: 1000; bottom: auto; top: calc(max(12px, env(safe
 .cam-over.cam-dz-on .cam-bottom { background: rgba(0, 0, 0, 0.5); }
 .cam-dz .cam-adv.open { background: rgba(18, 18, 20, 0.72); border: 0; border-radius: 26px; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .cam-adv .xy-num { color: #fff; }
+.cam-sheet .cam-chip { height: 44px; margin: 8px 0 2px; }
 .cam-drawer .cam-dk { margin: 0 auto; padding: 0; }
 .cam-drawer .cam-dtools { padding: 2px 0; }
 .cam-drawer .cam-strip { gap: 10px; padding: 5px 20px 2px; scroll-padding: 0 20px;
