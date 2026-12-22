@@ -419,9 +419,9 @@ export function createCamera(deps) {
     const row = (l, sub) => `<div class="pc-row pc-cam"><b>${sub ? '└ ' : ''}Camera ${esc(l.id)} · ${esc(l.facing)}</b><span>${l.mm ? '≈ ' + l.mm + 'mm' : ''}${l.mp ? ' · ' + l.mp + 'MP' : ''}</span></div>`;
     let rows = '';
     for (const l of list) { rows += row(l, false); for (const p of l.physical || []) rows += row(p, true); }
-    const zr = zoomCaps ? `<p class="pc-tip">Camera đang dùng phóng ${r1(zoomCaps.min)}x – ${r1(zoomCaps.max)}x. Máy tự chuyển ống kính (góc rộng / chính / tele) theo mức phóng nếu hãng cho phép app ngoài dùng.</p>` : '';
+    const zr = zoomCaps ? `<p class="pc-tip">Camera đang dùng phóng ${r1(zoomCaps.min)}x – ${r1(zoomCaps.max)}x. Máy tự chuyển ống góc rộng / chính / tele theo mức phóng; ống đã chụp ghi ở dòng dưới.</p>` : '';
     const sec = (v) => (Math.max(0, v || 0) / 1000).toFixed(2).replace('.', ',') + ' giây';
-    const tm = lastMs ? `<p class="pc-tip">Ảnh vừa chụp (${lastMs.w}×${lastMs.h}${lastMs.lens ? ' · ống ' + lastMs.lens : ''}${lastMs.iso ? ' · ISO ' + lastMs.iso : ''}): bấm tới lúc cảm biến chụp ${sec(lastMs.wait)} · nhận ảnh ${sec(lastMs.shot)} · chờ lượt ${sec(lastMs.queue)} · áp màu và lưu ${sec(lastMs.proc)}.</p>` : '';
+    const tm = lastMs ? `<p class="pc-tip">Ảnh vừa chụp (${lastMs.w}×${lastMs.h}${lastMs.lens ? ' · ống ' + lastMs.lens : ''}${lastMs.iso ? ' · ISO ' + lastMs.iso : ''}${lastMs.expo > 0 ? ' · ' + (lastMs.expo < 0.5 ? '1/' + Math.round(1 / lastMs.expo) : r1(lastMs.expo)) + ' giây' : ''}): bấm tới lúc cảm biến chụp ${sec(lastMs.wait)} · nhận ảnh ${sec(lastMs.shot)} · chờ lượt ${sec(lastMs.queue)} · áp màu và lưu ${sec(lastMs.proc)}.</p>` : '';
     sheet.innerHTML = `<div class="cam-sheet-in"><div class="pc-head"><b>Ống kính máy cho STL dùng</b><button class="cam-ic" data-a="sheet-close" aria-label="Đóng">${ICON.close}</button></div><div class="pc-rows">${rows || '<p class="pc-tip">Không có thông tin.</p>'}${zr}${tm}<button class="cam-chip" data-a="lens-copy">Sao chép thông số</button></div></div>`;
     lensTxt = `STL ${deps.version || ''} · phóng ${JSON.stringify(zoomCaps)} · ${JSON.stringify(lastMs)}\n` + list.flatMap((l) => [l, ...(l.physical || [])]).map((l) => `#${l.id} ${l.facing} ${l.mm}mm ${l.mp}MP ${l.more || ''}`).join('\n');
     sheet.hidden = false;

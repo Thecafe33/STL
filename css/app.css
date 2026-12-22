@@ -1028,7 +1028,12 @@ body.cam-open .toast { z-index: 1000; bottom: auto; top: calc(max(12px, env(safe
 .cam-over.cam-dz-on .cam-bottom { background: rgba(0, 0, 0, 0.5); }
 .cam-dz .cam-adv.open { background: rgba(18, 18, 20, 0.72); border: 0; border-radius: 26px; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .cam-adv .xy-num { color: #fff; }
-.cam-sheet .cam-chip { height: 44px; margin: 8px 0 2px; }
+/* bảng của máy ảnh: nền gần đặc (khung xem Android nằm sau trang, kính mờ không che được nút phía dưới) */
+.cam-sheet-in { padding: 14px 18px 16px; background: rgba(22, 22, 24, 0.97); border: 0; border-radius: 28px; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.cam-sheet .pc-head { justify-content: space-between; }
+.cam-sheet .pc-head b { font-size: 16px; }
+.cam-sheet .pc-head .cam-ic { width: 44px; height: 44px; margin-right: -8px; background: rgba(255, 255, 255, 0.12); box-shadow: none; }
+.cam-sheet .cam-chip { height: 46px; width: 100%; justify-content: center; margin: 10px 0 0; background: rgba(255, 255, 255, 0.14); box-shadow: none; font-size: 14px; }
 .cam-drawer .cam-dk { margin: 0 auto; padding: 0; }
 .cam-drawer .cam-dtools { padding: 2px 0; }
 .cam-drawer .cam-strip { gap: 10px; padding: 5px 20px 2px; scroll-padding: 0 20px;

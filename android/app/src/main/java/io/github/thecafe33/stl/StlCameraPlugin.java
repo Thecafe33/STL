@@ -836,7 +836,8 @@ public class StlCameraPlugin extends Plugin {
         ZoomState zs = camera != null ? camera.getCameraInfo().getZoomState().getValue() : null;
         final double zoomK = (zs != null ? zs.getZoomRatio() : 1) * (onTele ? teleK : 1);   // mức phóng lúc bấm, so với ống chính
         inFlight.incrementAndGet();
-        quickThumb(r);
+        final java.util.concurrent.atomic.AtomicReference<float[]> seen = new java.util.concurrent.atomic.AtomicReference<>();   // độ sáng khung xem lúc bấm
+        quickThumb(r, seen);
         Runnable fire = () -> {
             cap.setTargetRotation(rot0);
             cap.takePicture(
@@ -876,7 +877,7 @@ public class StlCameraPlugin extends Plugin {
                         free.run();
                         final byte[] fj = jpg;
                         final int fr = rot;
-                        proc.execute(() -> process(call, fj, fr, aspect, mir, apply, name, prm, lb, ln, ext, new long[] { t0, tm[0], tm[1], Math.round(zoomK * 1000) }));
+                        proc.execute(() -> process(call, fj, fr, aspect, mir, apply, name, prm, lb, ln, ext, new long[] { t0, tm[0], tm[1], Math.round(zoomK * 1000) }, seen.get()));
                     }
 
                     @Override
@@ -915,7 +916,7 @@ public class StlCameraPlugin extends Plugin {
     }
 
     /** Ảnh nhỏ ngay lúc bấm, chép từ khung đang thấy (đã áp màu): người dùng thấy ảnh liền, không chờ xử lý bản đầy đủ. */
-    private void quickThumb(CamRenderer r) {
+    private void quickThumb(CamRenderer r, java.util.concurrent.atomic.AtomicReference<float[]> seen) {
         final GLSurfaceView v = glView;
         if (v == null || r == null || r.rw < 8 || r.rh < 8) return;
         final int x = Math.max(0, r.rx), y = Math.max(0, r.ry), w = r.rw, h = r.rh;
@@ -926,6 +927,7 @@ public class StlCameraPlugin extends Plugin {
                 final Bitmap b = Bitmap.createBitmap(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)), Bitmap.Config.ARGB_8888);
                 android.view.PixelCopy.request(v, q, b, res -> {
                     if (res == android.view.PixelCopy.SUCCESS) {
+                        seen.set(cells(b));
                         JSObject o = new JSObject();
                         o.put("thumb", jpegUrl(b));
                         notifyListeners("thumb", o);
@@ -934,6 +936,86 @@ public class StlCameraPlugin extends Plugin {
                 }, new Handler(Looper.getMainLooper()));
             } catch (Exception ignored) {}
         });
+    }
+
+    // làm nét + đường sáng tối cho lượt vẽ ảnh chụp đang chạy (chỉ đụng tới từ luồng "proc")
+    private float photoSharp = 0f;
+    private float[] photoTone = null;
+
+    private static final int CW = 36, CH = 48;
+
+    /** Độ sáng trung bình (0..1) từng ô của ảnh, lưới CW×CH. */
+    static float[] cells(Bitmap b) {
+        int w = b.getWidth(), h = b.getHeight();
+        int[] px = new int[w * h];
+        b.getPixels(px, 0, w, 0, 0, w, h);
+        float[] o = new float[CW * CH];
+        for (int j = 0; j < CH; j++) for (int i = 0; i < CW; i++) {
+            int x0 = i * w / CW, x1 = Math.max(x0 + 1, (i + 1) * w / CW), y0 = j * h / CH, y1 = Math.max(y0 + 1, (j + 1) * h / CH);
+            double a = 0;
+            int n = 0;
+            for (int y = y0; y < Math.min(h, y1); y++) for (int x = x0; x < Math.min(w, x1); x++) {
+                int c = px[y * w + x];
+                a += 0.2126 * ((c >> 16) & 255) + 0.7152 * ((c >> 8) & 255) + 0.0722 * (c & 255);
+                n++;
+            }
+            o[j * CW + i] = n > 0 ? (float) (a / n / 255) : 0f;
+        }
+        return o;
+    }
+
+    /**
+     * Đường sáng tối (9 nấc cộng thêm) đưa ảnh chụp "a" về gần khung xem "b" lúc bấm: máy dựng ảnh tĩnh gắt hơn khung xem
+     * (tối bị dìm, sáng bị đẩy). Khớp theo phân vị nên tay lệch chút không sao; hai khung khác cảnh thì trả null (giữ nguyên).
+     */
+    static float[] matchTone(float[] a, float[] b) {
+        int n = a.length;
+        if (b == null || b.length != n) return null;
+        double ma = 0, mb = 0, ab = 0, aa = 0, bb = 0;
+        for (int i = 0; i < n; i++) {
+            ma += a[i] / n;
+            mb += b[i] / n;
+        }
+        for (int i = 0; i < n; i++) {
+            ab += (a[i] - ma) * (b[i] - mb);
+            aa += (a[i] - ma) * (a[i] - ma);
+            bb += (b[i] - mb) * (b[i] - mb);
+        }
+        if (ab < 0.85 * Math.sqrt(aa * bb) || aa < 1e-6 * n) return null;
+        float[] p = a.clone(), q = b.clone();
+        java.util.Arrays.sort(p);
+        java.util.Arrays.sort(q);
+        float[] k = new float[9];
+        boolean[] has = new boolean[9];
+        boolean any = false;
+        for (int i = 0; i < 9; i++) {
+            float x = i / 8f;
+            int c = 0, at = 0;
+            for (float v : p) {
+                if (v < x) at++;
+                if (Math.abs(v - x) < 1 / 16f) c++;
+            }
+            if (c <= n / 100) continue;   // ảnh gần như không có điểm sáng cỡ này: nội suy từ nấc bên cạnh
+            at = Math.min(n - 1, at);
+            int lo = Math.max(0, at - n / 50), hi = Math.min(n, at + n / 50 + 1);
+            double d = 0;
+            for (int t = lo; t < hi; t++) d += q[t] - p[t];
+            k[i] = (float) Math.max(-0.09, Math.min(0.09, d / (hi - lo))) * 0.85f;
+            has[i] = true;
+            any = true;
+        }
+        if (!any) return null;
+        for (int i = 0; i < 9; i++) {
+            if (has[i]) continue;
+            int l = i, u = i;
+            while (l >= 0 && !has[l]) l--;
+            while (u < 9 && !has[u]) u++;
+            k[i] = l < 0 ? k[u] : u > 8 ? k[l] : k[l] + (k[u] - k[l]) * (i - l) / (u - l);
+        }
+        k[0] *= 0.5f;   // giữ điểm đen và điểm trắng
+        k[8] = Math.max(-0.03f, Math.min(0f, k[8] * 0.5f));
+        for (int i = 1; i < 9; i++) k[i] = Math.max(k[i], k[i - 1] - 0.08f);   // nấc sau luôn sáng hơn nấc trước
+        return k;
     }
 
     private static String jpegUrl(Bitmap b) {
@@ -1000,7 +1082,7 @@ public class StlCameraPlugin extends Plugin {
         return o;
     }
 
-    private void process(PluginCall call, byte[] jpg, int rot, double aspect, boolean mir, boolean apply, String name, float[] prm, byte[] lb, int ln, boolean ext, long[] tm) {
+    private void process(PluginCall call, byte[] jpg, int rot, double aspect, boolean mir, boolean apply, String name, float[] prm, byte[] lb, int ln, boolean ext, long[] tm, float[] seen) {
         final long tp = SystemClock.elapsedRealtime();
         Future<?> origJob = null;
         Bitmap src = null, up = null, out = null;
@@ -1026,9 +1108,11 @@ public class StlCameraPlugin extends Plugin {
                 ch = H;
             }
             int iso = 0, exRot = -1, lens = -1;
+            double expo = 0;
             try {
                 android.media.ExifInterface ex = new android.media.ExifInterface(new java.io.ByteArrayInputStream(jpg));
                 iso = ex.getAttributeInt(android.media.ExifInterface.TAG_ISO_SPEED_RATINGS, 0);
+                expo = ex.getAttributeDouble(android.media.ExifInterface.TAG_EXPOSURE_TIME, 0);
                 lens = lensOf(ex.getAttributeDouble(android.media.ExifInterface.TAG_FOCAL_LENGTH, 0));
                 int eo = ex.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 0);
                 exRot = eo == 6 ? 90 : eo == 3 ? 180 : eo == 8 ? 270 : eo == 1 ? 0 : -1;
@@ -1057,12 +1141,32 @@ public class StlCameraPlugin extends Plugin {
             prm = prm.clone();
             if (prm.length > 17 && prm[17] > 0f) prm[17] = noiseK(Math.round(iso * isoGain(lens, tm[3] / 1000.0)));
             if (prm.length > 17 && prm[17] < 0.02f) prm[17] = 0f;
+            // ảnh một khung luôn qua GPU (làm nét + khớp sáng tối với khung xem) dù không chọn màu; ảnh của chế độ hãng đã được xử lý sẵn
+            final boolean run = apply || !ext;
+            float[] kv = null;
+            if (!ext && seen != null) {
+                try {
+                    float[] flat = prm.clone();
+                    if (flat.length > 17) flat[17] = 0f;
+                    // lấy thưa rồi thu nhỏ: đủ cho độ sáng từng ô mà không phải đọc hết 12 triệu điểm
+                    float k = 640f / Math.max(cw, ch);
+                    Bitmap s0 = Bitmap.createScaledBitmap(up, Math.max(1, Math.round(cw * k)), Math.max(1, Math.round(ch * k)), false);
+                    Bitmap s1 = shrink(s0, 160);
+                    Bitmap s2 = gpuApply(s1, flat, lb, ln);
+                    if (s2 != null) {
+                        kv = matchTone(cells(s2), seen);
+                        s2.recycle();
+                    }
+                    s1.recycle();
+                    if (s0 != up) s0.recycle();
+                } catch (Exception ignored) {}
+            }
             File origF = new File(dir, "O_" + t + ".jpg");
             if (whole) {
                 try (FileOutputStream fo = new FileOutputStream(origF)) {
                     fo.write(jpg);
                 }
-            } else if (apply) {
+            } else if (run) {
                 // nén bản gốc ở luồng khác trong lúc áp màu (cả hai chỉ đọc "up")
                 final Bitmap base = up;
                 if (encExec == null) encExec = Executors.newSingleThreadExecutor();
@@ -1078,8 +1182,16 @@ public class StlCameraPlugin extends Plugin {
             res.put("ext", ext);
 
             out = up;
-            if (apply) {
-                Bitmap g = gpuApply(up, prm, lb, ln);
+            if (run) {
+                photoSharp = ext ? 0f : 1.2f;
+                photoTone = kv;
+                Bitmap g;
+                try {
+                    g = gpuApply(up, prm, lb, ln);
+                } finally {
+                    photoSharp = 0f;
+                    photoTone = null;
+                }
                 if (g != null) out = g;   // "up" còn đang được nén: giải phóng ở cuối
             }
             byte[] enc;
@@ -1092,7 +1204,7 @@ public class StlCameraPlugin extends Plugin {
                         fo.write(enc);
                     }
                 }
-                if (out != up) enc = tagStl(enc);
+                if (apply && out != up) enc = tagStl(enc);
             }
             boolean saved = false;
             if (Build.VERSION.SDK_INT >= 29) {
@@ -1134,6 +1246,7 @@ public class StlCameraPlugin extends Plugin {
             ms.put("queue", tp - tm[2]);
             ms.put("proc", te - tp);
             ms.put("iso", iso);
+            ms.put("expo", expo);
             ms.put("lens", lens < 0 ? "" : LENS_TEN[lens]);
             ms.put("w", out.getWidth());
             ms.put("h", out.getHeight());
@@ -1325,6 +1438,9 @@ public class StlCameraPlugin extends Plugin {
             GLES20.glUniform2f(GLES20.glGetUniformLocation(prog, "uTC"), 1f / cw4, 1f / ch4);
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uCNR"), cnr);
             GLES20.glUniform2f(GLES20.glGetUniformLocation(prog, "uTx"), 1f / W, 1f / H);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uPS"), photoSharp);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uPR"), Math.max(1f, Math.min(W, H) / 1400f));
+            GLES20.glUniform1fv(GLES20.glGetUniformLocation(prog, "uKv"), 9, photoTone != null ? photoTone : new float[9], 0);
             // Icam – kết cấu: bản thu nhỏ cạnh dài 256 (+ lọc 5 điểm) ≈ làm mờ bán kính 4/1100 cạnh ảnh, như trình sửa
             float det = prm.length > 25 && prm[18] > 0f && prm[25] < 0.5f ? Math.min(1f, prm[18]) : 0f;
             int dw = 1, dh = 1;
@@ -1799,6 +1915,7 @@ public class StlCameraPlugin extends Plugin {
             "void main(){ vUv = vec2(aPos.x * 0.5 + 0.5, 0.5 - aPos.y * 0.5); gl_Position = vec4(aPos, 0.0, 1.0); }";
         // Chép đúng công thức của js/gl.js (lượt 1): sRGB → P3 · giữ màu da · phơi sáng · nhiệt độ · vùng sáng/tối · tương phản ·
         // độ đậm · trộn bộ màu theo cường độ · P3 → sRGB. Sửa bên đó thì sửa cả ở đây cho khung xem khớp ảnh chụp.
+        private static final float[] NO_TONE = new float[9];
         static final String FS =
             "#extension GL_OES_EGL_image_external : require\n" +
             "precision highp float;\n" +
@@ -1808,7 +1925,7 @@ public class StlCameraPlugin extends Plugin {
             "uniform sampler2D uS1, uS2; uniform mat4 uSST; uniform vec2 uT1, uT2;\n" +
             "uniform float uSoft, uGlow, uGrain, uGrainCell, uSkinK, uBase; uniform vec4 uSkinT; uniform float uSharp; uniform vec2 uTx;\n" +
             "uniform sampler2D uD; uniform vec2 uTD; uniform float uDet;\n" +
-            "uniform sampler2D uCN; uniform vec2 uTC; uniform float uCNR;\n" +
+            "uniform sampler2D uCN; uniform vec2 uTC; uniform float uCNR; uniform float uPS, uPR; uniform float uKv[9];\n" +
             "uniform sampler2D uTG; uniform vec2 uTGN; uniform vec4 uTK; uniform vec4 uTCo; uniform float uTM;\n" +
             "vec3 eotf(vec3 v){ v = max(v, 0.0); return mix(v / 12.92, pow((v + 0.055) / 1.055, vec3(2.4)), step(0.04045, v)); }\n" +
             "vec3 oetf(vec3 v){ v = clamp(v, 0.0, 1.0); return mix(v * 12.92, 1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, v)); }\n" +
@@ -1891,6 +2008,12 @@ public class StlCameraPlugin extends Plugin {
             "      + texture2D(uCN, sp + vec2(0.0, o.y)).rgb + texture2D(uCN, sp - vec2(0.0, o.y)).rgb) * 0.15;\n" +
             "    vec3 cr = raw - Lr; vec3 cb = bl - luma(bl); float cd = length(cr - cb) / (0.03 + 0.05 * uCNR);\n" +
             "    raw = clamp(Ln + mix(cr, cb, min(1.0, uCNR * 2.0) * exp(-cd * cd)), 0.0, 1.0); }\n" +
+            // làm nét ảnh chụp (uPS độ mạnh, uPR bán kính theo điểm ảnh ≈ cỡ chi tiết thấy được khi xem vừa màn hình): 8 điểm quanh, chỉ độ sáng,
+            // bỏ dao động cỡ nhiễu (ngưỡng tăng theo ISO), giới hạn biên độ để không viền sáng
+            "  if (uPS > 0.0) { vec2 o = uTx * uPR; vec2 g = o * 0.7071; float La = (luma(texture2D(uCam, t + vec2(o.x, 0.0)).rgb) + luma(texture2D(uCam, t - vec2(o.x, 0.0)).rgb)\n" +
+            "    + luma(texture2D(uCam, t + vec2(0.0, o.y)).rgb) + luma(texture2D(uCam, t - vec2(0.0, o.y)).rgb) + luma(texture2D(uCam, t + g).rgb) + luma(texture2D(uCam, t - g).rgb)\n" +
+            "    + luma(texture2D(uCam, t + vec2(g.x, -g.y)).rgb) + luma(texture2D(uCam, t + vec2(-g.x, g.y)).rgb)) * 0.125; float dL = luma(raw) - La; float th = 0.003 + 0.007 * uCNR;\n" +
+            "    raw = clamp(raw + clamp(dL * smoothstep(th, th * 3.0, abs(dL)) * uPS, -0.09, 0.07), 0.0, 1.0); }\n" +
             "  vec3 c = oetf(srgbToP3(eotf(raw)));\n" +
             "  if (uBase > 0.0) c = baseTone(c, uBase);\n" +
             "  if (uTK.x > 0.0) c = oetf(clamp(localTone(sp, eotf(c)), 0.0, 1.0));\n" +
@@ -1931,6 +2054,8 @@ public class StlCameraPlugin extends Plugin {
             "    lin = mix(lin, lin * 0.9 + b2 * 0.1, uGlow * 0.6) + hl * uGlow * 0.55;\n" +
             "    lin = lin * (1.0 + 0.35 * uGlow) / (1.0 + 0.35 * uGlow * lin); c = oetf(clamp(lin, 0.0, 1.0)); }\n" +
             "  if (uGrain > 0.0) { float L = luma(c); c = clamp(c + grainN(gl_FragCoord.xy, uGrainCell) * uGrain * 0.06 * (0.3 + 2.8 * L * (1.0 - L)), 0.0, 1.0); }\n" +
+            // ảnh chụp: đường sáng tối khớp với khung xem lúc bấm (9 nấc, 0 = giữ nguyên)
+            "  { float L = luma(c); float a = 0.0; for (int i = 0; i < 9; i++) a += uKv[i] * max(0.0, 1.0 - abs(L * 8.0 - float(i))); c = clamp(c * (max(L + a, 0.0) / max(L, 0.02)), 0.0, 1.0); }\n" +
             "  gl_FragColor = vec4(oetf(p3ToSrgb(eotf(c))), 1.0); }";
 
         /** Lượt thu nhỏ: chép khung camera (theo hướng bộ đệm) vào S1 – 4 mẫu để đỡ răng cưa. */
@@ -2069,6 +2194,8 @@ public class StlCameraPlugin extends Plugin {
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uBase"), pBase);
             GLES20.glUniform1i(GLES20.glGetUniformLocation(prog, "uCN"), 2);
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uCNR"), 0f);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uPS"), 0f);
+            GLES20.glUniform1fv(GLES20.glGetUniformLocation(prog, "uKv"), 9, NO_TONE, 0);
             GLES20.glUniform1i(GLES20.glGetUniformLocation(prog, "uD"), 6);
             GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uDet"), 0f);
             GLES20.glActiveTexture(GLES20.GL_TEXTURE5);
