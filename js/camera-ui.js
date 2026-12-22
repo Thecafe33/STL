@@ -76,13 +76,13 @@ export function createCamera(deps) {
   let tex = { base: 100, soft: 0, glow: 0, grain: 0 }, skin = { tone: 'off', k: 60 };
   let pad = null, tempS = null, kS = null, capR = null, padT = 0;
   let autoT = { on: true, ex: 0, hi: 0, at: 0, bias: 0, bt: 0 }, meterCv = null;
-  let timer = 0, countT = 0, caps = {}, af = { ev: 0, lock: false, t: 0 }, focusEl = null, countEl = null;
+  let timer = 0, countT = 0, caps = {}, af = { ev: 0, lock: false, hold: false, thaw: 0, t: 0, st: '' }, focusEl = null, countEl = null;
   // Bản Android: camera thuần (khung xem do Android vẽ phía sau trang) – xem js/native.js. Bản web: getUserMedia như cũ.
   const NC = deps.nativeCam || null;
   let nf = null, snapT = 0, ncOn = false, ncLook = undefined, offMeter = null, offShut = null;
   let hdr = false, hdrAvail = false, lastMs = null, origQ = Promise.resolve(), origN = 0;   // HDR của máy · thời gian lần chụp gần nhất · hàng đọc bản gốc
   // ảnh đang chờ cảm biến chụp xong: quá 250 ms thì nhắc giữ yên máy (vòng nút chụp + chữ)
-  let pend = 0, holdT = 0, holdMax = 0, offThumb = null;
+  const pend = new Map(); let holdT = 0, offThumb = null, shotN = 0;   // ảnh cảm biến chưa chụp xong: số ảnh → hẹn giờ bỏ chờ
   const setThumb = (u) => { if (u && thumb) { thumb.style.backgroundImage = `url(${u})`; thumb.classList.add('has'); } };
   const buzz = (k = 'tick') => { if (NC?.haptic) NC.haptic(k); else navigator.vibrate?.(k === 'lock' ? 25 : 8); };
   const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -104,14 +104,14 @@ export function createCamera(deps) {
     an.onfinish = an.oncancel = () => el.remove();
     an.onfinish = () => { el.remove(); thumb.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.1)' }, { transform: 'scale(1)' }], { duration: 220, easing: 'ease-out' }); };
   }
-  function holdOn() {
-    pend++; clearTimeout(holdT); clearTimeout(holdMax);
-    holdT = setTimeout(() => { if (pend > 0) root.classList.add('cam-holding'); }, 250);
-    holdMax = setTimeout(() => holdOff(true), 5000);
+  function holdOn(id) {
+    clearTimeout(holdT); pend.set(id, setTimeout(() => holdOff(id), 5000));
+    holdT = setTimeout(() => { if (pend.size) root.classList.add('cam-holding'); }, 250);
   }
-  function holdOff(all = false) {
-    pend = all ? 0 : Math.max(0, pend - 1);
-    if (!pend) { clearTimeout(holdT); clearTimeout(holdMax); root?.classList.remove('cam-holding'); }
+  /** Ảnh số id đã xong (hoặc lỗi); null = bỏ hết, chỉ khi đóng phiên. Mỗi ảnh tự kết thúc, không đụng ảnh khác. */
+  function holdOff(id = null) {
+    for (const k of id == null ? [...pend.keys()] : [id]) { clearTimeout(pend.get(k)); pend.delete(k); }
+    if (!pend.size) { clearTimeout(holdT); root?.classList.remove('cam-holding'); }
   }
   // Nhớ lâu (localStorage): chỉ tuỳ chọn khung – tỉ lệ, lưới, hẹn giờ, sáng tự động.
   // Bộ màu, chỉnh, kết cấu, tông da, dáng: chỉ nhớ trong phiên (sessionStorage) – mở lại app là máy ảnh về mặc định.
@@ -282,7 +282,7 @@ export function createCamera(deps) {
     else if (a === 'drawer') setDrawer(drawer === b.dataset.d ? null : b.dataset.d);
     else if (a === 'look') { setLook(b.dataset.id || null); }
     else if (a === 'icam') toggleIcam();
-    else if (a === 'auto') { autoT.on = !autoT.on; autoT.ex = autoT.hi = 0; if (autoT.bias) { autoT.bias = 0; setEv(af.ev); } save(); syncBtns(); setLook(lookId); }
+    else if (a === 'auto') { autoT.on = !autoT.on; autoT.ex = autoT.hi = 0; toneThaw(); if (autoT.bias) { autoT.bias = 0; setEv(af.ev); } save(); syncBtns(); setLook(lookId); }
     else if (a === 'adv') setDrawer(drawer === 'adv' ? null : 'adv');
     else if (a === 'tex') setDrawer(drawer === 'tex' ? null : 'tex');
     else if (a === 'tx') { txSel = b.dataset.k; syncTex(); }
@@ -301,7 +301,7 @@ export function createCamera(deps) {
   /** HDR nhiều khung của máy: ít nhiễu, giữ vùng sáng tốt hơn nhưng phải giữ máy lâu. Tắt = chụp nhanh một khung (mặc định). */
   let hdrBusy = false;
   async function toggleHdr() {
-    if (hdrBusy || pend) return;   // đang dựng lại camera / còn ảnh chờ cảm biến: không ngắt giữa chừng
+    if (hdrBusy || pend.size) return;   // đang dựng lại camera / còn ảnh chờ cảm biến: không ngắt giữa chừng
     hdrBusy = true; hdr = !hdr; save(); syncBtns();
     try { await start(); } finally { hdrBusy = false; }
     deps.toast(hdr ? 'HDR của máy: ít nhiễu hơn, giữ yên máy lâu hơn' : 'Chụp nhanh một khung', 1800);
@@ -388,7 +388,7 @@ export function createCamera(deps) {
     watchFrames();
     caps = {};
     try { caps = track.getCapabilities?.() || {}; } catch { caps = {}; }
-    af = { ev: 0, lock: false, t: 0 }; autoT.bias = 0; focusEl.hidden = true; photoMax = null; glDirty = true;
+    af = { ev: 0, lock: false, hold: false, thaw: 0, t: 0, st: '' }; autoT.bias = 0; focusEl.hidden = true; photoMax = null; glDirty = true;
     root.querySelector('[data-a="torch"]').hidden = !caps.torch;
     zoomCaps = caps.zoom || null; zoom = track.getSettings?.().zoom || 1;
     renderZoom(); torch = false; syncBtns(); layout();
@@ -396,7 +396,7 @@ export function createCamera(deps) {
   function stopStream() {
     if (stream) for (const t of stream.getTracks()) t.stop();
     stream = null; track = null;
-    if (ncOn) { ncOn = false; clearTimeout(snapT); offMeter?.(); offMeter = null; offShut?.(); offShut = null; offThumb?.(); offThumb = null; holdOff(true); nf?.img.close?.(); nf = null; NC.stop(); }
+    if (ncOn) { ncOn = false; clearTimeout(snapT); offMeter?.(); offMeter = null; offShut?.(); offShut = null; offThumb?.(); offThumb = null; holdOff(); nf?.img.close?.(); nf = null; NC.stop(); }
   }
   async function startNative() {
     let st;
@@ -406,9 +406,9 @@ export function createCamera(deps) {
       deps.toast(/denied|cho phép/.test(e?.code + ' ' + e?.message) ? 'Chưa cho phép dùng camera – bật quyền camera cho STL trong Cài đặt' : 'Không mở được camera: ' + (e?.message || e), 4000);
       close(); return;
     }
-    ncOn = true; ncLook = undefined;
+    ncOn = true; ncLook = undefined; lutJob = undefined;
     clearTimeout(startNative.t); startNative.t = setTimeout(() => root.classList.remove('swap'), 140);
-    offShut?.(); offShut = NC.onShutter ? NC.onShutter(() => holdOff()) : null;
+    offShut?.(); offShut = NC.onShutter ? NC.onShutter((id) => holdOff(id ?? [...pend.keys()][0] ?? 0)) : null;
     offThumb?.(); offThumb = NC.onThumb ? NC.onThumb((u) => (performance.now() - (shoot.at || -1e9) < 700 ? flyThumb(u) : setThumb(u))) : null;
     offMeter?.(); offMeter = NC.onMeter((med, hi, clip, p99) => { if (ncOn) { autoT.at = performance.now(); applyMeter(med, hi, clip, p99); } });
     caps = { torch: !!st.torch };
@@ -416,7 +416,7 @@ export function createCamera(deps) {
     if (st.evMax > st.evMin) caps.exposureCompensation = { min: st.evMin, max: st.evMax, step: st.evStep || 0.1 };
     zoomCaps = st.zoomMax > st.zoomMin ? { min: st.zoomMin, max: st.zoomMax, tele: st.tele > 1 ? r1(st.tele) : 0 } : null;
     zoom = st.zoom || 1;
-    af = { ev: 0, lock: false, t: 0 }; autoT.bias = 0; focusEl.hidden = true; glDirty = true;
+    af = { ev: 0, lock: false, hold: false, thaw: 0, t: 0, st: '' }; autoT.bias = 0; focusEl.hidden = true; glDirty = true;
     root.querySelector('[data-a="torch"]').hidden = !caps.torch;
     renderZoom(); torch = false; syncBtns(); layout();
     pullFrames();
@@ -740,27 +740,38 @@ export function createCamera(deps) {
     if (!track && !ncOn) return;
     const b = frame.getBoundingClientRect();
     focusEl.style.left = (cx - b.left) + 'px'; focusEl.style.top = (cy - b.top) + 'px';
-    af.lock = lock; af.ev = 0;
+    const me = af = { ev: lock ? af.ev : 0, lock: false, hold: false, thaw: 0, t: 0, st: ncOn || lock ? 'Đang lấy nét…' : '' };   // chỉ báo khoá khi máy đã làm xong; kết quả của lần chạm cũ bị bỏ
     focusEl.classList.remove('go'); void focusEl.offsetWidth; focusEl.classList.add('go');
     showFocus();
-    buzz(lock ? 'lock' : 'tick');
-    if (ncOn) { const pt = toVideo(cx, cy); NC.focus(pt.x, pt.y, lock); setEv(0); return; }
+    buzz('tick');
+    if (ncOn) {
+      const pt = toVideo(cx, cy), job = NC.focus(pt.x, pt.y, lock);
+      setEv(af.ev);
+      const r = await job;
+      if (me !== af || !ncOn || r?.cancelled) return;
+      const ok = !!r?.focused;
+      if (lock && (ok || r?.ae)) { af.lock = af.hold = true; af.st = ok && r.ae ? 'KHOÁ AE/AF' : ok ? 'KHOÁ NÉT' : 'KHOÁ SÁNG'; buzz('lock'); }
+      else af.st = lock ? 'Chưa khoá được' : ok || r?.fixed ? '' : 'Chưa nét';
+      showFocus(); return;
+    }
     const fm = caps.focusMode || [], em = caps.exposureMode || [], pt = toVideo(cx, cy);
     const c = {};
     if (navigator.mediaDevices.getSupportedConstraints?.().pointsOfInterest) c.pointsOfInterest = [pt];
     if (fm.includes('single-shot')) c.focusMode = 'single-shot'; else if (fm.includes('continuous')) c.focusMode = 'continuous';
     if (em.includes('continuous')) c.exposureMode = 'continuous';
-    if (evC()) c.exposureCompensation = Math.max(evC().min, autoT.on ? autoT.bias : 0);
+    if (evC()) c.exposureCompensation = Math.max(evC().min, Math.min(evC().max, af.ev + (autoT.on ? autoT.bias : 0)));
     try { await track.applyConstraints({ advanced: [c] }); } catch { try { if (c.pointsOfInterest) await track.applyConstraints({ advanced: [{ pointsOfInterest: [pt] }] }); } catch { /* máy không hỗ trợ */ } }
     if (!lock) return;
     // khoá: đợi máy lấy nét / đo sáng xong rồi giữ nguyên thông số hiện tại
     await new Promise((ok) => setTimeout(ok, 700));
-    if (!af.lock || !track) return;
+    if (me !== af || !track) return;
     const st = track.getSettings?.() || {}, k = {};
     if (fm.includes('manual') && st.focusDistance != null) { k.focusMode = 'manual'; k.focusDistance = st.focusDistance; }
     if (em.includes('manual') && st.exposureTime) { k.exposureMode = 'manual'; k.exposureTime = st.exposureTime; if (st.iso) k.iso = st.iso; }
-    if (!Object.keys(k).length) { deps.toast('Máy không cho khoá nét/sáng từ trình duyệt – chỉ lấy nét tại điểm chạm', 2500); af.lock = false; showFocus(); return; }
-    try { await track.applyConstraints({ advanced: [k] }); } catch { af.lock = false; showFocus(); }
+    if (!Object.keys(k).length) { deps.toast('Máy không cho khoá nét/sáng từ trình duyệt – chỉ lấy nét tại điểm chạm', 2500); af.st = ''; showFocus(); return; }
+    try { await track.applyConstraints({ advanced: [k] }); } catch { if (me === af) { af.st = 'Chưa khoá được'; showFocus(); } return; }
+    if (me !== af) return;
+    af.lock = af.hold = true; af.st = k.focusMode && k.exposureMode ? 'KHOÁ AE/AF' : k.focusMode ? 'KHOÁ NÉT' : 'KHOÁ SÁNG'; buzz('lock'); showFocus();
   }
   function showFocus() {
     focusEl.hidden = false;
@@ -768,7 +779,8 @@ export function createCamera(deps) {
     const c = caps.exposureCompensation;
     focusEl.querySelector('.cf-sun').hidden = !(c && c.max > c.min);
     if (c && c.max > c.min) focusEl.querySelector('.cf-sun i').style.top = (100 - ((af.ev - c.min) / (c.max - c.min)) * 100) + '%';
-    focusEl.querySelector('.cf-lab').textContent = af.lock ? 'KHOÁ AE/AF' : af.ev ? (af.ev > 0 ? '+' : '') + af.ev.toFixed(1) : '';
+    const evT = af.ev ? (af.ev > 0 ? '+' : '') + af.ev.toFixed(1) : '';
+    focusEl.querySelector('.cf-lab').textContent = af.st && evT ? af.st + ' · ' + evT : af.st || evT;
     af.t = performance.now();
     clearTimeout(showFocus.t);
     // không khoá: mờ dần sau 3 giây; khoá: giữ (mờ nhẹ)
@@ -809,7 +821,9 @@ export function createCamera(deps) {
     clearTimeout(shoot.t); shoot.t = setTimeout(() => root.classList.remove('flash'), 420);
     shoot.at = performance.now();
     if (ncOn && NC.shoot) return shootNative();
-    holdOn();
+    holdOn('web');
+    // màu lúc bấm: ảnh, tên file và thông số cùng theo bản này dù người dùng đổi màu trong lúc đang lưu
+    const L = lookId, K = L ? tune.k / 100 : 0, ro = renderOpts(), on = tuned(), meta = shotMeta(false); let failed = false;
     try {
       let src = video, sw = video.videoWidth, sh = video.videoHeight;
       if (ncOn) {
@@ -828,7 +842,7 @@ export function createCamera(deps) {
           if (Math.abs(bmp.width / bmp.height - sw / sh) < 0.05) { src = bmp; sw = bmp.width; sh = bmp.height; } else bmp.close?.();
         } catch { /* dùng khung hình video */ }
       }
-      holdOff(true);   // đã có ảnh: rời máy được
+      holdOff('web');   // đã có ảnh: rời máy được
       const r = cropRect(sw, sh), d = new Date(), z = (n) => String(n).padStart(2, '0');
       const stamp = `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`;
       // 1) bản gốc (cắt đúng khung) – để mở trong trình sửa, chỉnh tiếp không mất chất lượng
@@ -839,25 +853,26 @@ export function createCamera(deps) {
       ocx.drawImage(src, r.x, r.y, r.w, r.h, 0, 0, ocv.width, ocv.height);
       const orig = await new Promise((ok) => ocv.toBlob(ok, 'image/jpeg', 0.95));
       if (!orig) throw new Error('không tạo được ảnh');
-      shots.push(new File([orig], `STL_${stamp}_goc.jpg`, { type: 'image/jpeg', lastModified: Date.now() })); metas.push(shotMeta(false));
+      shots.push(new File([orig], `STL_${stamp}_goc.jpg`, { type: 'image/jpeg', lastModified: Date.now() })); metas.push(meta);
       // 2) bản đã áp màu + chỉnh như đang thấy → lưu ngay vào máy
       let out = orig;
-      if (tuned()) {
+      if (on) {
         try {
           const bmp = await createImageBitmap(orig);
-          const rr = await capRenderer(bmp.width, bmp.height);
+          const rr = await capRenderer(bmp.width, bmp.height, L);
           if (Math.max(bmp.width, bmp.height) <= rr.maxTex) {
             rr.setImage(bmp, true);
-            const tg = icamCfg() ? toneGrid(bmp) : null;   // Icam: lưới của chính ảnh chụp (như trình sửa)
+            const tg = icamCfg(L) ? toneGrid(bmp) : null;   // Icam: lưới của chính ảnh chụp (như trình sửa)
             rr.setTone(tg);
-            rr.render({ ...renderOpts(), tone: toneOpt(tg), view: glView(bmp.width, bmp.height, { x: 0, y: 0, w: bmp.width, h: bmp.height }, false) });
+            rr.render({ ...ro, tone: toneOpt(tg, L, K), view: glView(bmp.width, bmp.height, { x: 0, y: 0, w: bmp.width, h: bmp.height }, false) });
             out = await capR.cv.convertToBlob({ type: 'image/jpeg', quality: 0.95 });
           }
           bmp.close?.();
         } catch (e) { console.warn('áp màu ảnh chụp', e); }
-        if (out !== orig) out = new Blob([tagStl(new Uint8Array(await out.arrayBuffer()))], { type: 'image/jpeg' });   // đánh dấu ảnh đã qua STL
+        failed = out === orig;
+        if (!failed) out = new Blob([tagStl(new Uint8Array(await out.arrayBuffer()))], { type: 'image/jpeg' });   // đánh dấu ảnh đã qua STL
       }
-      const okSave = await deps.save(out, `STL_${stamp}${lookId ? '_' + lookId.replace(/[^\w.-]/g, '') : ''}.jpg`);
+      const okSave = await deps.save(out, `STL_${stamp}${L && !failed ? '_' + lookName(L) : ''}.jpg`);
       try {
         const tb = await createImageBitmap(out, { resizeWidth: 120, resizeQuality: 'medium' });
         const c = document.createElement('canvas'); c.width = tb.width; c.height = tb.height; c.getContext('2d').drawImage(tb, 0, 0); tb.close?.();
@@ -865,34 +880,37 @@ export function createCamera(deps) {
       } catch { /* bỏ qua ảnh nhỏ */ }
       if (src !== video) src.close?.();
       syncBtns();
-      if (okSave !== false) deps.toast(`Đã lưu ảnh vào ${deps.savePlace || 'máy'}`, 1800);
+      if (okSave !== false && failed) deps.toast('Đã lưu ảnh gốc, chưa áp được màu – chạm ảnh nhỏ ở góc để mở và áp lại', 4500);
+      else if (okSave !== false) deps.toast(`Đã lưu ảnh vào ${deps.savePlace || 'máy'}`, 1800);
     } catch (e) { deps.toast('Chụp lỗi: ' + e.message, 3000); }
-    finally { shooting = false; holdOff(true); }
+    finally { shooting = false; holdOff('web'); }
   }
 
   /** Bản Android: máy tự cắt, áp màu (GPU) và lưu vào Thư viện; web chỉ nhận bản gốc cho trình sửa + ảnh nhỏ. */
   async function shootNative() {
     const d = new Date(), z = (n) => String(n).padStart(2, '0');
-    const stamp = `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`;
-    const name = `STL_${stamp}${lookId ? '_' + lookId.replace(/[^\w.-]/g, '') : ''}.jpg`;
+    const stamp = `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}_${String(d.getMilliseconds()).padStart(3, '0')}`;
+    const id = ++shotN;
     // chụp liên tiếp được ngay: Android xếp hàng xử lý, không cần chờ ảnh trước lưu xong
     setTimeout(() => { shooting = false; }, 90);
-    holdOn();
-    const mt = [shotMeta(false), shotMeta(true)], meta = (ext) => mt[+ext];   // thông số lúc bấm, không phải lúc lưu xong
+    holdOn(id);
     // Ảnh nhỏ bay về góc ngay lúc bấm (flyThumb từ khung đang thấy); lưu chạy ngầm, chỉ lên tiếng khi lỗi.
     // Đếm từ lúc bấm: chạm vào ảnh nhỏ / đóng máy ảnh ngay sau khi chụp vẫn mở đủ ảnh trong trình sửa.
     const S = shots, M = metas; origN++; syncBtns();
-    const job = NC.shoot({ aspect: frame.clientWidth / frame.clientHeight, mirror: facing === 'user', name, apply: tuned() });
-    job.catch(() => {});
+    const job = NC.shoot({ aspect: frame.clientWidth / frame.clientHeight, mirror: facing === 'user', id, name: `STL_${stamp}` });
+    job.catch(() => {}).then(() => holdOff(id));   // xong hay lỗi đều chỉ kết thúc đúng ảnh này
     origQ = origQ.then(async () => {
       try {
-        const r = await job;
-        if (!r.saved && r.out) await deps.save(r.out, name);
+        const r = await job, mm = revs.get(r.rev) || [NOLOOK, NOLOOK];   // đúng bản thông số Android đã áp cho ảnh này (chưa kịp nhận bản nào = ảnh trơn)
+        const lk = r.colored && mm[0].lookId ? '_' + lookName(mm[0].lookId) : '';
+        if (!r.saved && r.out) await deps.save(r.out, `STL_${stamp}${lk}.jpg`);
+        if (!r.colored) deps.toast('Đã lưu ảnh gốc, chưa áp được màu – chạm ảnh nhỏ ở góc để mở và áp lại', 4500);
+        if (!r.colored && r.thumb) setThumb(r.thumb);   // ảnh nhỏ cũng theo đúng ảnh đã lưu
         lastMs = r.ms;
         if (origN === 1 && !thumb.style.backgroundImage) setThumb(r.thumb);   // máy không chép được khung xem lúc bấm
-        try { const b = await r.orig(); S.push(new File([b], `STL_${stamp}_goc.jpg`, { type: 'image/jpeg', lastModified: Date.now() })); M.push(meta(!!r.ext)); }
+        try { const b = await r.orig(); S.push(new File([b], `STL_${stamp}_goc.jpg`, { type: 'image/jpeg', lastModified: Date.now() })); M.push(mm[+!!r.ext]); }
         catch (e) { console.warn('đọc bản gốc', e); }
-      } catch (e) { holdOff(true); deps.toast('Chụp lỗi: ' + (e?.message || e), 3000); }
+      } catch (e) { deps.toast('Chụp lỗi: ' + (e?.message || e), 3000); }
       origN--; if (S === shots) syncBtns();
     });
   }
@@ -993,7 +1011,7 @@ export function createCamera(deps) {
   }
   /** Trung vị độ sáng (0..1) → mức nâng sáng tự động (bản Android: Android tự đo, gửi lên mỗi ~0,4 giây). */
   function applyMeter(med, top, clip, p99) {
-    if (!autoT.on || med == null) return;
+    if (!autoT.on || med == null || (af.hold && performance.now() > af.thaw)) return;
     // Vùng sáng cháy ngay trong luồng camera (máy đo sáng theo vùng giữa): hạ phơi sáng thật của cảm biến từng nấc 1/3 EV
     // để giữ chi tiết vùng sáng, rồi nâng lại vùng giữa bằng số (có vai mềm, không cháy). Hết cháy thì trả dần về 0.
     const now = performance.now();
@@ -1019,21 +1037,29 @@ export function createCamera(deps) {
     if (icamCfg()) { ex = -autoT.bias * 50; hi = 0; }
     const k = Math.abs(ex - autoT.ex) > 15 ? 0.6 : 0.3;
     const nx = autoT.ex + (ex - autoT.ex) * k, nh = autoT.hi + (hi - autoT.hi) * k;
-    if (Math.abs(nx - autoT.ex) > 0.3) { autoT.ex = nx; autoT.hi = nh; glDirty = true; }
+    if (Math.max(Math.abs(nx - autoT.ex), Math.abs(nh - autoT.hi)) > 0.3) { autoT.ex = nx; autoT.hi = nh; glDirty = true; }
   }
+  /** Đang khoá mà người dùng đổi màu / bật tắt Auto: cho tông tự cân lại một nhịp rồi giữ tiếp. */
+  function toneThaw() { af.thaw = performance.now() + 1500; }
+  let lookSeq = 0;   // chọn màu mới: kết quả nạp của lần chọn trước không được đổi gì nữa
   async function setLook(id) {
-    if (id !== lookId) tune.k = 100;
+    const seq = ++lookSeq;
+    if (id !== lookId) { tune.k = 100; toneThaw(); }
     lookId = id; save();
     for (const c of root.querySelectorAll('.cam-look')) c.classList.toggle('on', (c.dataset.id || null) === id);
     if (drawer === 'mau') root.querySelector('.cam-look.on')?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
     syncBtns();
-    if (id) { try { await loadLut(id); } catch (e) { deps.toast('Không nạp được bộ màu', 2500); lookId = null; } }
+    if (id && !NC) {   // bản Android nạp bảng màu ở pushNative
+      try { await loadLut(id); } catch (e) { if (seq === lookSeq) lookFail(); return; }
+      if (seq !== lookSeq) return;
+    }
     glDirty = true;
     if (NC) { pushNative(); syncAdv(); return; }
     const on = tuned() && !!ensureGl();
     glCv.hidden = !on; video.classList.toggle('under', on);
     syncAdv();
   }
+  function lookFail() { deps.toast('Không nạp được bộ màu', 2500); setLook(null); }
   /** Đang kéo ô XY / thanh trượt: gom mọi lần di tay trong một khung hình thành một lần đẩy thông số (không ghi bộ nhớ, không dựng lại nút). */
   let tuneRaf = 0;
   function tuneLive() {
@@ -1242,24 +1268,34 @@ export function createCamera(deps) {
   // ---------- bản Android: gửi màu cho khung xem native ----------
   // Android chạy đúng công thức chỉnh cơ bản của bộ vẽ (shader) → mỗi lần kéo chỉ gửi vài con số; bảng màu của bộ màu
   // (đúng ảnh LUT mà bản web dùng) chỉ gửi một lần khi đổi bộ màu.
-  async function pushNative() {
-    if (!ncOn) return;
-    const o = renderOpts(), a = o.adjust;
-    const sk = o.skin;
-    NC.params({ exposure: a.exposure, contrast: a.contrast, highlights: a.highlights, shadows: a.shadows, saturation: a.saturation, temperature: a.temperature, guard: o.skinGuard, k: o.intensity,
+  // Mỗi lần đẩy có một số bản: Android trả lại số bản đã áp cho từng ảnh → tên file, thông số mở trong trình sửa luôn khớp với ảnh.
+  // Bảng màu mới còn đang nạp thì chưa gửi gì: khung xem (và ảnh chụp) giữ trọn màu cũ tới khi đổi được cả bảng lẫn thông số cùng lúc.
+  let revN = 0, lutJob; const revs = new Map();
+  const lookName = (id) => (id || '').replace(/[^\w.-]/g, '');
+  function nativeState() {
+    const o = renderOpts(), a = o.adjust, sk = o.skin, rev = ++revN;
+    revs.set(rev, [shotMeta(false), shotMeta(true)]); revs.delete(rev - 900);
+    return { rev, look: lookName(lookId), apply: tuned(),
+      exposure: a.exposure, contrast: a.contrast, highlights: a.highlights, shadows: a.shadows, saturation: a.saturation, temperature: a.temperature, guard: o.skinGuard, k: o.intensity,
       soft: a.soft || 0, glow: a.glow || 0, grain: a.grain || 0, base: a.base || 0,
       skinK: sk ? sk.k : 0, skinH: sk ? sk.h : 0, skinHk: sk ? sk.hk : 0, skinC: sk ? sk.c : 1, skinL: sk ? sk.l : 0,
       // Icam: Android tự đo lưới theo vùng + độ sáng chung, chỉ cần cấu hình của bộ màu
-      ...icamNative() });
-    if (ncLook !== lookId) {
-      const id = lookId; ncLook = id;
-      if (!id) { NC.setLook(null); return; }
-      try {
-        const rgba = await deps.lut(id), n = deps.LUT_N, rgb = new Uint8Array(n * n * n * 3);
-        for (let i = 0, j = 0; j < rgb.length; i += 4, j += 3) { rgb[j] = rgba[i]; rgb[j + 1] = rgba[i + 1]; rgb[j + 2] = rgba[i + 2]; }
-        if (ncLook === id && ncOn) NC.setLook(rgb, n);
-      } catch (e) { console.warn('bảng màu khung xem', e); ncLook = undefined; }
-    }
+      ...icamNative() };
+  }
+  async function pushNative() {
+    if (!ncOn) return;
+    const id = lookId;
+    if (ncLook === id) { NC.state(nativeState()); return; }
+    if (!id) { ncLook = id; NC.state({ lut: null, ...nativeState() }); return; }
+    if (lutJob === id) return;   // đang nạp: nạp xong tự gửi thông số mới nhất
+    lutJob = id;
+    try {
+      const rgba = await deps.lut(id), n = deps.LUT_N, rgb = new Uint8Array(n * n * n * 3);
+      for (let i = 0, j = 0; j < rgb.length; i += 4, j += 3) { rgb[j] = rgba[i]; rgb[j + 1] = rgba[i + 1]; rgb[j + 2] = rgba[i + 2]; }
+      if (!ncOn || lookId !== id) return;   // đã chọn màu khác
+      ncLook = id; NC.state({ lut: { rgb, n }, ...nativeState() });
+    } catch (e) { console.warn('bảng màu khung xem', e); if (ncOn && lookId === id) lookFail(); }
+    finally { if (lutJob === id) lutJob = undefined; }
   }
   function icamNative() {
     const cfg = icamCfg(), k = lookId ? tune.k / 100 : 0;
@@ -1267,11 +1303,11 @@ export function createCamera(deps) {
     return { icam: cfg ? (cfg.tone ?? 1) * k : 0, icomp: cfg?.comp ?? 0.3, iwb: cfg?.wb ?? (mode ? 0.5 : 0.4), ivib: 1, icu: cs[0], icv: cs[1], it: 0, imode: mode };
   }
   /** Bộ vẽ dùng chung để xuất ảnh chụp (giữ một ngữ cảnh WebGL, không tạo mới mỗi lần). */
-  async function capRenderer(w, h) {
+  async function capRenderer(w, h, id) {
     if (!capR) capR = { cv: new OffscreenCanvas(8, 8) };
     if (!capR.r) { capR.r = new deps.Renderer(capR.cv, { preserve: true }); capR.luts = new Set(); }
     capR.cv.width = w; capR.cv.height = h;
-    if (lookId && !capR.luts.has(lookId)) { capR.r.addLut(lookId, await deps.lut(lookId), deps.LUT_N); capR.luts.add(lookId); }
+    if (id && !capR.luts.has(id)) { capR.r.addLut(id, await deps.lut(id), deps.LUT_N); capR.luts.add(id); }
     return capR.r;
   }
 
@@ -1304,6 +1340,7 @@ export function createCamera(deps) {
       if (origN) { deps.toast('Đang lưu nốt ảnh…', 1500); origQ.then(give); } else give();   // còn bản gốc đang đọc thì chờ nốt
     }
   }
+  const NOLOOK = { lookId: null, k: 100, adjust: { exposure: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, temperature: 0, soft: 0, glow: 0, grain: 0, base: 0 }, skin: null };
   /** Thông số lúc bấm chụp (bộ màu, cường độ, chỉnh, kết cấu, tông da) – gắn theo từng ảnh. */
   function shotMeta(ext) {
     const a = baseAdjust(), r = (v) => Math.round(v || 0);

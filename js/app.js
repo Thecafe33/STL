@@ -933,12 +933,20 @@ async function onPairFile(file) {
       view.addLut(l.id, rgba, LUT_N); thumbR.addLut(l.id, rgba, LUT_N);
       selectLook(l.id); commit(true); renderThumbs();
     } else {
-      dropTempMatch();
+      // dựng xong màu mới rồi mới gỡ màu tạm cũ: lỗi giữa chừng thì màu cũ và các cặp của nó còn nguyên
       const m = { id: 'match-' + Date.now().toString(36), ten: 'Clone tạm', png, temp: true, ref: await refThumbURL(file), pair: acc.n, note, cov, uns, risk, v: 2 };
-      const l = addMatchLook(m, rgba);
-      l.extra = note + coverText(l); l.ghi_chu = matchNote(true, l.extra, false, true);
+      if (state.full !== full) return;
+      let l, card;
+      try {
+        l = addMatchLook(m, rgba);
+        l.extra = note + coverText(l); l.ghi_chu = matchNote(true, l.extra, false, true);
+        card = lookCard(l); $('#looks .look[data-id=""]').after(card);
+      } catch (e) {
+        const i = state.looks.findIndex((x) => x.id === m.id); if (i >= 0) state.looks.splice(i, 1);
+        lutCache.delete(m.id); delete state.intensity[m.id]; card?.remove(); throw e;
+      }
+      dropTempMatch();
       tempMatch = m; acc.id = m.id;
-      const card = lookCard(l); $('#looks .look[data-id=""]').after(card);
       selectLook(l.id); commit(true); centerCard(card, true); renderThumbs();
     }
     pairAcc = acc; pairBefore = null;

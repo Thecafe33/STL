@@ -123,29 +123,34 @@ function bytesToB64(u8) {
   for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
   return btoa(s);
 }
-// gửi kiểu "mới nhất thắng": đang gửi thì chỉ giữ bản mới nhất (kéo ngón tay nhanh không dồn hàng lệnh)
-function latest(method) {
+// Màu của khung xem: bảng màu và thông số đi chung MỘT hàng để tới đúng thứ tự; bản đang chờ được gộp (thông số mới nhất, không bỏ mất bảng màu).
+const sendState = (() => {
   let busy = false, next;
   return async (o) => {
-    next = o;
+    next = { ...next, ...o };
     if (busy) return;
     busy = true;
-    try { while (next) { const x = next; next = undefined; await cam(method, x).catch(() => {}); } } finally { busy = false; }
+    try {
+      while (next) {
+        const { lut, ...x } = next; next = undefined;
+        await (lut === undefined ? cam('params', x) : cam('setLook', lut ? { ...x, data: bytesToB64(lut.rgb), n: lut.n } : x)).catch(() => {});
+      }
+    } finally { busy = false; }
   };
-}
-const sendParams = latest('params'), sendLook = latest('setLook');
+})();
 export const nativeCam = isNative ? {
   start: (facing, hdr = false) => cam('start', { facing, hdr }),
   stop: () => cam('stop').catch(() => {}),
   setRect: (r) => cam('setRect', { x: r.left, y: r.top, w: r.width, h: r.height }).catch(() => {}),
-  /** Bảng màu của bộ màu: rgb Uint8Array ảnh n*n × n, hoặc null = không bộ màu. Chỉ gọi khi đổi bộ màu. */
-  setLook: (rgb, n) => sendLook(rgb ? { data: bytesToB64(rgb), n } : {}),
-  /** Thông số chỉnh (thang -100..100 như bản web) + k (cường độ 0..1) + guard (0..1) – gọi mỗi lần kéo, rất nhẹ. */
-  params: (o) => sendParams({ ...o }),
+  /**
+   * Thông số chỉnh (thang -100..100 như bản web) + k (cường độ 0..1) + guard (0..1) + rev (số bản), look (tên bộ màu cho tên file), apply (có chỉnh màu).
+   * Đổi bộ màu thì kèm lut: { rgb Uint8Array ảnh n*n × n, n }, hoặc null = không bộ màu – hai thứ đổi trong cùng một khung hình.
+   */
+  state: (o) => sendState(o),
   /** Đo sáng do Android tính: cb(trung vị độ sáng 0..1) mỗi ~0,4 giây. */
   onMeter(cb) { const h = cap.addListener('StlCamera', 'meter', (d) => cb(d?.med, d?.hi, d?.clip, d?.p99)); return () => h.remove(); },
-  /** Máy đã nhận xong ảnh chụp (cảm biến chụp xong – từ lúc này rời máy không làm nhoè ảnh). */
-  onShutter(cb) { const h = cap.addListener('StlCamera', 'shutter', () => cb()); return () => h.remove(); },
+  /** Máy đã nhận xong ảnh chụp số id (cảm biến chụp xong – từ lúc này rời máy không làm nhoè ảnh). */
+  onShutter(cb) { const h = cap.addListener('StlCamera', 'shutter', (d) => cb(d?.id)); return () => h.remove(); },
   /** Ảnh nhỏ của khung đang thấy, có ngay lúc bấm chụp (trước khi ảnh đủ cỡ xử lý xong): cb(dataURL). */
   onThumb(cb) { const h = cap.addListener('StlCamera', 'thumb', (d) => cb(d?.thumb)); return () => h.remove(); },
   /** Rung phản hồi của hệ thống: 'tick' nấc nhẹ · 'lock' giữ lâu. (Lúc chụp Android tự rung.) */
@@ -153,16 +158,17 @@ export const nativeCam = isNative ? {
   zoom: (v) => cam('zoom', { v }).catch(() => ({})),
   ev: (v) => cam('ev', { v }).catch(() => {}),
   torch: (on) => cam('torch', { on }).catch(() => {}),
-  focus: (x, y, lock) => cam('focus', { x, y, lock }).catch(() => {}),
+  /** → { focused, fixed (ống không lấy nét được), ae (đã khoá phơi sáng), cancelled } khi máy làm xong; lỗi → null */
+  focus: (x, y, lock) => cam('focus', { x, y, lock }).catch(() => null),
   /** Chụp ảnh đủ độ phân giải → Blob JPEG */
   async capture() { const { url } = await cam('capture'); return (await fetch(url)).blob(); },
   /**
    * Chụp + áp màu + lưu Thư viện hoàn toàn phía Android (nhanh, không chuyển ảnh lớn qua cầu nối).
-   * o: { aspect, mirror, name, apply } → { orig(): Promise<Blob> (bản gốc đã cắt khung – đọc sau, ảnh lúc này đã lưu xong), out: Blob|null (Android ≤9: web tự lưu), saved, thumb, ms }
+   * o: { id, aspect, mirror, name (chưa có tên màu và đuôi) } → { rev (bản thông số đã áp), colored (false: không áp được màu, đã lưu ảnh gốc), name, orig(): Promise<Blob> (bản gốc đã cắt khung – đọc sau, ảnh lúc này đã lưu xong), out: Blob|null (Android ≤9: web tự lưu), saved, thumb, ms }
    */
   async shoot(o) {
     const r = await cam('shoot', o), get = async (u) => (await fetch(u)).blob();
-    return { orig: () => get(r.orig), out: r.out ? await get(r.out) : null, saved: !!r.saved, thumb: r.thumb, ext: !!r.ext, ms: r.ms || null };
+    return { orig: () => get(r.orig), out: r.out ? await get(r.out) : null, saved: !!r.saved, thumb: r.thumb, ext: !!r.ext, rev: r.rev, colored: r.colored !== false, ms: r.ms || null };
   },
   /** Khung hình nhỏ mới nhất (đã xoay đứng) → ImageBitmap | null */
   async snap(max = 384) {
