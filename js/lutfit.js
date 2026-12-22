@@ -448,6 +448,29 @@ export function uncovered(grid, px, minCount = 3) {
   return k ? u / k : 0;
 }
 
+/**
+ * Từ mức này trở lên thì gợi ý thêm cặp. 0,05 bỏ lọt một ca lệch 7,7/255 (màu mạnh, học từ tường gạch áp cho hoàng hôn): ca đó
+ * được 0,035 ở bộ thử nhưng chỉ 0,030 trong app vì cách thu nhỏ ảnh khác nhau, nên đặt 0,02 cho chắc.
+ */
+export const GAIN_MIN = 0.02;
+/** Độ phủ mà một ảnh Trước sẽ đem lại nếu dùng làm cặp học (chưa cần ảnh Sau): lấy điểm và giữ lại 1/5 đúng như lúc học. */
+export function beforeGrid(image, n = 17) {
+  const s = pairSamples(image, image, { dx: 0, dy: 0 }); if (!s.n) return null;
+  const src = new Float32Array(3 * (s.n - Math.floor(s.n / 5)));
+  for (let i = 0, j = 0; i < s.n; i++) { if (i % 5 === 4) continue; for (let c = 0; c < 3; c++) src[j++] = s.src[3 * i + c]; }
+  return coverageGrid(src, n);
+}
+/** Phần màu của ảnh đích (0..1) mà ảnh ứng viên bù thêm cho các cặp đã học. Ô có a mẫu còn thiếu 3/(3+a). */
+export function coverGain(base, extra, px) {
+  const n = base.n, st = 4 * Math.max(1, Math.floor(px.length / 16000)), q = (v) => Math.round((v * (n - 1)) / 255);
+  let sum = 0, k = 0;
+  for (let p = 0; p < px.length; p += st) {
+    const j = (q(px[p + 2]) * n + q(px[p + 1])) * n + q(px[p]), a = base.d[j];
+    sum += 3 / (3 + a) - 3 / (3 + a + extra.d[j]); k++;
+  }
+  return k ? sum / k : 0;
+}
+
 // nhóm màu dễ hiểu cho người dùng (theo HSV của điểm ảnh)
 function colorGroup(r, g, b) {
   const mx = Math.max(r, g, b), mn = Math.min(r, g, b), v = mx / 255, s = mx ? (mx - mn) / mx : 0;

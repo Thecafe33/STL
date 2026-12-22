@@ -758,6 +758,92 @@ function startPair(add = false) {
   toast('Chọn ảnh TRƯỚC – ảnh gốc chưa chỉnh', 3000);
   f.click();
 }
+const canAddPair = () => !!(pairAcc?.id && tempMatch?.id === pairAcc.id);
+/** Bảng nhỏ chờ trả lời: xong khi bấm nút trong bảng (done(v)) hoặc khi bảng bị đóng bằng Quay lại / bấm ra ngoài (null). */
+function askSheet(sel) {
+  const w = $(sel); let ok, set = false;
+  const p = new Promise((r) => { ok = r; });
+  const ob = new MutationObserver(() => w.hidden && done(null));
+  const done = (v) => { if (set) return; set = true; ob.disconnect(); w.onclick = null; w.hidden = true; ok(v); };
+  w.onclick = (e) => { if (e.target === w) done(null); };
+  ob.observe(w, { attributes: true, attributeFilter: ['hidden'] });
+  w.hidden = false;
+  return { p, done };
+}
+/** Vẽ điểm ảnh P3 (như LUT nhận) lên canvas nhỏ, có thể qua một LUT. */
+function paintPx(cv, px, w, h, lut = null, side = 320) {
+  const s = Math.min(1, side / Math.max(w, h)), W = Math.max(1, Math.round(w * s)), H = Math.max(1, Math.round(h * s));
+  const opt = { colorSpace: 'display-p3' }, c = new OffscreenCanvas(w, h);
+  c.getContext('2d', opt).putImageData(new ImageData(new Uint8ClampedArray(px), w, h, opt), 0, 0);
+  cv.width = W; cv.height = H;
+  const x = cv.getContext('2d', { ...opt, willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, W, H);
+  if (!lut) return;
+  const im = x.getImageData(0, 0, W, H, opt), d = im.data, o = [0, 0, 0];
+  for (let i = 0; i < d.length; i += 4) { Fit.lutAt(lut, LUT_N, d[i] / 255, d[i + 1] / 255, d[i + 2] / 255, o); d[i] = o[0] * 255; d[i + 1] = o[1] * 255; d[i + 2] = o[2] * 255; }
+  x.putImageData(im, 0, 0);
+}
+const pairGrid = () => Fit.coverageGrid(Float32Array.from(pairAcc.pairs.flatMap((q) => q.src)));
+/** Thêm cặp: chọn thẳng ảnh Trước, hoặc đưa vài ảnh để app tìm tấm bù được nhiều màu còn thiếu nhất. */
+function openAddPair() {
+  if (!state.thumb || state.busy) return;
+  if (!canAddPair()) { startPair(); return; }
+  const px = curLutPx(), g = px ? Fit.uncoveredColors(pairGrid(), px).groups : [];
+  $('#addpair-miss').textContent = g.length ? `Ảnh đang chỉnh còn thiếu màu: ${g.map((x) => x.name).join(', ')}.` : 'Thêm cặp thứ hai để màu chắc hơn trên ảnh khác cảnh.';
+  $('#addpair-sheet').hidden = false;
+}
+const CAND_MAX = 24;
+/** Xếp hạng các ảnh Trước theo phần màu bù được cho ảnh đang chỉnh. Đọc lần lượt, chỉ giữ hình nhỏ + điểm; chưa học màu gì ở bước này. */
+async function rankCandidates(files) {
+  if (!canAddPair() || state.busy) return;
+  const full = state.full, id = pairAcc.id, target = curLutPx(); if (!target) return;
+  const seen = new Set(), list = files.filter((f) => { const k = `${f.name}|${f.size}|${f.lastModified}`; return !seen.has(k) && seen.add(k); }), over = list.length > CAND_MAX;
+  if (over) list.length = CAND_MAX;
+  let stop = false, bad = 0; const out = [], base = pairGrid();
+  busy(true, 'Đang xem ảnh…', () => { stop = true; });
+  try {
+    for (let i = 0; i < list.length && !stop; i++) {
+      busyText(`Đang xem ảnh ${i + 1}/${list.length}… ${Math.round((i / list.length) * 100)}%`);
+      await new Promise((r) => setTimeout(r, 0));
+      try {
+        const im = await pairPixels(list[i]), extra = Fit.beforeGrid(im);
+        if (!extra) { bad++; continue; }
+        const cv = document.createElement('canvas'); paintPx(cv, im.px, im.w, im.h, null, 200);
+        out.push({ file: list[i], cv, score: Fit.coverGain(base, extra, target) });
+      } catch { bad++; }
+    }
+  } finally { busy(false); if (state.thumb) { thumbR.setImage(state.thumb, state.srcSRGB); renderThumbs(); } }
+  if (stop || state.full !== full || !canAddPair() || pairAcc.id !== id) return;
+  if (!out.length) { toast('Không đọc được ảnh nào trong số đã chọn', 3000); return; }
+  out.sort((a, b) => b.score - a.score);
+  const box = $('#cand-list'), good = out[0].score >= Fit.GAIN_MIN;
+  const { p, done } = askSheet('#cand-sheet');
+  box.replaceChildren(...out.map((c, i) => {
+    const b = document.createElement('button'), pct = Math.round(c.score * 100), fit = c.score >= Fit.GAIN_MIN;
+    b.type = 'button'; b.dataset.score = c.score.toFixed(4); b.className = 'cand' + (i === 0 && good ? ' best' : fit ? '' : ' weak');
+    const t = Object.assign(document.createElement('span'), { className: 'cand-t', textContent: i === 0 && good ? 'Nên dùng' : fit ? 'Dùng được' : 'Bù ít màu' });
+    const n = Object.assign(document.createElement('span'), { className: 'cand-n', textContent: pct < 1 ? 'gần như không thêm' : `thêm ~${pct}% màu` });
+    b.append(c.cv, t, n); b.setAttribute('aria-label', `Ảnh ${i + 1}: ${t.textContent}, ${n.textContent}`);
+    b.addEventListener('click', () => done(c)); return b;
+  }));
+  box.scrollLeft = 0;
+  $('#cand-note').textContent = (good ? 'Chọn tấm bạn có ảnh Sau: cùng tấm đó, đã chỉnh đúng màu này.' : 'Các ảnh này bù được ít màu còn thiếu – vẫn chọn được, hoặc thử ảnh có màu khác.')
+    + (over ? ` Chỉ xem ${CAND_MAX} ảnh đầu.` : '') + (bad ? ` ${bad} ảnh không đọc được.` : '');
+  $('#cand-cancel').onclick = () => done(null);
+  $('#cand-more').onclick = () => { done(null); $('#cand-file').click(); };
+  const c = await p; box.replaceChildren();
+  if (!c || !canAddPair() || pairAcc.id !== id) return;
+  $('#pair-file').dataset.step = 'before';
+  await onPairFile(c.file);
+}
+/** Học lại xong: xem màu cũ / mới trên chính ảnh đang chỉnh. Chỉ thay khi bấm Dùng màu mới. */
+async function askNewLut(old, rgba, n) {
+  const px = curLutPx(); if (!px) return true;
+  paintPx($('#newlut-old'), px, px.w, px.h, old, 480); paintPx($('#newlut-new'), px, px.w, px.h, rgba, 480);
+  $('#newlut-cap').textContent = `Mới · ${n} cặp`;
+  const { p, done } = askSheet('#newlut-sheet');
+  $('#newlut-keep').onclick = () => done(false); $('#newlut-use').onclick = () => done(true);
+  return (await p) === true;
+}
 async function onPairFile(file) {
   const f = $('#pair-file');
   if (f.dataset.step === 'before') {
@@ -780,7 +866,7 @@ async function onPairFile(file) {
     const s = Fit.pairSamples(a, b, off);
     if (s.n < 500) { toast('Cặp ảnh quá ít điểm dùng được (ảnh quá nhỏ hoặc cháy sáng)', 3500); return; }
     // tách 1/5 số điểm để đo sai lệch (không dùng để học)
-    const acc = pairAcc && tempMatch && pairAcc.id === tempMatch.id ? pairAcc : { id: null, pairs: [], n: 0 };
+    const acc = pairAcc && tempMatch && pairAcc.id === tempMatch.id ? { id: pairAcc.id, pairs: [...pairAcc.pairs] } : { id: null, pairs: [] };   // bản sao: giữ màu cũ thì các cặp cũ còn nguyên
     // mỗi cặp: 4/5 điểm để học, 1/5 để đo trên chính cặp đó
     const P = { src: [], dst: [], tsrc: [], tdst: [] };
     for (let i = 0; i < s.n; i++) {
@@ -806,6 +892,13 @@ async function onPairFile(file) {
       }
       cross = sum / ks.length;
     }
+    if (acc.id) {   // thêm cặp: chỉ thay khi người dùng đồng ý
+      const full = state.full, old = lutCache.get(acc.id);
+      busy(false);
+      const use = !old || await askNewLut(old, rgba, acc.n);
+      if (state.full !== full || tempMatch?.id !== acc.id) return;
+      if (!use) { pairBefore = null; toast('Vẫn giữ màu cũ – cặp vừa thêm không được dùng', 4000, { label: 'Thêm cặp khác', run: openAddPair }); return; }
+    }
     const png = await pngURL(rgba, LUT_N * LUT_N, LUT_N);
     const note = cross == null
       ? ` Học từ 1 cặp ảnh: khớp ảnh học ~${err.toFixed(1)}/255 – chưa kiểm tra trên cảnh khác (thêm cặp để kiểm).`
@@ -829,7 +922,7 @@ async function onPairFile(file) {
     }
     pairAcc = acc; pairBefore = null;
     const warn = off.ncc < 0.5 ? 'Hai ảnh lệch khung khá nhiều – màu có thể chưa đúng. ' : crop ? 'Hai ảnh khác tỉ lệ – đã cắt giữa cho khớp. ' : '';
-    toast(warn + `Đã học màu từ ${acc.n} cặp – thêm cặp khác để màu chắc hơn, bấm Lưu để giữ`, 6000, { label: 'Thêm cặp', run: () => startPair(true) });
+    toast(warn + `Đã học màu từ ${acc.n} cặp – thêm cặp khác để màu chắc hơn, bấm Lưu để giữ`, 6000, { label: 'Thêm cặp', run: openAddPair });
   } catch (e) { console.error(e); toast('Học màu lỗi: ' + e.message, 3500); }
   finally { busy(false); thumbR.setImage(state.thumb, state.srcSRGB); }
 }
@@ -837,6 +930,7 @@ async function onPairFile(file) {
 function openCloneSheet() {
   if (!state.thumb) return;
   $('#clone-coloronly').checked = store.get(COLOR_ONLY_KEY) === '1';
+  $('#clone-more').hidden = !canAddPair();
   $('#clone-sheet').hidden = false;
 }
 function closeCloneSheet() { $('#clone-sheet').hidden = true; }
@@ -2602,7 +2696,7 @@ function cancelPendExport() {
 }
 /** Quay lại (Android) / Esc: đóng bảng đang mở trước khi thoát. → true nếu đã xử lý. */
 function appBack() {
-  for (const id of ['#ai-sheet', '#export-sheet', '#match-sheet', '#clone-sheet']) { const el = $(id); if (el && !el.hidden) { el.hidden = true; if (id === '#match-sheet') editId = null; return true; } }
+  for (const id of ['#newlut-sheet', '#cand-sheet', '#addpair-sheet', '#ai-sheet', '#export-sheet', '#match-sheet', '#clone-sheet']) { const el = $(id); if (el && !el.hidden) { el.hidden = true; if (id === '#match-sheet') editId = null; return true; } }
   if (pendExport) { cancelPendExport(); return true; }
   return false;
 }
@@ -3975,6 +4069,12 @@ async function main() {
   $('#match-coloronly')?.addEventListener('change', (e) => setColorOnly(e.target.checked));
   $('#clone-ref')?.addEventListener('click', () => { closeCloneSheet(); $('#match-file').click(); });
   $('#clone-pair')?.addEventListener('click', () => { closeCloneSheet(); startPair(); });
+  $('#clone-more')?.addEventListener('click', () => { closeCloneSheet(); openAddPair(); });
+  const addPair = $('#addpair-sheet');
+  addPair.addEventListener('click', (e) => { if (e.target === addPair || e.target.closest('#addpair-cancel')) addPair.hidden = true; });
+  $('#addpair-find').addEventListener('click', () => { addPair.hidden = true; $('#cand-file').click(); });
+  $('#addpair-one').addEventListener('click', () => { addPair.hidden = true; startPair(true); });
+  $('#cand-file').addEventListener('change', (e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) rankCandidates(fs); });
   $('#clone-coloronly')?.addEventListener('change', (e) => store.set(COLOR_ONLY_KEY, e.target.checked ? '1' : '0'));
   $('#clone-cancel')?.addEventListener('click', closeCloneSheet);
   $('#clone-sheet')?.addEventListener('click', (e) => { if (e.target.id === 'clone-sheet') closeCloneSheet(); });

@@ -356,6 +356,7 @@ code { font-size: 0.92em; }
 .export-list { display: flex; flex-direction: column; gap: 8px; }
 .export-share { margin: 0 auto 10px; }
 .export-item { text-align: left; border: 1px solid var(--glass-stroke); background: var(--glass-2); border-radius: 18px; padding: 12px 14px; display: flex; flex-direction: column; gap: 3px; }
+.export-item[hidden] { display: none; }
 .export-item.last { border-color: var(--text); }
 .export-name { font-weight: 650; font-size: 15px; }
 .export-sub { font-size: 12px; color: var(--muted); }
@@ -389,7 +390,22 @@ code { font-size: 0.92em; }
 .match-name input { font: inherit; font-size: 16px; color: var(--text); background: var(--glass-2); border: 1px solid var(--glass-stroke); border-radius: 14px; padding: 10px 12px; outline: none; }
 .match-name input:focus { border-color: var(--text); }
 .sheet-row { display: flex; gap: 8px; }
-.sheet-row .btn { flex: 1; }
+.sheet-note { margin: 0; padding: 0 4px; font-size: 13px; line-height: 1.4; color: var(--muted); }
+/* chọn ảnh Trước nên thêm: dải ảnh kéo ngang */
+.cand-list { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x proximity; margin: 0 -16px; padding: 3px 16px; scroll-padding: 16px; scrollbar-width: none; }
+.cand-list::-webkit-scrollbar { display: none; }
+.cand { flex: none; width: 124px; padding: 0; border: 0; background: none; color: var(--text); text-align: left; display: flex; flex-direction: column; scroll-snap-align: start; }
+.cand canvas { width: 124px; height: 156px; object-fit: cover; border-radius: 16px; background: var(--glass-2); margin-bottom: 7px; }
+.cand.best canvas { outline: 2px solid var(--text); outline-offset: 1px; }
+.cand.weak canvas { opacity: 0.5; }
+.cand-t { font-size: 13px; font-weight: 650; }
+.cand-n { font-size: 12px; color: var(--muted); }
+/* so màu cũ / mới sau khi thêm cặp */
+.newlut { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.newlut figure { margin: 0; position: relative; }
+.newlut canvas { display: block; width: 100%; height: auto; max-height: min(46vh, 340px); object-fit: contain; border-radius: 14px; background: var(--glass-2); }
+.newlut figcaption { position: absolute; left: 7px; top: 7px; font-size: 11px; font-weight: 650; padding: 3px 8px; border-radius: 8px; background: rgba(0, 0, 0, 0.55); color: #fff; }
+.sheet-row .btn { flex: 1; padding-inline: 8px; white-space: nowrap; }
 .btn.danger { color: #ff6b6b; }
 .opt-check { display: flex; gap: 10px; align-items: flex-start; padding: 4px 4px; font-size: 14px; font-weight: 600; cursor: pointer; }
 .opt-check[hidden] { display: none; }
