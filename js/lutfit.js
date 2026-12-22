@@ -455,14 +455,22 @@ export function uncovered(grid, px, minCount = 3) {
 export const GAIN_MIN = 0.02;
 /** Ít điểm hơn mức này thì không học (và cũng không gợi ý). */
 export const PAIR_MIN = 500;
-/** Dấu nhận diện ảnh: trung bình màu 16×16 ô + tỉ lệ khung. Đổi tên, nén lại hay đổi cỡ vẫn ra gần như cũ. */
+/**
+ * Dấu nhận diện ảnh: trung bình màu m×m ô + tỉ lệ khung. Đổi tên, nén lại hay đổi cỡ vẫn ra gần như cũ.
+ * Điểm ảnh nằm vắt qua hai ô được chia theo diện tích – gán trọn cho một ô thì cùng một ảnh ở hai cỡ ra lệch nhau.
+ */
 export function imageSig({ px, w, h }, m = 16) {
-  const s = new Float32Array(m * m * 3), k = new Float32Array(m * m), st = Math.max(1, Math.floor(Math.min(w, h) / 160));
-  for (let y = 0; y < h; y += st) for (let x = 0; x < w; x += st) {
-    const j = Math.floor((y * m) / h) * m + Math.floor((x * m) / w), i = (y * w + x) * 4; k[j]++;
-    s[3 * j] += px[i]; s[3 * j + 1] += px[i + 1]; s[3 * j + 2] += px[i + 2];
+  const cut = (n) => Array.from({ length: n }, (_, x) => {   // điểm x phủ các ô nào, mỗi ô bao nhiêu
+    const a = (x * m) / n, b = ((x + 1) * m) / n, o = [];
+    for (let i = Math.floor(a); i < m && i < b; i++) { const k = Math.min(b, i + 1) - Math.max(a, i); if (k > 0) o.push(i, k); }
+    return o;
+  });
+  const X = cut(w), Y = cut(h), s = new Float32Array(m * m * 3), row = new Float64Array(m * 3);
+  for (let y = 0, p = 0; y < h; y++) {
+    row.fill(0);
+    for (let x = 0; x < w; x++, p += 4) for (let q = 0, c = X[x]; q < c.length; q += 2) { const j = 3 * c[q], k = c[q + 1]; row[j] += k * px[p]; row[j + 1] += k * px[p + 1]; row[j + 2] += k * px[p + 2]; }
+    for (let q = 0, c = Y[y]; q < c.length; q += 2) for (let j = 0, o = 3 * m * c[q]; j < row.length; j++) s[o + j] += c[q + 1] * row[j];
   }
-  for (let j = 0; j < s.length; j++) s[j] /= k[Math.floor(j / 3)] || 1;
   return { s, r: w / h };
 }
 /** 'same' = cùng một ảnh · 'near' = gần giống (chụp liên tiếp cùng cảnh) · '' = ảnh khác. */

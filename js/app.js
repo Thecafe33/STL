@@ -731,6 +731,7 @@ async function createMatch(file) {
 
 // ---------- học màu từ cặp ảnh Trước / Sau (cùng khung): LUT cố định, áp như bộ màu thường ----------
 const PAIR_SIDE = 640;
+let pairNew = true;   // lượt chọn ảnh này tạo màu mới (true) hay thêm vào pairAcc; pairAcc chỉ bị thay khi đã học xong màu mới
 let pairBefore = null, pairAcc = null;   // pairAcc: các cặp đã học cho màu tạm hiện tại (Thêm cặp → học lại trên tất cả)
 async function pairPixels(file) {
   const head = new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer());
@@ -754,7 +755,7 @@ function samePair(a, b) {
 }
 function startPair(add = false) {
   if (!state.thumb || state.busy) return;
-  if (!add) pairAcc = null;
+  pairNew = !(add && canAddPair());
   pairBefore = null;
   const f = $('#pair-file'); f.dataset.step = 'before';
   toast('Chọn ảnh TRƯỚC – ảnh gốc chưa chỉnh', 3000);
@@ -841,7 +842,7 @@ async function rankCandidates(files) {
   $('#cand-more').onclick = () => { done(null); $('#cand-file').click(); };
   const c = await p; box.replaceChildren();
   if (!c || !canAddPair() || pairAcc.id !== id) return;
-  $('#pair-file').dataset.step = 'before';
+  $('#pair-file').dataset.step = 'before'; pairNew = false;
   await onPairFile(c.file);
 }
 /** Học lại xong: xem màu cũ / mới trên chính ảnh đang chỉnh. Chỉ thay khi bấm Dùng màu mới. */
@@ -860,7 +861,7 @@ async function onPairFile(file) {
     try { pairBefore = await pairPixels(file); } catch (e) { toast('Không đọc được ảnh: ' + e.message, 3000); return; }
     finally { busy(false); thumbR.setImage(state.thumb, state.srcSRGB); }
     pairBefore.sig = Fit.imageSig(pairBefore);
-    const like = canAddPair() && learnedLike(pairBefore.sig);
+    const like = !pairNew && canAddPair() && learnedLike(pairBefore.sig);
     f.dataset.step = 'after';
     toast((like ? 'Ảnh Trước này giống ảnh đã học nên ít thêm màu mới. Vẫn muốn dùng thì chọn ảnh SAU' : 'Đã có ảnh Trước – giờ chọn ảnh SAU') + ' (đã chỉnh màu, cùng khung)', 12000, { label: 'Chọn ảnh Sau', run: () => f.click() });
     return;
@@ -878,7 +879,8 @@ async function onPairFile(file) {
     const s = Fit.pairSamples(a, b, off);
     if (s.n < Fit.PAIR_MIN) { toast('Cặp ảnh quá ít điểm dùng được (ảnh quá nhỏ hoặc cháy sáng)', 3500); return; }
     // tách 1/5 số điểm để đo sai lệch (không dùng để học)
-    const acc = pairAcc && tempMatch && pairAcc.id === tempMatch.id ? { id: pairAcc.id, pairs: [...pairAcc.pairs] } : { id: null, pairs: [] };   // bản sao: giữ màu cũ thì các cặp cũ còn nguyên
+    if (!pairNew && !canAddPair()) { pairBefore = null; toast('Màu đang thử không còn – học lại từ đầu', 3500); return; }
+    const acc = !pairNew ? { id: pairAcc.id, pairs: [...pairAcc.pairs] } : { id: null, pairs: [] };   // bản sao: giữ màu cũ thì các cặp cũ còn nguyên
     // mỗi cặp: 4/5 điểm để học, 1/5 để đo trên chính cặp đó
     const P = { src: [], dst: [], tsrc: [], tdst: [], sig: pairBefore.sig };
     for (let i = 0; i < s.n; i++) {
