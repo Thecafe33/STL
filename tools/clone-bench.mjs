@@ -1,6 +1,6 @@
 // Bộ hồi quy Clone LUT.
 // Chuẩn bị dữ liệu:  python3 tools/clone_bench_prep.py <thư mục> [--p3]
-// Chạy:              node tools/clone-bench.mjs <thư mục> [--v1] [--nhieu-cap] [--json kết-quả.json] [--baseline mốc.json] [--opt '{"bal":0}']
+// Chạy:              node tools/clone-bench.mjs <thư mục> [--v1 | --khong-tien-nghiem] [--nhieu-cap] [--json kết-quả.json] [--baseline mốc.json] [--opt '{"bal":0}']
 //
 // Chế độ Nhanh (mặc định): 7 LUT × 2 chiều (A = sample-thumb ↔ B = grace_hopper), 14 ca.
 //   Học ở ảnh cao ≤ 640 px, giữ riêng điểm có chỉ số chia 5 dư 4, đo trên toàn cảnh còn lại ở 360 px.
@@ -34,6 +34,7 @@ const samplesOf = (key, lut) => { const A = img(key + '_640'), FA = { px: look(l
 function measure(row, res, lut, trainSrc, B) {
   const fit = res.rgba || res;
   if (res.unsure) { const u = F.unsureColors(res.unsure, B.px); row.bat_dong = u.mean; row.bat_dong_tl = u.u; }
+  if (res.risk) row.uoc_tinh = F.estimateError(res.risk, F.coverageGrid(trainSrc), fit, N, B.px).e;
   const tgt = look(lut, B.px), out = look(fit, B.px), unc = uncoveredMask(F.coverageGrid(trainSrc), B.px);
   const cov = unc.map((v) => 1 - v);
   Object.assign(row, { anh_moi: mae(out, tgt), giu_nguyen: mae(B.px, tgt), chua_phu: unc.reduce((s, v) => s + v, 0) / unc.length, mae_chua_phu: mae(out, tgt, unc), mae_da_phu: mae(out, tgt, cov) });
@@ -43,6 +44,10 @@ function measure(row, res, lut, trainSrc, B) {
 
 // như app: bản mới tính thêm bản đồ bất đồng để cảnh báo (bản 1.10.3 không có)
 const INFO = OPT.v1 ? {} : { info: true };
+// Bản 1.11 dùng tiên nghiệm học từ looks/. LUT đang thử cũng nằm trong looks/, nên luôn loại CẢ HỌ của nó khỏi tiên nghiệm;
+// không loại thì điểm đo là giả. --khong-tien-nghiem: bộ giải 1.10.6.
+const PRIOR = OPT.v1 || flag('--khong-tien-nghiem') ? null : (await import('../js/lutprior.js')).default;
+const lofo = (L) => (PRIOR ? { prior: { ...PRIOR, skip: PRIOR.fams[PRIOR.names.indexOf(L)] } } : {});
 const rows = [];
 if (!flag('--nhieu-cap')) {
   for (const L of LUTS) {
@@ -50,7 +55,7 @@ if (!flag('--nhieu-cap')) {
     for (const [a, b] of [['samp', 'grace'], ['grace', 'samp']]) {
       const B = img(b + '_360'), t0 = performance.now(), s = samplesOf(a, lut), tr = [], te = [];
       for (let i = 0; i < s.n; i++) (i % 5 === 4 ? te : tr).push(i);
-      const src = pick(s.src, tr), res = F.fitLut(src, pick(s.dst, tr), { n: N, ...INFO, ...OPT }), ms = performance.now() - t0, fit = res.rgba || res;
+      const src = pick(s.src, tr), res = F.fitLut(src, pick(s.dst, tr), { n: N, ...INFO, ...lofo(L), ...OPT }), ms = performance.now() - t0, fit = res.rgba || res;
       rows.push(measure({ id: `${L} ${a}→${b}`, lut: L, chieu: `${a}→${b}`, giu_lai: F.pairError(fit, N, pick(s.src, te), pick(s.dst, te)), ms }, res, lut, src, B));
     }
   }
@@ -62,7 +67,7 @@ if (!flag('--nhieu-cap')) {
     for (const [a, b] of [['samp', 'grace'], ['grace', 'samp']]) for (const extra of sets) {
       const keys = [a, ...extra], B = img(b + '_360'), t0 = performance.now();
       const cat = (f) => { const parts = keys.map((k) => S(k)[f]), o = new Float32Array(parts.reduce((s, p) => s + p.length, 0)); let off = 0; for (const p of parts) { o.set(p, off); off += p.length; } return o; };
-      const src = cat('src'), res = F.fitLut(src, cat('dst'), { n: N, ...INFO, ...OPT });
+      const src = cat('src'), res = F.fitLut(src, cat('dst'), { n: N, ...INFO, ...lofo(L), ...OPT });
       rows.push(measure({ id: `${L} ${keys.join('+')}→${b}`, lut: L, chieu: `${keys.join('+')}→${b}`, them: extra.join('+') || '–', giu_lai: 0, ms: performance.now() - t0 }, res, lut, src, B));
     }
   }
@@ -70,7 +75,7 @@ if (!flag('--nhieu-cap')) {
 
 const f2 = (x) => x.toFixed(2), avg = (rs, k) => rs.reduce((s, r) => s + r[k], 0) / rs.length, sum = (rs, k) => rs.reduce((s, r) => s + r[k], 0);
 const rank = (E, p) => E[Math.min(E.length - 1, Math.ceil(p * E.length) - 1)];
-for (const r of rows) console.log(`${r.id.padEnd(30)} ảnh mới ${f2(r.anh_moi).padStart(6)} (đã phủ ${f2(r.mae_da_phu)} · chưa phủ ${f2(r.mae_chua_phu)} · ${(r.chua_phu * 100).toFixed(1)}%)${r.bat_dong != null ? ` · bất đồng ${f2(r.bat_dong)}` : ''} · giữ nguyên ${f2(r.giu_nguyen).padStart(6)}${flag('--nhieu-cap') ? '' : ` · giữ lại ${r.giu_lai.toFixed(4)}`} · ${Math.round(r.ms)} ms`);
+for (const r of rows) console.log(`${r.id.padEnd(30)} ảnh mới ${f2(r.anh_moi).padStart(6)} (đã phủ ${f2(r.mae_da_phu)} · chưa phủ ${f2(r.mae_chua_phu)} · ${(r.chua_phu * 100).toFixed(1)}%)${r.uoc_tinh != null ? ` · ước tính ${f2(r.uoc_tinh)}` : ''} · giữ nguyên ${f2(r.giu_nguyen).padStart(6)}${flag('--nhieu-cap') ? '' : ` · giữ lại ${r.giu_lai.toFixed(4)}`} · ${Math.round(r.ms)} ms`);
 const summary = (rs) => { const E = rs.map((r) => r.anh_moi).sort((a, b) => a - b); return { tb: avg(rs, 'anh_moi'), trung_vi: rank(E, 0.5), p95: rank(E, 0.95), max: E[E.length - 1], duoi5: rs.filter((r) => r.anh_moi < 5).length, n: rs.length, giu_lai: avg(rs, 'giu_lai'), ms: avg(rs, 'ms') }; };
 const sm = summary(rows);
 console.log(`\n${flag('--v1') ? 'Bộ giải cũ (1.10.3)' : 'Bộ giải hiện hành'} · ${flag('--nhieu-cap') ? 'nhiều cặp' : 'Nhanh'} · ${rows.length} ca · ${manifest ? manifest.chuyen_mau : 'không có manifest'}`);
@@ -78,10 +83,10 @@ console.log(`Ảnh mới: TB ${sm.tb.toFixed(4)} · trung vị ${f2(sm.trung_vi)
 if (!flag('--nhieu-cap')) console.log(`Giữ lại (cùng cảnh): ${sm.giu_lai.toFixed(4)} · Dải: ${ramps.map(([k]) => `${k} MAE ${f2(avg(rows, 'mae_' + k))} đảo ${sum(rows, 'dao_' + k).toFixed(1)}`).join(' · ')}`);
 else for (const ex of [...new Set(rows.map((r) => r.them))]) { const rs = rows.filter((r) => r.them === ex), g = rs.filter((r) => r.lut === 'Gx7' && r.chieu.startsWith('samp')); console.log(`  thêm ${ex.padEnd(14)} TB ${f2(avg(rs, 'anh_moi'))} · max ${f2(summary(rs).max)} · dưới 5 ${summary(rs).duoi5}/${rs.length} · chưa phủ TB ${(avg(rs, 'chua_phu') * 100).toFixed(1)}% · Gx7 samp→grace ${g.length ? f2(g[0].anh_moi) : '–'}`); }
 console.log(`Thời gian học TB ${Math.round(sm.ms)} ms/cặp (máy chạy bộ thử)`);
-// cảnh báo của app (bất đồng > 2 nhẹ, > 3 mạnh) so với cảnh báo theo độ phủ (> 10% / > 30%): bỏ sót ca sai > 6, báo nhầm ca sai < 5
-if (rows[0].bat_dong != null) {
+// cảnh báo của app theo sai số ước tính, so với cảnh báo theo độ phủ: bỏ sót ca sai > 6, báo nhầm ca sai < 5
+if (rows[0].uoc_tinh != null) {
   const bad = rows.filter((r) => r.anh_moi > 6), ok = rows.filter((r) => r.anh_moi < 5), rate = (f) => `bỏ sót ${bad.filter((r) => !f(r)).length}/${bad.length} · báo nhầm ${ok.filter(f).length}/${ok.length}`;
-  console.log(`Cảnh báo bất đồng > 2: ${rate((r) => r.bat_dong > 2)} | > 3: ${rate((r) => r.bat_dong > 3)} · độ phủ > 10%: ${rate((r) => r.chua_phu > 0.1)} | > 30%: ${rate((r) => r.chua_phu > 0.3)}`);
+  console.log(`Cảnh báo nhẹ: ${rate((r) => r.uoc_tinh > F.RISK.warn)} | mạnh: ${rate((r) => r.uoc_tinh > F.RISK.strong)} · độ phủ > 10%: ${rate((r) => r.chua_phu > 0.1)} | > 30%: ${rate((r) => r.chua_phu > 0.3)}`);
 }
 if (val('--json')) fs.writeFileSync(val('--json'), JSON.stringify({ che_do: flag('--nhieu-cap') ? 'nhieu-cap' : 'nhanh', opt: OPT, manifest, tom_tat: sm, rows }, null, 1));
 
@@ -92,7 +97,7 @@ if (val('--baseline')) {
   for (const r of rows) {
     const b = byId.get(r.id); if (!b) { bad.push(`${r.id}: không có trong mốc`); continue; }
     for (const k of Object.keys(r)) {
-      if (['id', 'lut', 'chieu', 'them', 'ms', 'giu_nguyen', 'chua_phu', 'bat_dong', 'bat_dong_tl'].includes(k) || typeof r[k] !== 'number' || typeof b[k] !== 'number') continue;
+      if (['id', 'lut', 'chieu', 'them', 'ms', 'giu_nguyen', 'chua_phu', 'bat_dong', 'bat_dong_tl', 'uoc_tinh'].includes(k) || typeof r[k] !== 'number' || typeof b[k] !== 'number') continue;
       const tol = k.startsWith('dao_') ? 0 : 0.005;
       if (r[k] > b[k] + tol) bad.push(`${r.id}: ${k} ${b[k].toFixed(3)} → ${r[k].toFixed(3)}`);
     }

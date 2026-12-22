@@ -62,6 +62,9 @@ export function pairSamples(a, b, off, maxN = 24000) {
  */
 export const FIT = { lamSmooth: 0.3, lamPrior: 0.002, deg: 2, ridge: 0.003, bal: 0.75, levels: [5, 9, 17], iters: 100, robust: 2, robustIt: 50, robustMin: 0.03, refineP: 0.05, refineIt: 20, unsureIt: 30 };
 
+/** Khi có tiên nghiệm từ thư viện màu (js/lutprior.js): mô hình nền đáng tin hơn đa thức nên làm mượt nhẹ hơn, bám dữ liệu sát hơn. */
+export const FIT_PRIOR = { lamSmooth: 0.03, lamPrior: 0.001, sigma: 0.15 };
+
 // toạ độ 8 nút + trọng số tam tuyến tính của từng mẫu trên lưới n
 function stencil(src, n) {
   const m = src.length / 3, idx = new Int32Array(m * 8), wts = new Float32Array(m * 8);
@@ -118,6 +121,62 @@ export function globalModel(src, dst, ridge = FIT.ridge, wt = null) {
   }
   for (let r = 0; r < K; r++) { const d = A[r * K + r] || 1e-12; for (let c = 0; c < 3; c++) X[r * 3 + c] /= d; }
   return (r, g, b, o) => { feats(r, g, b); for (let c = 0; c < 3; c++) { let v = 0; for (let a = 0; a < K; a++) v += f[a] * X[a * 3 + c]; o[c] = Math.min(1.1, Math.max(-0.1, v)); } return o; };
+}
+
+/**
+ * Mô hình nền từ thư viện màu: LUT ≈ trung bình + tổ hợp độ lệch của các LUT đã biết, hệ số ~ N(0, 1).
+ * Ước lượng hậu nghiệm (MAP) từ cặp ảnh: màu có trong ảnh cho biết đây là kiểu màu nào, rồi suy ra màu không có trong ảnh
+ * theo cách các bộ màu thật thường đi cùng nhau. Mỗi họ màu góp như nhau. prior.skip = họ bị loại (chỉ dùng khi đo).
+ * Trả về fn(r,g,b,out) và sd(r,g,b) – độ lệch chuẩn hậu nghiệm lớn nhất trong ba kênh.
+ */
+export function priorModel(prior, src, dst, { sigma = FIT_PRIOR.sigma } = {}) {
+  const G = prior.g, D = G * G * G * 3, use = prior.fams.map((f, k) => [f, k]).filter(([f]) => f !== prior.skip), K = use.length;
+  const cnt = {}; for (const [f] of use) cnt[f] = (cnt[f] || 0) + 1;
+  const w = use.map(([f]) => 1 / Math.sqrt(cnt[f])), sw = w.reduce((a, b) => a + b, 0);
+  const mean = new Float64Array(D), B = new Float32Array(D * K);   // B[i*K + k]
+  use.forEach(([, l], k) => { for (let i = 0; i < D; i++) mean[i] += w[k] / sw * prior.d[l * D + i] / 127; });
+  use.forEach(([, l], k) => { const s = Math.sqrt(w[k] / sw); for (let i = 0; i < D; i++) B[i * K + k] = s * (prior.d[l * D + i] / 127 - mean[i]); });
+  const at = (r, g, b, f) => {   // duyệt 8 nút quanh màu
+    const p = Math.min(1, Math.max(0, r)) * (G - 1), q = Math.min(1, Math.max(0, g)) * (G - 1), s = Math.min(1, Math.max(0, b)) * (G - 1);
+    const r0 = Math.min(G - 2, Math.floor(p)), g0 = Math.min(G - 2, Math.floor(q)), b0 = Math.min(G - 2, Math.floor(s)), fr = p - r0, fg = q - g0, fb = s - b0;
+    for (let k = 0; k < 8; k++) { const dr = k & 1, dg = (k >> 1) & 1, db = k >> 2, v = (dr ? fr : 1 - fr) * (dg ? fg : 1 - fg) * (db ? fb : 1 - fb); if (v) f((((b0 + db) * G + g0 + dg) * G + r0 + dr) * 3, v); }
+  };
+  // gộp mẫu theo ô 17³: màu chiếm nhiều diện tích không lấn màu hiếm
+  const cells = new Map(), Q = (v) => Math.round(Math.min(1, Math.max(0, v)) * 16);
+  for (let i = 0; i < src.length; i += 3) {
+    const c = (Q(src[i + 2]) * 17 + Q(src[i + 1])) * 17 + Q(src[i]); let e = cells.get(c); if (!e) cells.set(c, e = new Float64Array(7));
+    e[0]++; for (let k = 0; k < 3; k++) { e[1 + k] += src[i + k]; e[4 + k] += dst[i + k]; }
+  }
+  const C = [...cells.values()].map((e) => { const n = e[0]; return [n / (n + 2), e[1] / n, e[2] / n, e[3] / n, e[4] / n, e[5] / n, e[6] / n]; });
+  const phi = C.map((e) => { const f = new Float64Array(3 * K); at(e[1], e[2], e[3], (j, v) => { for (let c = 0; c < 3; c++) for (let k = 0, o = (j + c) * K; k < K; k++) f[c * K + k] += v * B[o + k]; }); return f; });
+  const res = C.map((e) => { const t = [e[4] - e[1], e[5] - e[2], e[6] - e[3]]; at(e[1], e[2], e[3], (j, v) => { for (let c = 0; c < 3; c++) t[c] -= v * mean[j + c]; }); return t; });
+  // MAP với Cholesky; lượt 2 giảm trọng số ô lệch bất thường.
+  const fit = () => {
+    const rw = new Float64Array(C.length).fill(1), z = new Float64Array(K), A = new Float64Array(K * K);
+    for (let pass = 0; pass < 2; pass++) {
+      A.fill(0); z.fill(0);
+      C.forEach((e, i) => { const q = e[0] * rw[i] / (sigma * sigma), f = phi[i]; for (let c = 0; c < 3; c++) for (let k = 0; k < K; k++) { const a = q * f[c * K + k]; z[k] += a * res[i][c]; for (let l = 0; l <= k; l++) A[k * K + l] += a * f[c * K + l]; } });
+      for (let i = 0; i < K; i++) {
+        A[i * K + i] += 1;
+        for (let j = 0; j <= i; j++) { let s = A[i * K + j]; for (let k = 0; k < j; k++) s -= A[i * K + k] * A[j * K + k]; A[i * K + j] = i === j ? Math.sqrt(s) : s / A[j * K + j]; }
+        let s = z[i]; for (let k = 0; k < i; k++) s -= A[i * K + k] * z[k]; z[i] = s / A[i * K + i];
+      }
+      for (let i = K - 1; i >= 0; i--) { let s = z[i]; for (let k = i + 1; k < K; k++) s -= A[k * K + i] * z[k]; z[i] = s / A[i * K + i]; }
+      if (pass) break;
+      const e = C.map((_, i) => err(z, i)), c0 = Math.max(0.03, 2.5 * [...e].sort((a, b) => a - b)[e.length >> 1]); e.forEach((v, i) => { rw[i] = 1 / (1 + (v / c0) ** 2); });
+    }
+    return { z, A };
+  };
+  const err = (z, i) => { let s = 0; for (let c = 0; c < 3; c++) { let v = res[i][c]; for (let k = 0; k < K; k++) v -= phi[i][c * K + k] * z[k]; s += v * v; } return Math.sqrt(s); };
+  const { z, A } = fit();
+  const X = Float64Array.from(mean); for (let i = 0; i < D; i++) for (let k = 0; k < K; k++) X[i] += B[i * K + k] * z[k];
+  const fn = (r, g, b, o) => { let x = r, y = g, t = b; at(r, g, b, (j, v) => { x += v * X[j]; y += v * X[j + 1]; t += v * X[j + 2]; }); o[0] = x; o[1] = y; o[2] = t; return o; };
+  const sd = (r, g, b) => {
+    const f = new Float64Array(3 * K); at(r, g, b, (j, v) => { for (let c = 0; c < 3; c++) for (let k = 0, o = (j + c) * K; k < K; k++) f[c * K + k] += v * B[o + k]; });
+    let m = 0; for (let c = 0; c < 3; c++) { let s = 0; for (let i = 0; i < K; i++) { let v = f[c * K + i]; for (let k = 0; k < i; k++) v -= A[i * K + k] * f[c * K + k]; v /= A[i * K + i]; f[c * K + i] = v; s += v * v; } m = Math.max(m, s); }
+    return Math.sqrt(m);
+  };
+  return { fn, sd };
 }
 
 /** Trọng số cân bằng mẫu: 1/(số mẫu trong ô 17³ + 1)^p, chuẩn hoá trung bình 1. */
@@ -203,9 +262,9 @@ function solve(st, dst, wt, n, lamSmooth, lamPrior, iters, x0, base) {
  */
 export function fitLut(src, dst, opt = {}) {
   if (opt.v1) return fitLutV1(src, dst, opt);
-  const o = { ...FIT, n: 33, ...opt }, nOut = o.n, top = o.levels[o.levels.length - 1];
+  const o = { ...FIT, ...(opt.prior ? FIT_PRIOR : {}), n: 33, ...opt }, nOut = o.n, top = o.levels[o.levels.length - 1];
   let wt = o.bal ? balanceWeights(src, o.bal) : null;
-  const gm = o.deg ? globalModel(src, dst, o.ridge) : identityFn;
+  const pm = o.prior ? priorModel(o.prior, src, dst, o) : null, gm = pm ? pm.fn : o.deg ? globalModel(src, dst, o.ridge) : identityFn;
   let x = null, pn = 0, st = null;
   const lam = (ln) => { const s = (ln - 1) / (nOut - 1); return [o.lamSmooth * s ** 5, o.lamPrior * s ** 3]; };
   for (const ln of o.levels) {
@@ -237,8 +296,36 @@ export function fitLut(src, dst, opt = {}) {
     x = upsample(x, top, nOut);
     if (o.refineP) x = solve(stencil(src, nOut), dst, wt, nOut, o.lamSmooth, o.refineP, o.refineIt, x, x);
   }
+  if (o.prior) smoothGray(x, nOut);
   const rgba = toStrip(x, nOut);
-  return o.info ? { rgba, unsure: { d: unsure, n: pn } } : rgba;
+  if (!o.info) return rgba;
+  let risk = null;
+  if (pm) { risk = new Float32Array(pn ** 3); for (let b = 0, j = 0; b < pn; b++) for (let g = 0; g < pn; g++) for (let r = 0; r < pn; r++, j++) risk[j] = RISK.unsure * unsure[j] + RISK.sd * pm.sd(r / (pn - 1), g / (pn - 1), b / (pn - 1)); }
+  return { rgba, unsure: { d: unsure, n: pn }, risk: risk && { d: risk, n: pn } };
+}
+/**
+ * Trục xám không được đảo chiều vì nhiễu / làm tròn. Dọc trục xám, nội suy tam tuyến tính trong một ô là đường Bernstein bậc 3 với
+ * bốn hệ số: nút đầu, trung bình 3 nút “một bước”, trung bình 3 nút “hai bước”, nút cuối – dãy hệ số không giảm thì dải xám không đảo.
+ * Chỉ sửa chỗ tụt rất nhỏ (≤ 3/255); đảo chiều thật của bộ màu được giữ. Sửa xong chốt luôn về mức 8 bit để làm tròn không gây đảo lại.
+ */
+function smoothGray(x, n) {
+  const id = (r, g, b) => (b * n + g) * n + r, seq = [];
+  for (let j = 0; j < n; j++) { seq.push([id(j, j, j)]); if (j < n - 1) seq.push([id(j + 1, j, j), id(j, j + 1, j), id(j, j, j + 1)], [id(j + 1, j + 1, j), id(j + 1, j, j + 1), id(j, j + 1, j + 1)]); }
+  for (let c = 0; c < 3; c++) {
+    const v = seq.map((q) => q.reduce((s, j) => s + Math.min(1, Math.max(0, x[3 * j + c])), 0) / q.length);
+    const st = [];   // hồi quy đơn điệu (gộp các đoạn tụt)
+    v.forEach((y) => { st.push([y, 1]); while (st.length > 1 && st[st.length - 1][0] < st[st.length - 2][0]) { const [b, m] = st.pop(), t = st[st.length - 1]; t[0] = (t[0] * t[1] + b * m) / (t[1] + m); t[1] += m; } });
+    const mono = st.flatMap(([y, m]) => Array(m).fill(y));
+    let last = 0;
+    seq.forEach((q, i) => {
+      if (Math.abs(mono[i] - v[i]) > 3 / 255) { last = 0; return; }
+      const k = q.length, T = Math.max(last, Math.round(mono[i] * 255 * k) / k); last = T;   // tổng nguyên của nhóm, trung bình không giảm
+      const w = q.map((j) => Math.min(255, Math.max(0, (x[3 * j + c] + mono[i] - v[i]) * 255))), f = w.map(Math.round); let d = Math.ceil(T * k - 1e-6) - f.reduce((a, b) => a + b, 0);
+      while (d) { const s = Math.sign(d); let bi = -1, bv = -9; for (let a = 0; a < k; a++) { const h = (w[a] - f[a]) * s; if (h > bv && f[a] + s >= 0 && f[a] + s <= 255) { bv = h; bi = a; } } if (bi < 0) break; f[bi] += s; d -= s; }
+      last = f.reduce((a, b) => a + b, 0) / k;
+      q.forEach((j, a) => { x[3 * j + c] = f[a] / 255; });
+    });
+  }
 }
 function toStrip(x, n) {   // xếp sang dải ảnh như looks/*.png: hàng = G, cột = B*n + R
   const W = n * n, rgba = new Uint8ClampedArray(W * n * 4);
@@ -400,4 +487,16 @@ function pickColors(grid, px, bad) {
 export function unsureColors(ugrid, px, thr = 0.04) {
   const r = pickColors(ugrid, px, (v) => v > thr);
   return { ...r, mean: r.mean * 255 };
+}
+
+/** Hệ số ước lượng sai số, hồi quy trên 240 ca (80 cảnh Open Images × 41 LUT, kiểm chéo theo họ màu). */
+export const RISK = { unsure: 0.149, sd: 0.355, cover: 1.926, base: -0.83, warn: 4.5, strong: 6.5 };
+/**
+ * Ước lượng MAE (0–255) khi áp LUT đã học lên ảnh px. risk = bản đồ từ fitLut({ info, prior }): bất đồng hai nghiệm + độ lệch chuẩn hậu nghiệm;
+ * cov = độ phủ của cặp học; bộ màu đổi càng mạnh thì vùng chưa phủ càng dễ lệch. Trả về { e, u, groups }.
+ */
+export function estimateError(risk, cov, rgba, n, px) {
+  const c = uncoveredColors(cov, px), step = Math.max(1, Math.floor(px.length / 4 / 4000)) * 4, o = [0, 0, 0]; let k = 0, m = 0;
+  for (let i = 0; i < px.length; i += step) { lutAt(rgba, n, px[i] / 255, px[i + 1] / 255, px[i + 2] / 255, o); for (let a = 0; a < 3; a++) k += Math.abs(o[a] * 255 - px[i + a]); m += 3; }
+  return { e: Math.max(0, RISK.cover * c.u * Math.sqrt(m ? k / m : 0) + unsureColors(risk, px).mean + RISK.base), u: c.u, groups: c.groups };
 }

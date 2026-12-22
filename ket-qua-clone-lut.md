@@ -1,8 +1,81 @@
-# STL – Kết quả Clone LUT v1.10.4 – v1.10.6 (chế độ Nhanh)
+# STL – Kết quả Clone LUT v1.10.4 – v1.11.0
 
-Đối chiếu với [kế hoạch 9/10](./ke-hoach-clone-lut-9-diem.md). **Đến v1.10.6 vẫn chưa đủ điều kiện công bố 9/10.** Bộ giải đã cải thiện rõ trên ảnh mới, nhưng bộ khoá mốc vẫn chặn 9 chỉ số so với 1.10.3 (chủ yếu ca Gx7). Ba tiêu chí cần dữ liệu và người đánh giá mà máy phát triển không có.
+Đối chiếu với [kế hoạch 9/10](./ke-hoach-clone-lut-9-diem.md). **v1.11.0 chưa được công bố 9/10.** Học từ 1 cặp: đạt 5 tiêu chí, trượt sát nút tiêu chí 3 (P95 6,41, cần ≤ 6). Học từ 3 cặp trở lên: đạt cả tiêu chí 3. Tiêu chí 9 cần người chấm; trang chấm đã có sẵn.
 
 Mỗi kết luận bên dưới ghi rõ phiên bản. Số của bản cũ hơn được giữ để đối chiếu, trừ khi có ghi “đã thay”.
+
+## 00. Cập nhật v1.11.0 – tiên nghiệm từ thư viện màu và tập nghiệm thu độc lập
+
+### Thay đổi
+
+- **Đoán màu thiếu bằng thư viện màu.** Trước đây màu không có trong cặp học được đoán bằng đa thức bậc 2. Giờ bộ giải học cách 41 LUT của app và 15 phép chỉnh cơ bản thường biến đổi màu cùng nhau (trung bình và hiệp phương sai, lưới 9³, tệp `js/lutprior.js` 164 KB). Phần màu có trong cặp ảnh cho biết kiểu chỉnh, từ đó suy ra phần thiếu.
+- **Trục xám không đảo chiều vì làm tròn.** Chỉ sửa chỗ tụt ≤ 3/255, giữ đảo chiều thật của bộ màu.
+- **Cảnh báo theo sai số ước tính** (nhẹ > 4,5, mạnh > 6,5), thay cảnh báo bất đồng của 1.10.6. Đo lại trên 240 ca đa dạng hơn, cảnh báo bất đồng kém hơn số đã công bố ở 0.2: tại mức báo nhầm 10% nó bỏ sót 16/37 ca, độ phủ 13/37, ước tính mới 8/37.
+- Thiếu tệp tiên nghiệm thì app tự dùng bộ giải 1.10.6. Màu đã lưu không đổi.
+
+**Chống chấm bài đã biết đáp án:** LUT dùng để đo cũng nằm trong thư viện, nên mọi phép đo đều loại **cả họ** của LUT đang thử khỏi tiên nghiệm. Ngoài ra có 6 LUT ngoài, không thuộc thư viện (không kèm trong repo).
+
+### Tập nghiệm thu độc lập
+
+120 cảnh từ Open Images (CC BY 2.0), mỗi tác giả một ảnh: 50 ảnh có mặt người, 70 ảnh khác. Danh sách, tác giả và mã băm ở `tools/clone-accept-canh.json`; ảnh không kèm trong repo. Tham số được chỉnh trên 80 cảnh **khác** và khoá trước khi mở tập này. Mỗi cảnh đích dùng LUT học từ cảnh khác, bốc ngẫu nhiên theo seed.
+
+| | Ca | 1.10.3 TB / P95 / < 5 | 1.10.6 TB / P95 / < 5 | **1.11.0** TB / P95 / < 5 |
+|---|---:|---|---|---|
+| 1 cặp | 600 | 5,21 / 13,64 / 61,7% | 2,15 / 6,70 / 90,0% | **2,03 / 6,41 / 92,0%** |
+| 1 cặp, 7 LUT cố định | 324 | 4,96 / 12,36 / 62,3% | 2,68 / 9,48 / 85,5% | **2,42 / 7,89 / 88,9%** |
+| 1 cặp, 6 LUT ngoài | 276 | 5,50 / 15,87 / 60,9% | 1,53 / 4,88 / 95,3% | 1,56 / 4,89 / 95,7% |
+| 1 cặp, ca app không cảnh báo | 474 | 3,88 / 9,89 / 74,7% | 1,35 / 3,47 / 97,9% | **1,32 / 3,42 / 98,5%** |
+| 1 cặp, vùng da (48 cảnh) | 240 | 4,99 / 14,52 / 65,4% | 1,62 / 5,24 / 93,8% | 1,60 / 5,49 / 94,6% |
+| 3 cặp | 360 | 2,69 / 8,33 / 86,9% | 0,91 / 2,43 / 98,3% | **0,90 / 2,35 / 98,3%** |
+| 5 cặp | 360 | 1,87 / 5,82 / 93,1% | 0,71 / 1,37 / 98,9% | **0,70 / 1,21 / 98,9%** |
+
+Khoảng tin cậy 95% ở 1 cặp (lấy mẫu lại theo cảnh, 10.000 lượt): TB 1,82–2,26; so với 1.10.3 giảm 2,87–3,50; so với 1.10.6 giảm 0,04–0,21. Phần lớn mức tăng so với 1.10.3 đến từ bộ giải 1.10.4; tiên nghiệm mới thêm một bước nhỏ, chủ yếu ở các ca khó. Ở 3 và 5 cặp, chênh lệch với 1.10.6 không có ý nghĩa thống kê.
+
+Từng ca ở 1 cặp (lệch quá 0,5): 11/600 ca xấu hơn 1.10.3; so với 1.10.6 có 77 ca tốt hơn, 56 ca xấu hơn.
+
+Cảnh báo ở 1 cặp: mức nhẹ bỏ sót 6/34 ca sai > 6 và báo nhầm 85/552 ca sai < 5; mức mạnh 14/34 và 39/552.
+
+### Bộ hồi quy 14 ca (P3)
+
+| | 1.10.3 | 1.10.6 | 1.11.0 |
+|---|---:|---:|---:|
+| TB / P95 | 7,35 / 14,37 | 2,69 / 9,98 | **2,36 / 7,39** |
+| Gx7 samp→grace | 6,83 | 9,98 | 7,39 |
+| S2 grace→samp | 14,37 | 0,95 | 0,92 |
+| Giữ lại | 0,458 | 0,288 | **0,262** |
+| MAE dải xám / đảo chiều | – | 1,41 / 1 | **1,03 / 0** |
+
+Dữ liệu sRGB thẳng: TB 3,06, P95 5,55 (1.10.5: 2,96 / 8,71). Trung bình nhích lên, phần đuôi giảm mạnh.
+
+**Chỗ xấu đi, ghi đủ:**
+- So với 1.10.3, bộ khoá mốc còn chặn 8 chỉ số (1.10.6: 9): Gx7 samp→grace ảnh mới 6,83 → 7,39, vùng chưa phủ, dải trời, dải lá; Gx7 grace→samp vùng chưa phủ, dải lá; OTTD_Matcha dải trời (+1 mức) và dải lá 8,20 → 12,52.
+- So với 1.10.6, 5 ca tăng nhẹ: X1 1,57 → 2,17, OTTD_Matcha 2,53 → 3,03 và 1,49 → 1,71, Icam 1,19 → 1,68, S3 0,93 → 1,09.
+- Cặp JPEG chỉnh đơn giản: a→b 5,70 → 6,12, b→a 5,31 → 5,51, a→s 3,28 → 7,84 (1.10.3: 5,92 / 5,21 / 8,76).
+- Gx7 samp→grace: ước tính sai số không vượt ngưỡng nên app **không còn cảnh báo** ca này.
+- Thời gian học khoảng 430–480 ms so với 360–480 ms của 1.10.3 trên máy phát triển, dao động lớn giữa các lần chạy. Chưa đo trên điện thoại.
+
+**Đã thử và bỏ:** trộn với đa thức theo kiểm chéo nhóm màu; chọn LUT gần nhất trong thư viện; nhân bản thư viện bằng hoán vị kênh màu; thêm cơ sở chỉnh theo dải sắc. Không cách nào giảm P95 trên tập phát triển vượt mức nhiễu.
+
+### Chấm chín tiêu chí – v1.11.0
+
+| # | Tiêu chí | 1 cặp (Nhanh) | 3 cặp (Nâng cao) |
+|---|---|---|---|
+| 1 | MAE ≤ 3,50 | **Đạt**: hồi quy 2,36, độc lập 2,03 | **Đạt**: 0,90 |
+| 2 | ≥ 85% ca < 5 | **Đạt**: 93% và 92,0% | **Đạt**: 98,3% |
+| 3 | P95 ≤ 6 trên tập độc lập | **Chưa đạt**: 6,41 | **Đạt**: 2,35 |
+| 4 | S2 ≤ 6 | **Đạt** | **Đạt** |
+| 5 | Giữ lại ≤ 0,50, không cao hơn mốc | **Đạt**: 0,29 (mốc 0,45) | **Đạt**: 0,29 (mốc 0,40) |
+| 6 | Da: TB ≤ 3,50, P95 không tăng | **Đạt** so với 1.10.3: 1,60, P95 14,52 → 5,49. Mặt nạ do AI tạo, xem lướt 50 ảnh và loại 2; cần người duyệt lại | **Đạt**: 0,64, P95 1,11 |
+| 7 | Xám ≤ 3,50, không thêm đảo chiều | Dải xám đạt (1,03, không đảo). Dải trời / lá còn 3 ca thêm 1 mức: **chưa đạt trọn** | Chưa chấm riêng |
+| 8 | Lưu, đọc lại, xuất | Định dạng không đổi, lưu và mở lại chạy đúng trên trình duyệt. **Chưa thử thiết bị** | Như bên |
+| 9 | Chấm mù ≥ 90% | **Chờ người chấm** | Chờ người chấm |
+
+### Chạy lại
+
+- `python3 tools/clone_accept_prep.py <thư mục> [thư mục LUT ngoài]`, rồi `node tools/clone-accept.mjs <thư mục> --cap 1|3|5`.
+- `node tools/clone-cham-mu.mjs <thư mục> <json 1 cặp> cham-mu.html`: dựng trang chấm mù 100 ca, chạy offline.
+- `python3 tools/build-lut-prior.py`: chạy lại mỗi khi thêm bộ màu vào `looks/`.
+- Tập 120 cảnh này chỉ để nghiệm thu. Nếu sau này chỉnh tham số theo nó, phải lập tập mới.
 
 ## Tóm tắt theo phiên bản
 
