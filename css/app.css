@@ -669,7 +669,7 @@ body.cam-open { overflow: hidden; }
   background: rgba(40, 40, 44, 0.5); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); font-size: 12.5px; font-weight: 600; }
 .cam-chip[aria-pressed="true"] { background: #fff; color: #111; }
 .cam-shoot { display: grid; grid-template-columns: 1fr auto auto auto 1fr; align-items: center; column-gap: 18px; padding: 4px 18px 8px; flex: none; }
-.cam-bottom.dz-up .cam-dz { position: absolute; left: 0; right: 0; bottom: calc(100% + 2px); }
+.cam-bottom.dz-up .cam-dz { position: absolute; left: 0; right: 0; bottom: 100%; }
 .cam-thumb { justify-self: start; width: 50px; height: 50px; border-radius: 12px; border: 2px solid rgba(255, 255, 255, 0.5); background: #222 center / cover no-repeat; padding: 0; position: relative; opacity: 0.35; }
 .cam-thumb.has { opacity: 1; }
 .cam-thumb span:not(:empty) { position: absolute; right: -6px; top: -6px; min-width: 18px; height: 18px; border-radius: 9px; background: #ffd54a; color: #111; font-size: 11px; font-weight: 800; display: grid; place-items: center; padding: 0 4px; }
@@ -1001,6 +1001,31 @@ body.cam-open .toast { z-index: 1000; bottom: auto; top: calc(max(12px, env(safe
 .cam-over .cam-bottom .cam-dbtn:not([aria-pressed="true"]), .cam-over .cam-modes .cam-thumb, .cam-over .cam-modes .cam-big { background-color: rgba(0, 0, 0, 0.36); }
 .cam-over .cam-mode[aria-pressed="true"] { background: rgba(0, 0, 0, 0.45); }
 .cam-over .cam-bottom .cam-dbtn[aria-pressed="true"] { background-color: rgba(255, 255, 255, 0.4); }
+
+/* ngăn kéo Màu / Dáng / Kết cấu: không hộp nền – thẻ nổi thẳng trên ảnh, chỉ có bóng tối dần từ dưới lên cho dễ đọc.
+   (khung xem Android nằm sau trang nên kính mờ không làm mờ được ảnh, hộp chỉ còn là mảng xám đặc) */
+.cam-dz .cam-drawer:not(.cam-adv) { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; border-radius: 0; margin: 0; padding: 26px 0 10px; gap: 8px; }
+.cam-bottom:not(.dz-up) .cam-drawer:not(.cam-adv) { padding-top: 6px; }
+.cam-dz-over .cam-dz .cam-drawer:not(.cam-adv) { background: linear-gradient(180deg, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.3) 34%, rgba(0, 0, 0, 0.5)); }
+.cam-over.cam-dz-over .cam-bottom { background: rgba(0, 0, 0, 0.5); }
+.cam-drawer .cam-strip { gap: 10px; padding: 5px 20px 2px; scroll-padding: 0 20px;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 22px, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(90deg, transparent, #000 22px, #000 calc(100% - 22px), transparent); }
+.cam-drawer.cam-tex { align-items: stretch; }
+.cam-drawer.cam-tex > * { margin-left: 16px; margin-right: 16px; }
+.cam-drawer.cam-tex > .cam-skins { margin-left: 0; margin-right: 0; padding: 0 16px; }
+.cam-look { gap: 6px; font-size: 11px; font-weight: 500; color: rgba(255, 255, 255, 0.82); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
+.cam-look canvas { width: 51px; height: 68px; border-radius: 14px; background: rgba(255, 255, 255, 0.12); box-shadow: 0 1px 6px rgba(0, 0, 0, 0.28); }
+.cam-look.on canvas { box-shadow: none; outline: 2px solid #fff; outline-offset: 2px; }
+.cam-look.on { color: #fff; font-weight: 650; }
+@supports (corner-shape: squircle) { .cam-look canvas { border-radius: 22px; } }
+/* cường độ: nét mảnh ngắn đặt giữa, phần trăm ngay cạnh; ẩn (vẫn giữ chỗ) khi không có bộ màu */
+.cam-drawer .cam-dk { width: 236px; max-width: 74%; height: 30px; margin: 0 auto; padding: 0; gap: 12px; transition: opacity 0.18s; }
+.cam-dk.off { opacity: 0; pointer-events: none; }
+.cam-k2 { height: 30px; }
+.cam-k2::before { height: 2px; margin-top: -1px; border-radius: 1px; background: linear-gradient(90deg, #fff calc(var(--v) * 100%), rgba(255, 255, 255, 0.34) 0); box-shadow: 0 0 3px rgba(0, 0, 0, 0.35); }
+.cam-k2 i { width: 14px; height: 14px; margin-top: -7px; left: calc(var(--v) * (100% - 14px)); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45); }
+.cam-k2.active i { transform: scale(1.35); }
+.cam-kv2 { width: 34px; font-size: 12px; font-weight: 600; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
 
 /* chụp: cảm biến chưa chụp xong → nhắc giữ yên máy */
 .cam-hold { position: absolute; left: 50%; bottom: 14px; transform: translate(-50%, 6px); z-index: 4; padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; color: #fff; background: rgba(0, 0, 0, 0.45); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); opacity: 0; pointer-events: none; transition: opacity 0.15s, transform 0.15s; }

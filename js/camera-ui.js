@@ -141,8 +141,8 @@ export function createCamera(deps) {
         </div>
         <div class="cam-dz"><div class="cam-dz-in">
         <div class="cam-drawer" data-d="mau" aria-hidden="true">
+          <div class="cam-dk" hidden><div class="cam-k cam-k2" role="slider" tabindex="0" aria-label="Cường độ bộ màu" aria-valuemin="0" aria-valuemax="100"><i></i></div><span class="cam-kv cam-kv2"></span></div>
           <div class="cam-strip cam-looks"></div>
-          <div class="cam-dk" hidden><span class="cam-dk-l">Cường độ</span><div class="cam-k cam-k2" role="slider" tabindex="0" aria-label="Cường độ bộ màu" aria-valuemin="0" aria-valuemax="100"><i></i></div><span class="cam-kv cam-kv2"></span></div>
         </div>
         <div class="cam-drawer" data-d="dang" aria-hidden="true">
           <div class="cam-strip cam-poses"></div>
@@ -299,7 +299,7 @@ export function createCamera(deps) {
     const [rw, rh] = RATIOS[ratioI], r = rw / rh;
     const top = root.querySelector('.cam-top').getBoundingClientRect().bottom;
     const bottom = root.querySelector('.cam-bottom'), dz = root.querySelector('.cam-dz');
-    bottom.classList.remove('dz-up');   // ngăn kéo mở lên nằm ngoài dòng: đưa về trong dòng để đo cho đúng (fitDrawer đặt lại)
+    root.classList.remove('cam-dz-over'); bottom.classList.remove('dz-up');   // ngăn kéo mở lên nằm ngoài dòng: đưa về trong dòng để đo cho đúng (fitDrawer đặt lại)
     bottom.style.bottom = 'auto';   // đo chiều cao tự nhiên
     const closedH = bottom.offsetHeight - dz.offsetHeight;   // cụm dưới khi mọi ngăn kéo đóng
     const W = innerWidth, availH = Math.max(100, innerHeight - closedH - top);
@@ -930,6 +930,7 @@ export function createCamera(deps) {
     if (id !== lookId) tune.k = 100;
     lookId = id; save();
     for (const c of root.querySelectorAll('.cam-look')) c.classList.toggle('on', (c.dataset.id || null) === id);
+    if (drawer === 'mau') root.querySelector('.cam-look.on')?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
     syncBtns();
     if (id) { try { await loadLut(id); } catch (e) { deps.toast('Không nạp được bộ màu', 2500); lookId = null; } }
     glDirty = true;
@@ -1004,6 +1005,7 @@ export function createCamera(deps) {
     if (!root) return;
     const inn = root.querySelector('.cam-dz-in'), need = drawer ? inn.scrollHeight : 0;
     const up = need > free + 12;   // được lấn phần đệm 14px dưới đáy (không lấn vùng thanh điều hướng của máy)
+    root.classList.toggle('cam-dz-over', up && drawer !== 'adv');
     root.querySelector('.cam-bottom').classList.toggle('dz-up', up);   // mở lên: neo tuyệt đối trên mép ảnh, cao thấp bao nhiêu cũng không đẩy nút chụp
   }
   /** Hàng công cụ (giữa ảnh và nút chụp) đổi theo ngăn kéo: Màu → thanh cường độ, Dáng → Lật / Cách tạo dáng.
