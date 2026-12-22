@@ -25,6 +25,7 @@ import androidx.camera.core.CameraInfo;
 import androidx.camera.core.FocusMeteringResult;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -90,6 +91,7 @@ import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
@@ -113,6 +115,7 @@ public class StlCameraPlugin extends Plugin {
     private ImageCapture capture;
     private ImageAnalysis analysis;
     private ExecutorService worker;
+    private ExecutorService encExec;                // nén bản gốc song song với lượt áp màu
     private ExecutorService capExec, proc;          // nhận ảnh chụp (nhanh, trả bộ đệm ngay) · xử lý + lưu (tuần tự)
     private byte[] lutBytes;                        // bảng màu đang dùng – để áp cho ảnh chụp đúng như khung xem
     private int lutN;
@@ -132,6 +135,8 @@ public class StlCameraPlugin extends Plugin {
     // xử lý ảnh của chính máy (CameraX Extensions: Tự động / HDR – nhiều khung, khử nhiễu, tông như camera gốc) nếu hãng mở cho app khác
     private ExtensionsManager extMgr;
     private int extMode = -1;
+    private boolean wantHdr = false;     // người dùng bật HDR của máy (nhiều khung: ít nhiễu hơn nhưng phải giữ máy lâu); mặc định chụp nhanh một khung
+    private boolean extAvail = false;    // máy có mở HDR cho app ngoài ở camera đang dùng
     private boolean extBroken = false;   // chế độ của hãng từng lỗi khi dựng: không thử lại trong lần chạy này
 
     private GLSurfaceView glView;
@@ -163,6 +168,7 @@ public class StlCameraPlugin extends Plugin {
 
     private void doStart(PluginCall call) {
         front = "user".equals(call.getString("facing", "environment"));
+        wantHdr = Boolean.TRUE.equals(call.getBoolean("hdr", false));
         getActivity()
             .runOnUiThread(() -> {
                 try {
@@ -175,6 +181,7 @@ public class StlCameraPlugin extends Plugin {
                                 Runnable go = () -> {
                                     try {
                                         bind();
+                                        warmGpu();
                                         watchRotation(true);
                                         call.resolve(state());
                                     } catch (Exception e) {
@@ -226,11 +233,14 @@ public class StlCameraPlugin extends Plugin {
         CameraSelector base = front ? CameraSelector.DEFAULT_FRONT_CAMERA : onTele ? byId(teleId) : CameraSelector.DEFAULT_BACK_CAMERA;
         CameraSelector sel = base;
         extMode = -1;
+        extAvail = false;
         if (extMgr != null && !extBroken) {
             // chỉ HDR: chế độ Tự động của hãng tự chuyển sang chụp đêm khi thiếu sáng (phơi 1–3 giây) → ảnh nhoè nếu máy / người động
             for (int m : new int[] { ExtensionMode.HDR }) {
                 try {
                     if (extMgr.isExtensionAvailable(base, m)) {
+                        extAvail = true;
+                        if (!wantHdr) break;
                         sel = extMgr.getExtensionEnabledCameraSelector(base, m);
                         extMode = m;
                         break;
@@ -404,6 +414,7 @@ public class StlCameraPlugin extends Plugin {
                 capture = null;
                 analysis = null;
                 removeView();
+                if (proc != null) proc.execute(this::gpuRelease);   // chạy sau các ảnh còn đang xử lý
                 synchronized (frameLock) {
                     latest = null;
                 }
@@ -465,6 +476,7 @@ public class StlCameraPlugin extends Plugin {
         r.put("torch", camera.getCameraInfo().hasFlashUnit());
         r.put("analysis", analysis != null);
         r.put("ext", extMode == ExtensionMode.AUTO ? "auto" : extMode == ExtensionMode.HDR ? "hdr" : "");
+        r.put("hdrAvail", extAvail);
         return r;
     }
 
@@ -774,11 +786,31 @@ public class StlCameraPlugin extends Plugin {
         if (proc == null) proc = Executors.newSingleThreadExecutor();
         final ImageCapture cap = capture;
         final int rot0 = displayRotation();
+        final long t0 = SystemClock.elapsedRealtime();
+        final long[] tm = { t0, 0 };   // lúc cảm biến bắt đầu phơi · lúc nhận xong ảnh
+        final AtomicBoolean freed = new AtomicBoolean(false);
+        // báo phần web một lần cho mỗi ảnh: cảm biến chụp xong, rời máy được
+        final Runnable free = () -> {
+            if (freed.compareAndSet(false, true)) notifyListeners("shutter", new JSObject());
+        };
         Runnable fire = () -> {
             cap.setTargetRotation(rot0);
             cap.takePicture(
                 capExec,
                 new ImageCapture.OnImageCapturedCallback() {
+                    @Override
+                    public void onCaptureStarted() {
+                        tm[0] = SystemClock.elapsedRealtime();
+                        // một khung: hết thời gian phơi + đọc cảm biến là rời máy được, không chờ máy xử lý xong JPEG.
+                        // HDR nhiều khung: chưa biết chụp xong khung cuối lúc nào → chờ báo tiến độ xử lý hoặc ảnh về.
+                        if (!ext) new Handler(Looper.getMainLooper()).postDelayed(free, 60 + Math.min(250, Math.max(expNs / 1_000_000L, 33)));
+                    }
+
+                    @Override
+                    public void onCaptureProcessProgressed(int progress) {
+                        free.run();
+                    }
+
                     @Override
                     public void onCaptureSuccess(@NonNull ImageProxy img) {
                         byte[] jpg;
@@ -795,10 +827,11 @@ public class StlCameraPlugin extends Plugin {
                         } finally {
                             img.close(); // trả bộ đệm ngay để chụp tiếp được
                         }
-                        notifyListeners("shutter", new JSObject());
+                        tm[1] = SystemClock.elapsedRealtime();
+                        free.run();
                         final byte[] fj = jpg;
                         final int fr = rot;
-                        proc.execute(() -> process(call, fj, fr, aspect, mir, apply, name, prm, lb, ln, ext));
+                        proc.execute(() -> process(call, fj, fr, aspect, mir, apply, name, prm, lb, ln, ext, new long[] { t0, tm[0], tm[1] }));
                     }
 
                     @Override
@@ -866,7 +899,9 @@ public class StlCameraPlugin extends Plugin {
         return o;
     }
 
-    private void process(PluginCall call, byte[] jpg, int rot, double aspect, boolean mir, boolean apply, String name, float[] prm, byte[] lb, int ln, boolean ext) {
+    private void process(PluginCall call, byte[] jpg, int rot, double aspect, boolean mir, boolean apply, String name, float[] prm, byte[] lb, int ln, boolean ext, long[] tm) {
+        final long tp = SystemClock.elapsedRealtime();
+        Future<?> origJob = null;
         Bitmap src = null, up = null, out = null;
         try {
             // giải mã (ảnh quá lớn thì lấy mẫu 1/2 cho an toàn bộ nhớ)
@@ -891,9 +926,10 @@ public class StlCameraPlugin extends Plugin {
             // sau khi xoay, đưa ảnh về gốc (0,0) rồi dời để lấy phần giữa
             float[] pts = { 0, 0, src.getWidth(), src.getHeight() };
             m.mapPoints(pts);
-            m.postTranslate(-Math.min(pts[0], pts[2]) - (W - cw) / 2f, -Math.min(pts[1], pts[3]) - (H - ch) / 2f);
+            m.postTranslate(-Math.min(pts[0], pts[2]) - (W - cw) / 2, -Math.min(pts[1], pts[3]) - (H - ch) / 2);
             if (mir) m.postScale(-1, 1, cw / 2f, 0);
-            cv.drawBitmap(src, m, new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
+            // chỉ xoay 90° và dời số điểm nguyên: chép thẳng điểm ảnh, không cần lọc (nhanh hơn, không mềm ảnh)
+            cv.drawBitmap(src, m, null);
             src.recycle();
             src = null;
 
@@ -916,8 +952,16 @@ public class StlCameraPlugin extends Plugin {
                 prm[17] = 0f;
             }
             File origF = new File(dir, "O_" + t + ".jpg");
-            try (FileOutputStream fo = new FileOutputStream(origF)) {
-                up.compress(Bitmap.CompressFormat.JPEG, 95, fo);
+            if (apply) {
+                // nén bản gốc ở luồng khác trong lúc áp màu (cả hai chỉ đọc "up")
+                final Bitmap base = up;
+                if (encExec == null) encExec = Executors.newSingleThreadExecutor();
+                origJob = encExec.submit(() -> {
+                    try (FileOutputStream fo = new FileOutputStream(origF)) {
+                        base.compress(Bitmap.CompressFormat.JPEG, 95, fo);
+                    }
+                    return null;
+                });
             }
             JSObject res = new JSObject();
             res.put("orig", fileUrl(origF));
@@ -926,17 +970,18 @@ public class StlCameraPlugin extends Plugin {
             out = up;
             if (apply) {
                 Bitmap g = gpuApply(up, prm, lb, ln);
-                if (g != null) {
-                    out = g;
-                    up.recycle();
-                    up = null;
-                }
+                if (g != null) out = g;   // "up" còn đang được nén: giải phóng ở cuối
             }
             byte[] enc;
             {
                 ByteArrayOutputStream bs = new ByteArrayOutputStream(1 << 22);
                 out.compress(Bitmap.CompressFormat.JPEG, 95, bs);
                 enc = bs.toByteArray();
+                if (origJob == null) {
+                    try (FileOutputStream fo = new FileOutputStream(origF)) {
+                        fo.write(enc);
+                    }
+                }
                 if (out != up) enc = tagStl(enc);
             }
             boolean saved = false;
@@ -972,12 +1017,29 @@ public class StlCameraPlugin extends Plugin {
             th.compress(Bitmap.CompressFormat.JPEG, 80, tb);
             th.recycle();
             res.put("thumb", "data:image/jpeg;base64," + Base64.encodeToString(tb.toByteArray(), Base64.NO_WRAP));
+            if (origJob != null) origJob.get();
+            // thời gian từng khâu (mili giây) – xem ở bảng Ống kính của máy
+            long te = SystemClock.elapsedRealtime();
+            JSObject ms = new JSObject();
+            ms.put("wait", tm[1] - tm[0]);
+            ms.put("shot", tm[2] - tm[1]);
+            ms.put("queue", tp - tm[2]);
+            ms.put("proc", te - tp);
+            ms.put("w", out.getWidth());
+            ms.put("h", out.getHeight());
+            res.put("ms", ms);
             call.resolve(res);
         } catch (OutOfMemoryError e) {
             call.reject("Không đủ bộ nhớ để xử lý ảnh");
         } catch (Exception e) {
             call.reject("Lưu ảnh lỗi: " + e.getMessage());
         } finally {
+            // không giải phóng ảnh khi luồng nén còn đang đọc
+            if (origJob != null) {
+                try {
+                    origJob.get();
+                } catch (Exception ignored) {}
+            }
             if (src != null) src.recycle();
             if (up != null && up != out) up.recycle();
             if (out != null) out.recycle();
@@ -988,32 +1050,83 @@ public class StlCameraPlugin extends Plugin {
         return getBridge().getLocalUrl() + "/_capacitor_file_" + f.getAbsolutePath();
     }
 
-    /** Áp shader màu lên ảnh đủ độ phân giải bằng một ngữ cảnh OpenGL ngoài màn hình; vẽ theo từng dải để không vượt giới hạn GPU. */
+    // Ngữ cảnh OpenGL ngoài màn hình + shader cho ảnh chụp: dựng một lần khi mở máy ảnh rồi dùng lại
+    // (biên dịch shader tốn hàng trăm ms trên nhiều máy). Chỉ đụng tới từ luồng "proc".
+    private EGLDisplay gDpy = EGL14.EGL_NO_DISPLAY;
+    private EGLContext gCtx = EGL14.EGL_NO_CONTEXT;
+    private EGLSurface gSurf = EGL14.EGL_NO_SURFACE;
+    private int gProg = 0;
+
+    private void warmGpu() {
+        if (proc == null) proc = Executors.newSingleThreadExecutor();
+        proc.execute(() -> {
+            try {
+                if (!gpuInit()) gpuRelease();
+            } catch (Throwable e) {
+                gpuRelease();
+            }
+        });
+    }
+
+    private boolean gpuInit() {
+        if (gProg != 0) return EGL14.eglMakeCurrent(gDpy, gSurf, gSurf, gCtx);
+        EGLDisplay d = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
+        int[] ver = new int[2];
+        if (!EGL14.eglInitialize(d, ver, 0, ver, 1)) return false;
+        gDpy = d;
+        int[] attr = { EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
+            EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT, EGL14.EGL_NONE };
+        android.opengl.EGLConfig[] cfg = new android.opengl.EGLConfig[1];
+        int[] num = new int[1];
+        if (!EGL14.eglChooseConfig(gDpy, attr, 0, cfg, 0, 1, num, 0) || num[0] < 1) return false;
+        gCtx = EGL14.eglCreateContext(gDpy, cfg[0], EGL14.EGL_NO_CONTEXT, new int[] { EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE }, 0);
+        gSurf = EGL14.eglCreatePbufferSurface(gDpy, cfg[0], new int[] { EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE }, 0);
+        if (gCtx == EGL14.EGL_NO_CONTEXT || gSurf == EGL14.EGL_NO_SURFACE || !EGL14.eglMakeCurrent(gDpy, gSurf, gSurf, gCtx)) return false;
+        String fs = CamRenderer.FS.replace("#extension GL_OES_EGL_image_external : require\n", "").replace("samplerExternalOES", "sampler2D");
+        String vs = "attribute vec2 aPos; varying vec2 vUv;\n" + "void main(){ vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }";
+        gProg = linkProgram(vs, fs);
+        return gProg != 0;
+    }
+
+    private void gpuRelease() {
+        if (gDpy != EGL14.EGL_NO_DISPLAY) {
+            EGL14.eglMakeCurrent(gDpy, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
+            if (gSurf != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(gDpy, gSurf);
+            if (gCtx != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(gDpy, gCtx);
+            EGL14.eglTerminate(gDpy);
+        }
+        gDpy = EGL14.EGL_NO_DISPLAY;
+        gCtx = EGL14.EGL_NO_CONTEXT;
+        gSurf = EGL14.EGL_NO_SURFACE;
+        gProg = 0;
+    }
+
+    /** Áp shader màu lên ảnh đủ độ phân giải; lỗi trên ngữ cảnh giữ sẵn (vd. hệ thống thu hồi GPU) thì dựng lại và thử thêm một lần. */
     private Bitmap gpuApply(Bitmap img, float[] prm, byte[] lb, int ln) {
-        EGLDisplay dpy = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
-        EGLContext ctx = EGL14.EGL_NO_CONTEXT;
-        EGLSurface surf = EGL14.EGL_NO_SURFACE;
+        boolean reused = gProg != 0;
+        Bitmap o = gpuRun(img, prm, lb, ln);
+        if (o == null) {
+            gpuRelease();
+            if (reused) {
+                o = gpuRun(img, prm, lb, ln);
+                if (o == null) gpuRelease();
+            }
+        }
+        return o;
+    }
+
+    /** Vẽ theo từng dải để không vượt giới hạn GPU. null = lỗi. */
+    private Bitmap gpuRun(Bitmap img, float[] prm, byte[] lb, int ln) {
         try {
-            int[] ver = new int[2];
-            if (!EGL14.eglInitialize(dpy, ver, 0, ver, 1)) return null;
-            int[] attr = { EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
-                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT, EGL14.EGL_NONE };
-            android.opengl.EGLConfig[] cfg = new android.opengl.EGLConfig[1];
-            int[] num = new int[1];
-            if (!EGL14.eglChooseConfig(dpy, attr, 0, cfg, 0, 1, num, 0) || num[0] < 1) return null;
-            ctx = EGL14.eglCreateContext(dpy, cfg[0], EGL14.EGL_NO_CONTEXT, new int[] { EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE }, 0);
-            surf = EGL14.eglCreatePbufferSurface(dpy, cfg[0], new int[] { EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE }, 0);
-            if (ctx == EGL14.EGL_NO_CONTEXT || surf == EGL14.EGL_NO_SURFACE || !EGL14.eglMakeCurrent(dpy, surf, surf, ctx)) return null;
+            if (!gpuInit()) return null;
+            final int prog = gProg;
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+            GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 4);
 
             int W = img.getWidth(), H = img.getHeight();
             int[] mx = new int[1];
             GLES20.glGetIntegerv(GLES20.GL_MAX_TEXTURE_SIZE, mx, 0);
             if (W > mx[0] || H > mx[0]) return null;
-
-            String fs = CamRenderer.FS.replace("#extension GL_OES_EGL_image_external : require\n", "").replace("samplerExternalOES", "sampler2D");
-            String vs = "attribute vec2 aPos; varying vec2 vUv;\n" + "void main(){ vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }";
-            int prog = linkProgram(vs, fs);
-            if (prog == 0) return null;
 
             int[] tex = new int[8];
             GLES20.glGenTextures(8, tex, 0);
@@ -1140,6 +1253,7 @@ public class StlCameraPlugin extends Plugin {
                 GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uTCo"), prm[20], prm[21], prm[22], prm[23]);
             } else {
                 GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uTK"), 0f, 0f, 0f, 0f);
+                GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, "uTM"), 0f);
                 GLES20.glUniform4f(GLES20.glGetUniformLocation(prog, "uTCo"), 0f, 1f, 0f, 0f);
             }
             FloatBuffer q = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
@@ -1165,15 +1279,9 @@ public class StlCameraPlugin extends Plugin {
             out.copyPixelsFromBuffer(all);
             GLES20.glDeleteFramebuffers(1, fb, 0);
             GLES20.glDeleteTextures(8, tex, 0);
-            GLES20.glDeleteProgram(prog);
             return out;
         } catch (Throwable e) {
             return null; // lỗi GPU → lưu bản chưa áp màu còn hơn mất ảnh
-        } finally {
-            EGL14.eglMakeCurrent(dpy, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
-            if (surf != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(dpy, surf);
-            if (ctx != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(dpy, ctx);
-            EGL14.eglTerminate(dpy);
         }
     }
 

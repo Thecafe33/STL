@@ -135,7 +135,7 @@ function latest(method) {
 }
 const sendParams = latest('params'), sendLook = latest('setLook');
 export const nativeCam = isNative ? {
-  start: (facing) => cam('start', { facing }),
+  start: (facing, hdr = false) => cam('start', { facing, hdr }),
   stop: () => cam('stop').catch(() => {}),
   setRect: (r) => cam('setRect', { x: r.left, y: r.top, w: r.width, h: r.height }).catch(() => {}),
   /** Bảng màu của bộ màu: rgb Uint8Array ảnh n*n × n, hoặc null = không bộ màu. Chỉ gọi khi đổi bộ màu. */
@@ -154,11 +154,11 @@ export const nativeCam = isNative ? {
   async capture() { const { url } = await cam('capture'); return (await fetch(url)).blob(); },
   /**
    * Chụp + áp màu + lưu Thư viện hoàn toàn phía Android (nhanh, không chuyển ảnh lớn qua cầu nối).
-   * o: { aspect, mirror, name, apply } → { orig: Blob (bản gốc đã cắt khung), out: Blob|null (Android ≤9: web tự lưu), saved, thumb }
+   * o: { aspect, mirror, name, apply } → { orig(): Promise<Blob> (bản gốc đã cắt khung – đọc sau, ảnh lúc này đã lưu xong), out: Blob|null (Android ≤9: web tự lưu), saved, thumb, ms }
    */
   async shoot(o) {
     const r = await cam('shoot', o), get = async (u) => (await fetch(u)).blob();
-    return { orig: await get(r.orig), out: r.out ? await get(r.out) : null, saved: !!r.saved, thumb: r.thumb, ext: !!r.ext };
+    return { orig: () => get(r.orig), out: r.out ? await get(r.out) : null, saved: !!r.saved, thumb: r.thumb, ext: !!r.ext, ms: r.ms || null };
   },
   /** Khung hình nhỏ mới nhất (đã xoay đứng) → ImageBitmap | null */
   async snap(max = 384) {
