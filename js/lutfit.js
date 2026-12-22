@@ -453,9 +453,28 @@ export function uncovered(grid, px, minCount = 3) {
  * được 0,035 ở bộ thử nhưng chỉ 0,030 trong app vì cách thu nhỏ ảnh khác nhau, nên đặt 0,02 cho chắc.
  */
 export const GAIN_MIN = 0.02;
+/** Ít điểm hơn mức này thì không học (và cũng không gợi ý). */
+export const PAIR_MIN = 500;
+/** Dấu nhận diện ảnh: trung bình màu 16×16 ô + tỉ lệ khung. Đổi tên, nén lại hay đổi cỡ vẫn ra gần như cũ. */
+export function imageSig({ px, w, h }, m = 16) {
+  const s = new Float32Array(m * m * 3), k = new Float32Array(m * m), st = Math.max(1, Math.floor(Math.min(w, h) / 160));
+  for (let y = 0; y < h; y += st) for (let x = 0; x < w; x += st) {
+    const j = Math.floor((y * m) / h) * m + Math.floor((x * m) / w), i = (y * w + x) * 4; k[j]++;
+    s[3 * j] += px[i]; s[3 * j + 1] += px[i + 1]; s[3 * j + 2] += px[i + 2];
+  }
+  for (let j = 0; j < s.length; j++) s[j] /= k[Math.floor(j / 3)] || 1;
+  return { s, r: w / h };
+}
+/** 'same' = cùng một ảnh · 'near' = gần giống (chụp liên tiếp cùng cảnh) · '' = ảnh khác. */
+export function sameImage(a, b) {
+  if (Math.abs(a.r / b.r - 1) > 0.03) return '';
+  let e = 0; for (let i = 0; i < a.s.length; i++) e += Math.abs(a.s[i] - b.s[i]);
+  e /= a.s.length; return e < SAME ? 'same' : e < NEAR ? 'near' : '';
+}
+const SAME = 2, NEAR = 12;   // đo thử: nén lại ≤ 1,1; hai ảnh khác nhau ≥ 25
 /** Độ phủ mà một ảnh Trước sẽ đem lại nếu dùng làm cặp học (chưa cần ảnh Sau): lấy điểm và giữ lại 1/5 đúng như lúc học. */
 export function beforeGrid(image, n = 17) {
-  const s = pairSamples(image, image, { dx: 0, dy: 0 }); if (!s.n) return null;
+  const s = pairSamples(image, image, { dx: 0, dy: 0 }); if (s.n < PAIR_MIN) return null;
   const src = new Float32Array(3 * (s.n - Math.floor(s.n / 5)));
   for (let i = 0, j = 0; i < s.n; i++) { if (i % 5 === 4) continue; for (let c = 0; c < 3; c++) src[j++] = s.src[3 * i + c]; }
   return coverageGrid(src, n);

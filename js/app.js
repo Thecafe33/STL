@@ -634,8 +634,10 @@ function covDecode(str, k = 1) {
 const curPxCache = new WeakMap();
 function curLutPx() {
   if (!state.full || !state.thumb) return null;
-  let px = curPxCache.get(state.full);
-  if (!px) { px = lutInputPixels(state.thumb, state.srcSRGB, effectiveAdjust(null, 0)); thumbR.setImage(state.thumb, state.srcSRGB); curPxCache.set(state.full, px); }
+  // LUT nhận ảnh SAU các chỉnh cơ bản: đổi thông số thì phải tính lại
+  const adj = effectiveAdjust(null, 0), key = JSON.stringify([adj, state.srcSRGB]), old = curPxCache.get(state.full);
+  if (old?.key === key) return old.px;
+  const px = lutInputPixels(state.thumb, state.srcSRGB, adj); thumbR.setImage(state.thumb, state.srcSRGB); curPxCache.set(state.full, { key, px });
   return px;
 }
 /** Clone: màu nào của ảnh đang chỉnh chỉ là đoán. Có bản đồ bất đồng (1.10.6): đo chỗ hai cách đoán (kéo về mô hình chung /
@@ -792,13 +794,16 @@ function openAddPair() {
   $('#addpair-sheet').hidden = false;
 }
 const CAND_MAX = 24;
+/** Ảnh này so với các ảnh Trước đã học: 'same' / 'near' / ''. */
+const learnedLike = (sig) => { const k = pairAcc.pairs.map((q) => q.sig && Fit.sameImage(sig, q.sig)); return k.includes('same') ? 'same' : k.includes('near') ? 'near' : ''; };
 /** Xếp hạng các ảnh Trước theo phần màu bù được cho ảnh đang chỉnh. Đọc lần lượt, chỉ giữ hình nhỏ + điểm; chưa học màu gì ở bước này. */
 async function rankCandidates(files) {
   if (!canAddPair() || state.busy) return;
   const full = state.full, id = pairAcc.id, target = curLutPx(); if (!target) return;
   const seen = new Set(), list = files.filter((f) => { const k = `${f.name}|${f.size}|${f.lastModified}`; return !seen.has(k) && seen.add(k); }), over = list.length > CAND_MAX;
   if (over) list.length = CAND_MAX;
-  let stop = false, bad = 0; const out = [], base = pairGrid();
+  let stop = false, bad = 0, dup = 0; const out = [], base = pairGrid();
+  const raw = lutInputPixels(state.thumb, state.srcSRGB, DEFAULT_ADJUST), self = Fit.imageSig({ px: raw, w: raw.w, h: raw.h });
   busy(true, 'Đang xem ảnh…', () => { stop = true; });
   try {
     for (let i = 0; i < list.length && !stop; i++) {
@@ -807,27 +812,31 @@ async function rankCandidates(files) {
       try {
         const im = await pairPixels(list[i]), extra = Fit.beforeGrid(im);
         if (!extra) { bad++; continue; }
+        const sig = Fit.imageSig(im), like = learnedLike(sig);
+        if (like === 'same' || out.some((o) => Fit.sameImage(sig, o.sig) === 'same')) { dup++; continue; }   // lặp lại ảnh cũ không thêm màu mới dù điểm vẫn tăng
         const cv = document.createElement('canvas'); paintPx(cv, im.px, im.w, im.h, null, 200);
-        out.push({ file: list[i], cv, score: Fit.coverGain(base, extra, target) });
+        out.push({ file: list[i], cv, sig, near: like === 'near', self: Fit.sameImage(sig, self) === 'same', score: Fit.coverGain(base, extra, target) });
       } catch { bad++; }
     }
   } finally { busy(false); if (state.thumb) { thumbR.setImage(state.thumb, state.srcSRGB); renderThumbs(); } }
   if (stop || state.full !== full || !canAddPair() || pairAcc.id !== id) return;
-  if (!out.length) { toast('Không đọc được ảnh nào trong số đã chọn', 3000); return; }
-  out.sort((a, b) => b.score - a.score);
-  const box = $('#cand-list'), good = out[0].score >= Fit.GAIN_MIN;
+  if (!out.length) { toast(dup ? 'Các ảnh này đã học rồi – chọn ảnh khác' : 'Không có ảnh nào dùng được trong số đã chọn', 3500, { label: 'Chọn lại', run: openAddPair }); return; }
+  // ảnh gần giống ảnh đã học và chính ảnh đang chỉnh: vẫn chọn được, nhưng không gợi ý
+  const plain = (c) => !c.near && !c.self;
+  out.sort((a, b) => plain(b) - plain(a) || b.score - a.score);
+  const box = $('#cand-list'), good = plain(out[0]) && out[0].score >= Fit.GAIN_MIN;
   const { p, done } = askSheet('#cand-sheet');
   box.replaceChildren(...out.map((c, i) => {
-    const b = document.createElement('button'), pct = Math.round(c.score * 100), fit = c.score >= Fit.GAIN_MIN;
-    b.type = 'button'; b.dataset.score = c.score.toFixed(4); b.className = 'cand' + (i === 0 && good ? ' best' : fit ? '' : ' weak');
-    const t = Object.assign(document.createElement('span'), { className: 'cand-t', textContent: i === 0 && good ? 'Nên dùng' : fit ? 'Dùng được' : 'Bù ít màu' });
-    const n = Object.assign(document.createElement('span'), { className: 'cand-n', textContent: pct < 1 ? 'gần như không thêm' : `thêm ~${pct}% màu` });
-    b.append(c.cv, t, n); b.setAttribute('aria-label', `Ảnh ${i + 1}: ${t.textContent}, ${n.textContent}`);
+    const b = document.createElement('button'), fit = plain(c) && c.score >= Fit.GAIN_MIN;
+    b.type = 'button'; b.dataset.score = c.score.toFixed(4); b.className = 'cand' + (i === 0 && good ? ' best' : fit || c.self ? '' : ' weak');
+    const t = Object.assign(document.createElement('span'), { className: 'cand-t', textContent: c.self ? 'Ảnh đang chỉnh' : c.near ? 'Giống ảnh đã học' : i === 0 && good ? 'Nên dùng' : fit ? 'Dùng được' : 'Bù ít màu' });
+    b.append(c.cv, t); b.setAttribute('aria-label', `Ảnh ${i + 1}: ${t.textContent}`);
+    if (c.self) b.append(Object.assign(document.createElement('span'), { className: 'cand-n', textContent: 'có ảnh Sau thì học thẳng' }));
     b.addEventListener('click', () => done(c)); return b;
   }));
   box.scrollLeft = 0;
   $('#cand-note').textContent = (good ? 'Chọn tấm bạn có ảnh Sau: cùng tấm đó, đã chỉnh đúng màu này.' : 'Các ảnh này bù được ít màu còn thiếu – vẫn chọn được, hoặc thử ảnh có màu khác.')
-    + (over ? ` Chỉ xem ${CAND_MAX} ảnh đầu.` : '') + (bad ? ` ${bad} ảnh không đọc được.` : '');
+    + (over ? ` Chỉ xem ${CAND_MAX} ảnh đầu.` : '') + (dup ? ` Đã bỏ ${dup} ảnh trùng.` : '') + (bad ? ` ${bad} ảnh không dùng được.` : '');
   $('#cand-cancel').onclick = () => done(null);
   $('#cand-more').onclick = () => { done(null); $('#cand-file').click(); };
   const c = await p; box.replaceChildren();
@@ -837,12 +846,12 @@ async function rankCandidates(files) {
 }
 /** Học lại xong: xem màu cũ / mới trên chính ảnh đang chỉnh. Chỉ thay khi bấm Dùng màu mới. */
 async function askNewLut(old, rgba, n) {
-  const px = curLutPx(); if (!px) return true;
+  const px = curLutPx(); if (!px) return 'na';   // không có gì để so
   paintPx($('#newlut-old'), px, px.w, px.h, old, 480); paintPx($('#newlut-new'), px, px.w, px.h, rgba, 480);
   $('#newlut-cap').textContent = `Mới · ${n} cặp`;
   const { p, done } = askSheet('#newlut-sheet');
   $('#newlut-keep').onclick = () => done(false); $('#newlut-use').onclick = () => done(true);
-  return (await p) === true;
+  return p;
 }
 async function onPairFile(file) {
   const f = $('#pair-file');
@@ -850,11 +859,14 @@ async function onPairFile(file) {
     busy(true, 'Đang đọc ảnh Trước…');
     try { pairBefore = await pairPixels(file); } catch (e) { toast('Không đọc được ảnh: ' + e.message, 3000); return; }
     finally { busy(false); thumbR.setImage(state.thumb, state.srcSRGB); }
+    pairBefore.sig = Fit.imageSig(pairBefore);
+    const like = canAddPair() && learnedLike(pairBefore.sig);
     f.dataset.step = 'after';
-    toast('Đã có ảnh Trước – giờ chọn ảnh SAU (đã chỉnh màu, cùng khung)', 12000, { label: 'Chọn ảnh Sau', run: () => f.click() });
+    toast((like ? 'Ảnh Trước này giống ảnh đã học nên ít thêm màu mới. Vẫn muốn dùng thì chọn ảnh SAU' : 'Đã có ảnh Trước – giờ chọn ảnh SAU') + ' (đã chỉnh màu, cùng khung)', 12000, { label: 'Chọn ảnh Sau', run: () => f.click() });
     return;
   }
   if (!pairBefore) return;
+  const full = state.full;
   busy(true, 'Đang học màu từ cặp ảnh…');
   try {
     const after = await pairPixels(file);
@@ -864,11 +876,11 @@ async function onPairFile(file) {
     if (off.ncc < 0.3) { toast('Hai ảnh không cùng khung – cần ảnh Trước và Sau của CÙNG một tấm', 4500); return; }
     await new Promise((r) => setTimeout(r, 20));
     const s = Fit.pairSamples(a, b, off);
-    if (s.n < 500) { toast('Cặp ảnh quá ít điểm dùng được (ảnh quá nhỏ hoặc cháy sáng)', 3500); return; }
+    if (s.n < Fit.PAIR_MIN) { toast('Cặp ảnh quá ít điểm dùng được (ảnh quá nhỏ hoặc cháy sáng)', 3500); return; }
     // tách 1/5 số điểm để đo sai lệch (không dùng để học)
     const acc = pairAcc && tempMatch && pairAcc.id === tempMatch.id ? { id: pairAcc.id, pairs: [...pairAcc.pairs] } : { id: null, pairs: [] };   // bản sao: giữ màu cũ thì các cặp cũ còn nguyên
     // mỗi cặp: 4/5 điểm để học, 1/5 để đo trên chính cặp đó
-    const P = { src: [], dst: [], tsrc: [], tdst: [] };
+    const P = { src: [], dst: [], tsrc: [], tdst: [], sig: pairBefore.sig };
     for (let i = 0; i < s.n; i++) {
       const T = i % 5 === 4, ps = T ? P.tsrc : P.src, pd = T ? P.tdst : P.dst;
       ps.push(s.src[3 * i], s.src[3 * i + 1], s.src[3 * i + 2]); pd.push(s.dst[3 * i], s.dst[3 * i + 1], s.dst[3 * i + 2]);
@@ -892,19 +904,26 @@ async function onPairFile(file) {
       }
       cross = sum / ks.length;
     }
-    if (acc.id) {   // thêm cặp: chỉ thay khi người dùng đồng ý
-      const full = state.full, old = lutCache.get(acc.id);
+    // thêm cặp: chỉ thay khi người dùng bấm Dùng màu mới. Thiếu gì để so (màu cũ, điểm ảnh) thì giữ màu cũ.
+    const valid = () => state.full === full && tempMatch?.id === acc.id && pairAcc?.id === acc.id;
+    if (acc.id) {
+      if (!valid()) return;
+      const old = lutCache.get(acc.id) || await pngPixels(tempMatch.png).catch(() => null);
       busy(false);
-      const use = !old || await askNewLut(old, rgba, acc.n);
-      if (state.full !== full || tempMatch?.id !== acc.id) return;
-      if (!use) { pairBefore = null; toast('Vẫn giữ màu cũ – cặp vừa thêm không được dùng', 4000, { label: 'Thêm cặp khác', run: openAddPair }); return; }
+      const use = old?.length === rgba.length ? await askNewLut(old, rgba, acc.n) : 'na';
+      if (!valid()) return;
+      if (use !== true) {
+        pairBefore = null;
+        toast(use === 'na' ? 'Chưa so được màu cũ và mới – vẫn giữ màu cũ' : 'Vẫn giữ màu cũ – cặp vừa thêm không được dùng', 4000, { label: 'Thêm cặp khác', run: openAddPair }); return;
+      }
     }
     const png = await pngURL(rgba, LUT_N * LUT_N, LUT_N);
+    if (acc.id ? !valid() : state.full !== full) return;
     const note = cross == null
       ? ` Học từ 1 cặp ảnh: khớp ảnh học ~${err.toFixed(1)}/255 – chưa kiểm tra trên cảnh khác (thêm cặp để kiểm).`
       : ` Học từ ${acc.n} cặp ảnh: khớp ảnh học ~${err.toFixed(1)}/255, thử trên cảnh không dùng để học ~${cross.toFixed(1)}/255${cross > 3 * err + 4 ? ' (lệch nhiều – nên thêm cặp có màu giống ảnh cần chỉnh)' : ''}.`;
     const grid = Fit.coverageGrid(cat(acc.pairs, 'src')), cov = covEncode(grid), uns = covEncode(fit.unsure, UNS_SCALE), risk = fit.risk ? covEncode(fit.risk, UNS_SCALE) : undefined;
-    if (acc.id && tempMatch?.id === acc.id) {   // thêm cặp: học lại, thay LUT của màu tạm
+    if (acc.id) {   // thêm cặp: học lại, thay LUT của màu tạm
       const l = state.looks.find((x) => x.id === acc.id);
       Object.assign(tempMatch, { png, note, pair: acc.n, cov, uns, risk });
       l.pairNote = note; l.cov = covDecode(cov); l.uns = covDecode(uns, UNS_SCALE); l.risk = risk && covDecode(risk, UNS_SCALE); l.pair = acc.n; lutCache.set(l.id, rgba);
