@@ -8,6 +8,20 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
 
+    /** Xin tần số quét cao nhất ở đúng độ phân giải đang dùng: nhiều máy khoá app lạ ở 60Hz dù màn hình 120Hz. */
+    private void useFastestScreen() {
+        try {
+            android.view.Display d = getWindowManager().getDefaultDisplay();
+            android.view.Display.Mode cur = d.getMode(), best = cur;
+            for (android.view.Display.Mode m : d.getSupportedModes()) {
+                if (m.getPhysicalWidth() == cur.getPhysicalWidth() && m.getPhysicalHeight() == cur.getPhysicalHeight() && m.getRefreshRate() > best.getRefreshRate()) best = m;
+            }
+            android.view.WindowManager.LayoutParams a = getWindow().getAttributes();
+            a.preferredDisplayModeId = best.getModeId();
+            getWindow().setAttributes(a);
+        } catch (Exception ignored) {}
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(StlNativePlugin.class);
@@ -16,6 +30,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(StlAiPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+        useFastestScreen();
         // Nút Quay lại: hỏi phần web trước (window.stlBack – vd. đang ở máy ảnh thì đóng bảng / ngăn kéo / về màn chỉnh);
         // web không xử lý thì mới thoát app như mặc định
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {

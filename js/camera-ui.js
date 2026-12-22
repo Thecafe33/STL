@@ -84,6 +84,26 @@ export function createCamera(deps) {
   // ảnh đang chờ cảm biến chụp xong: quá 250 ms thì nhắc giữ yên máy (vòng nút chụp + chữ)
   let pend = 0, holdT = 0, holdMax = 0, offThumb = null;
   const setThumb = (u) => { if (u && thumb) { thumb.style.backgroundImage = `url(${u})`; thumb.classList.add('has'); } };
+  const buzz = (k = 'tick') => { if (NC?.haptic) NC.haptic(k); else navigator.vibrate?.(k === 'lock' ? 25 : 8); };
+  const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /** Ảnh vừa chụp thu từ khung xem về ô ảnh nhỏ (chỉ biến đổi hình – chạy trên GPU, không chặn khung xem). */
+  function flyThumb(u) {
+    setThumb(u);
+    if (!u || calm() || !frame.animate) return;
+    root.querySelector('.cam-fly')?.remove();
+    const f = frame.getBoundingClientRect(), t = thumb.getBoundingClientRect(), el = document.createElement('i');
+    const side = Math.min(f.width, f.height), k = t.width / side, ix = (f.width - side) / 2, iy = (f.height - side) / 2;
+    el.className = 'cam-fly';
+    el.style.cssText = `left:${f.left}px;top:${f.top}px;width:${f.width}px;height:${f.height}px;background-image:url(${u})`;
+    root.append(el);
+    const dx = t.left + t.width / 2 - f.left - f.width / 2, dy = t.top + t.height / 2 - f.top - f.height / 2;
+    const an = el.animate([
+      { transform: 'none', clipPath: 'inset(0 round 28px)' },
+      { transform: `translate(${dx}px, ${dy}px) scale(${k})`, clipPath: `inset(${iy}px ${ix}px round ${16 / k}px)` },
+    ], { duration: 340, easing: 'cubic-bezier(0.3, 0.85, 0.25, 1)', fill: 'forwards' });
+    an.onfinish = an.oncancel = () => el.remove();
+    an.onfinish = () => { el.remove(); thumb.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.1)' }, { transform: 'scale(1)' }], { duration: 220, easing: 'ease-out' }); };
+  }
   function holdOn() {
     pend++; clearTimeout(holdT); clearTimeout(holdMax);
     holdT = setTimeout(() => { if (pend > 0) root.classList.add('cam-holding'); }, 250);
@@ -114,9 +134,11 @@ export function createCamera(deps) {
     root.innerHTML = `
       <div class="cam-top">
         <button class="cam-ic" data-a="close" aria-label="Đóng">${ICON.close}</button>
+        <div class="cam-cap">
         <button class="cam-ic" data-a="torch" aria-label="Đèn" aria-pressed="false" hidden>${ICON.torch}</button>
         <button class="cam-ic cam-txt" data-a="ratio" aria-label="Tỉ lệ khung"></button>
         <button class="cam-ic cam-txt" data-a="hdr" aria-label="HDR của máy (nhiều khung)" aria-pressed="false" hidden>HDR</button>
+        </div>
         <button class="cam-ic" data-a="more" aria-label="Thêm tuỳ chọn" aria-expanded="false">${ICON.more}</button>
       </div>
       <div class="cam-more" role="group" aria-label="Tuỳ chọn chụp" hidden>
@@ -198,6 +220,11 @@ export function createCamera(deps) {
     meter = root.querySelector('.cam-meter'); glCv = root.querySelector('.cam-gl');
     focusEl = root.querySelector('.cam-focus'); countEl = root.querySelector('.cam-count');
     root.addEventListener('click', onClick);
+    // chụp ngay khi ngón tay chạm nút, không đợi nhấc lên (nhanh hơn ~0,1 giây); click theo sau được bỏ qua
+    const sh = root.querySelector('.cam-shutter');
+    sh.addEventListener('pointerdown', (e) => { if (e.button) return; downShot = true; shutter(); });
+    for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => { if (downShot) setTimeout(() => { downShot = false; }, 60); });
+    initZoom();
     initFocus();
     root.querySelector('.cam-file').addEventListener('change', async (e) => {
       const f = e.target.files?.[0]; e.target.value = '';
@@ -225,11 +252,13 @@ export function createCamera(deps) {
     root.querySelector('.cam-more').hidden = !on;
     root.querySelector('[data-a="more"]').setAttribute('aria-expanded', String(on));
   }
+  let downShot = false;
   function onClick(e) {
     if (!e.target.closest('.cam-more, [data-a="more"]')) moreOpen(false);   // chạm ra ngoài: đóng bảng tuỳ chọn
     const b = e.target.closest('[data-a]');
     if (!b) return;
     const a = b.dataset.a;
+    if (a !== 'shot') buzz();
     if (a === 'more') { moreOpen(root.querySelector('.cam-more').hidden); return; }
     if (a === 'close') close();
     else if (a === 'ratio') { ratioI = (ratioI + 1) % RATIOS.length; save(); layout(); }
@@ -240,9 +269,9 @@ export function createCamera(deps) {
     else if (a === 'flip') { flip = !flip; syncBtns(); refresh(); }
     else if (a === 'guide') openSheet();
     else if (a === 'lenses') { moreOpen(false); openLenses(); }
-    else if (a === 'shot') shutter();
+    else if (a === 'shot') { if (downShot) downShot = false; else shutter(); }
     else if (a === 'timer') { timer = timer === 0 ? 3 : timer === 3 ? 10 : 0; save(); syncBtns(); deps.toast(timer ? `Hẹn giờ ${timer} giây` : 'Tắt hẹn giờ', 1200); }
-    else if (a === 'switch') { facing = facing === 'environment' ? 'user' : 'environment'; start(); }
+    else if (a === 'switch') { b.classList.toggle('turn'); facing = facing === 'environment' ? 'user' : 'environment'; start(); }
     else if (a === 'thumb') finish();
     else if (a === 'pose') { poseId = b.dataset.id || null; flip = false; save(); renderStrip(); refresh(); }
     else if (a === 'add') root.querySelector('.cam-file').click();
@@ -296,7 +325,6 @@ export function createCamera(deps) {
     root.querySelector('.cam-mode[data-d="tex"]').classList.toggle('act', texOn());
     root.querySelector('.cam-mode[data-d="mau"]').classList.toggle('act', !!lookId && lookId !== ICAM);
     root.querySelector('.cam-mode[data-d="dang"]').classList.toggle('act', !!cur());
-    thumb.classList.toggle('busy', origN > 0);
     frame.classList.toggle('no-grid', !grid);
     video.classList.toggle('mirror', facing === 'user');
     root.querySelector('[data-a="lenses"]').hidden = !NC;
@@ -372,13 +400,16 @@ export function createCamera(deps) {
   }
   async function startNative() {
     let st;
+    root.classList.add('swap');   // tối mờ trong lúc dựng camera, hiện dần khi có hình (không thấy khung đứng)
     try { st = await NC.start(facing, hdr); } catch (e) {
+      root.classList.remove('swap');
       deps.toast(/denied|cho phép/.test(e?.code + ' ' + e?.message) ? 'Chưa cho phép dùng camera – bật quyền camera cho STL trong Cài đặt' : 'Không mở được camera: ' + (e?.message || e), 4000);
       close(); return;
     }
     ncOn = true; ncLook = undefined;
+    clearTimeout(startNative.t); startNative.t = setTimeout(() => root.classList.remove('swap'), 140);
     offShut?.(); offShut = NC.onShutter ? NC.onShutter(() => holdOff()) : null;
-    offThumb?.(); offThumb = NC.onThumb ? NC.onThumb((u) => setThumb(u)) : null;
+    offThumb?.(); offThumb = NC.onThumb ? NC.onThumb((u) => (performance.now() - (shoot.at || -1e9) < 700 ? flyThumb(u) : setThumb(u))) : null;
     offMeter?.(); offMeter = NC.onMeter((med, hi, clip, p99) => { if (ncOn) { autoT.at = performance.now(); applyMeter(med, hi, clip, p99); } });
     caps = { torch: !!st.torch };
     hdrAvail = !!st.hdrAvail;
@@ -421,7 +452,7 @@ export function createCamera(deps) {
     for (const l of list) { rows += row(l, false); for (const p of l.physical || []) rows += row(p, true); }
     const zr = zoomCaps ? `<p class="pc-tip">Camera đang dùng phóng ${r1(zoomCaps.min)}x – ${r1(zoomCaps.max)}x. Máy tự chuyển ống góc rộng / chính / tele theo mức phóng; ống đã chụp ghi ở dòng dưới.</p>` : '';
     const sec = (v) => (Math.max(0, v || 0) / 1000).toFixed(2).replace('.', ',') + ' giây';
-    const tm = lastMs ? `<p class="pc-tip">Ảnh vừa chụp (${lastMs.w}×${lastMs.h}${lastMs.lens ? ' · ống ' + lastMs.lens : ''}${lastMs.iso ? ' · ISO ' + lastMs.iso : ''}${lastMs.expo > 0 ? ' · ' + (lastMs.expo < 0.5 ? '1/' + Math.round(1 / lastMs.expo) : r1(lastMs.expo)) + ' giây' : ''}): bấm tới lúc cảm biến chụp ${sec(lastMs.wait)} · nhận ảnh ${sec(lastMs.shot)} · chờ lượt ${sec(lastMs.queue)} · áp màu và lưu ${sec(lastMs.proc)}.</p>` : '';
+    const tm = lastMs ? `<p class="pc-tip">Ảnh vừa chụp (${lastMs.w}×${lastMs.h}${lastMs.lens ? ' · ống ' + lastMs.lens : ''}${lastMs.iso ? ' · ISO ' + lastMs.iso : ''}${lastMs.expo > 0 ? ' · ' + (lastMs.expo < 0.5 ? '1/' + Math.round(1 / lastMs.expo) : r1(lastMs.expo)) + ' giây' : ''}): bấm tới lúc cảm biến chụp ${sec(lastMs.wait)} · nhận ảnh ${sec(lastMs.shot)} · chờ lượt ${sec(lastMs.queue)} · áp màu và lưu ${sec(lastMs.proc)}${lastMs.enc != null ? ` (giải mã ${sec(lastMs.dec)}, GPU ${sec(lastMs.gpu)}, nén ${sec(lastMs.enc)}, ghi ${sec(lastMs.write)})` : ''}.${lastMs.fps ? ` Khung xem ${lastMs.fps} hình/giây.` : ''}</p>` : '';
     sheet.innerHTML = `<div class="cam-sheet-in"><div class="pc-head"><b>Ống kính máy cho STL dùng</b><button class="cam-ic" data-a="sheet-close" aria-label="Đóng">${ICON.close}</button></div><div class="pc-rows">${rows || '<p class="pc-tip">Không có thông tin.</p>'}${zr}${tm}<button class="cam-chip" data-a="lens-copy">Sao chép thông số</button></div></div>`;
     lensTxt = `STL ${deps.version || ''} · phóng ${JSON.stringify(zoomCaps)} · ${JSON.stringify(lastMs)}\n` + list.flatMap((l) => [l, ...(l.physical || [])]).map((l) => `#${l.id} ${l.facing} ${l.mm}mm ${l.mp}MP ${l.more || ''}`).join('\n');
     sheet.hidden = false;
@@ -437,9 +468,36 @@ export function createCamera(deps) {
     // có ống tele riêng: nút đúng tiêu cự của ống đó (ảnh quang học, không cắt số)
     const tl = zoomCaps.tele;
     const opts = [zoomCaps.min < 0.9 ? zoomCaps.min : null, 1, tl && tl < 2.6 ? null : 2, tl || (zoomCaps.max >= 5 ? 5 : zoomCaps.max >= 3 ? 3 : null), (tl || 5) * 2].filter((v) => v != null && v >= zoomCaps.min && v <= zoomCaps.max);
-    // đang ở mức phóng lẻ (chụm ngón) thì hiện luôn mức đó
-    if (!opts.some((v) => Math.abs(v - zoom) < 0.05)) { opts.push(zoom); opts.sort((a, b) => a - b); }
-    z.innerHTML = opts.map((v) => `<button data-a="zoom" data-z="${v}" class="${Math.abs(v - zoom) < 0.05 ? 'on' : ''}">${r1(v)}<small>×</small></button>`).join('');
+    // Các nấc đứng yên; đang ở mức lẻ (chụm / kéo) thì nấc ngay dưới nó hiện số thật – cả thanh không giãn ra co vào.
+    const key = opts.join();
+    if (z.dataset.k !== key) { z.dataset.k = key; z.innerHTML = '<i class="cam-zi"></i>' + opts.map((v) => `<button data-a="zoom" data-z="${v}"></button>`).join(''); }
+    let on = opts[0];
+    for (const v of opts) if (zoom >= v - 0.05) on = v;
+    for (const b of z.querySelectorAll('button')) {
+      const v = +b.dataset.z, me = v === on, t = `${r1(me ? zoom : v)}<small>×</small>`;
+      b.classList.toggle('on', me); b.setAttribute('aria-pressed', String(me));
+      if (b.innerHTML !== t) b.innerHTML = t;
+      if (me) z.style.setProperty('--zx', b.offsetLeft + 'px');
+    }
+    zStops = opts;
+  }
+  let zStops = [], zScrub = false;
+  /** Kéo ngang trên thanh phóng = phóng liên tục, rung nhẹ khi qua mỗi nấc. */
+  function initZoom() {
+    const z = root.querySelector('.cam-zoom'); let q = null;
+    z.addEventListener('pointerdown', (e) => { zScrub = false; if (zoomCaps) q = { x: e.clientX, z0: zoom, id: e.pointerId }; });
+    z.addEventListener('pointermove', (e) => {
+      if (!q || e.pointerId !== q.id) return;
+      const dx = e.clientX - q.x;
+      if (!zScrub) { if (Math.abs(dx) < 10) return; zScrub = true; zRun++; z.classList.add('scrub'); z.setPointerCapture?.(e.pointerId); }
+      const v = Math.max(zoomCaps.min, Math.min(zoomCaps.max, Math.round(q.z0 * 2 ** (dx / 64) * 10) / 10));
+      if (v === zoom) return;
+      if (zStops.some((s) => (zoom < s) !== (v < s))) buzz();
+      pinchZoom(v);
+    });
+    const up = () => { q = null; z.classList.remove('scrub'); };
+    z.addEventListener('pointerup', up); z.addEventListener('pointercancel', up);
+    z.addEventListener('click', (e) => { if (zScrub) { zScrub = false; e.stopPropagation(); } }, true);
   }
   // chụm 2 ngón: phóng liên tục; gửi lệnh tối đa 1 lần / khung hình, lệnh mới nhất thắng
   let zBusy = false, zNext = null;
@@ -451,11 +509,24 @@ export function createCamera(deps) {
     zBusy = false;
     if (zNext != null) { const n = zNext; zNext = null; pinchZoom(n); } else refresh();
   }
+  let zRun = 0;   // lệnh phóng mới nhất thắng
   async function setZoom(v) {
     if (ncOn) {
+      const from = zoom, run = ++zRun;
       zoom = v; renderZoom(); refresh();   // nút đổi ngay lúc chạm, không đợi máy
+      // lướt tới mức mới trong ~0,2 giây thay vì nhảy bụp (có ống tele riêng thì phải dựng lại camera: đi thẳng)
+      if (!zoomCaps?.tele && !calm() && Math.abs(Math.log(v / from)) > 0.1) {
+        const t0 = performance.now(), D = 220;
+        for (let t = 0; t < 1; ) {
+          await new Promise(requestAnimationFrame);
+          if (run !== zRun || !ncOn) return;
+          t = Math.min(1, (performance.now() - t0) / D);
+          if (t < 1) await NC.zoom(from * (v / from) ** (1 - (1 - t) ** 3));
+        }
+      }
+      if (run !== zRun || !ncOn) return;
       const r = await NC.zoom(v);
-      if (zoom === v && r?.zoom && Math.abs(r.zoom - v) > 0.05) { zoom = r.zoom; renderZoom(); refresh(); }
+      if (run === zRun && zoom === v && r?.zoom && Math.abs(r.zoom - v) > 0.05) { zoom = r.zoom; renderZoom(); refresh(); }
       return;
     }
     try { await track.applyConstraints({ advanced: [{ zoom: v }] }); zoom = v; } catch { /* bỏ qua */ }
@@ -606,10 +677,10 @@ export function createCamera(deps) {
     const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
     const evCap = () => caps.exposureCompensation && caps.exposureCompensation.max > caps.exposureCompensation.min ? caps.exposureCompensation : null;
     frame.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('button')) return;
+      if (e.target.closest('button, .cam-zoom')) return;
       if (drawer && drawer !== 'adv') { setDrawer(null); return; }
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (pts.size === 2 && zoomCaps) { clearTimeout(longT); p0 = null; drag = false; pinch = { d0: Math.max(20, dist()), z0: zoom }; return; }
+      if (pts.size === 2 && zoomCaps) { zRun++; clearTimeout(longT); p0 = null; drag = false; pinch = { d0: Math.max(20, dist()), z0: zoom }; return; }
       if (!e.isPrimary) return;
       p0 = { x: e.clientX, y: e.clientY, t: performance.now() }; drag = false; ev0 = af.ev;
       clearTimeout(longT);
@@ -672,7 +743,7 @@ export function createCamera(deps) {
     af.lock = lock; af.ev = 0;
     focusEl.classList.remove('go'); void focusEl.offsetWidth; focusEl.classList.add('go');
     showFocus();
-    navigator.vibrate?.(lock ? 25 : 8);
+    buzz(lock ? 'lock' : 'tick');
     if (ncOn) { const pt = toVideo(cx, cy); NC.focus(pt.x, pt.y, lock); setEv(0); return; }
     const fm = caps.focusMode || [], em = caps.exposureMode || [], pt = toVideo(cx, cy);
     const c = {};
@@ -711,12 +782,12 @@ export function createCamera(deps) {
     if (!timer) { shoot(); return; }
     let n = timer;
     countEl.hidden = false; countEl.textContent = n;
-    navigator.vibrate?.(10);
+    buzz();
     countT = setInterval(() => {
       n--;
       if (n <= 0) { clearInterval(countT); countT = 0; countEl.hidden = true; syncCount(); shoot(); return; }
       countEl.textContent = n; countEl.classList.remove('tick'); void countEl.offsetWidth; countEl.classList.add('tick');
-      if (n <= 3) navigator.vibrate?.(10);
+      if (n <= 3) buzz();
     }, 1000);
     syncCount();
   }
@@ -733,7 +804,10 @@ export function createCamera(deps) {
   async function shoot() {
     if ((!track && !ncOn) || shooting) return;
     shooting = true;
-    root.classList.add('flash'); setTimeout(() => root.classList.remove('flash'), 180);
+    // màn trập: khung xem nháy tối rất ngắn, nút nén lại rồi bật ra
+    root.classList.remove('flash'); void root.offsetWidth; root.classList.add('flash');
+    clearTimeout(shoot.t); shoot.t = setTimeout(() => root.classList.remove('flash'), 420);
+    shoot.at = performance.now();
     if (ncOn && NC.shoot) return shootNative();
     holdOn();
     try {
@@ -802,10 +876,10 @@ export function createCamera(deps) {
     const stamp = `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`;
     const name = `STL_${stamp}${lookId ? '_' + lookId.replace(/[^\w.-]/g, '') : ''}.jpg`;
     // chụp liên tiếp được ngay: Android xếp hàng xử lý, không cần chờ ảnh trước lưu xong
-    setTimeout(() => { shooting = false; }, 350);
+    setTimeout(() => { shooting = false; }, 90);
     holdOn();
     const mt = [shotMeta(false), shotMeta(true)], meta = (ext) => mt[+ext];   // thông số lúc bấm, không phải lúc lưu xong
-    // Ảnh nhỏ hiện ngay lúc bấm (setThumb từ khung đang thấy); vòng quanh ảnh nhỏ chạy tới khi ảnh đủ cỡ đã vào máy.
+    // Ảnh nhỏ bay về góc ngay lúc bấm (flyThumb từ khung đang thấy); lưu chạy ngầm, chỉ lên tiếng khi lỗi.
     // Đếm từ lúc bấm: chạm vào ảnh nhỏ / đóng máy ảnh ngay sau khi chụp vẫn mở đủ ảnh trong trình sửa.
     const S = shots, M = metas; origN++; syncBtns();
     const job = NC.shoot({ aspect: frame.clientWidth / frame.clientHeight, mirror: facing === 'user', name, apply: tuned() });
@@ -815,7 +889,7 @@ export function createCamera(deps) {
         const r = await job;
         if (!r.saved && r.out) await deps.save(r.out, name);
         lastMs = r.ms;
-        if (origN === 1) setThumb(r.thumb);   // còn ảnh chụp sau đó thì giữ ảnh nhỏ mới hơn
+        if (origN === 1 && !thumb.style.backgroundImage) setThumb(r.thumb);   // máy không chép được khung xem lúc bấm
         try { const b = await r.orig(); S.push(new File([b], `STL_${stamp}_goc.jpg`, { type: 'image/jpeg', lastModified: Date.now() })); M.push(meta(!!r.ext)); }
         catch (e) { console.warn('đọc bản gốc', e); }
       } catch (e) { holdOff(true); deps.toast('Chụp lỗi: ' + (e?.message || e), 3000); }

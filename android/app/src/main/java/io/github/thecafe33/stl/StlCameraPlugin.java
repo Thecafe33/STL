@@ -169,6 +169,11 @@ public class StlCameraPlugin extends Plugin {
         else call.reject("Chưa cho phép dùng camera", "denied");
     }
 
+    // khung xem 60 hình/giây khi đủ sáng; cảnh tối về 30 để cảm biến được phơi lâu, ảnh chụp không nhiễu thêm
+    private Range<Integer> fps30 = null, fps60 = null;
+    private volatile boolean fast = false;
+    private volatile long fastAt = 0;
+
     private void doStart(PluginCall call) {
         front = "user".equals(call.getString("facing", "environment"));
         wantHdr = Boolean.TRUE.equals(call.getBoolean("hdr", false));
@@ -272,7 +277,12 @@ public class StlCameraPlugin extends Plugin {
         afState = -1;
         expNs = 0;
         // giới hạn thời gian phơi sáng (khung hình/giây tối thiểu cao) để cảnh động / tay rung không nhoè – áp cho cả khung xem lẫn ảnh chụp
-        Range<Integer> fps = extMode < 0 ? fastFps(base) : null;
+        Range<Integer> fps = extMode < 0 ? fastFps(base, 30) : null;
+        fps30 = fps;
+        fps60 = extMode < 0 ? fastFps(base, 60) : null;
+        if (fps60 != null && fps60.getUpper() < 50) fps60 = null;
+        fast = false;
+        fastAt = SystemClock.elapsedRealtime();
         final boolean ois = extMode < 0 && hasOis(base);   // chống rung quang (ống chính, tele): bật hẳn, không trông vào mặc định của máy
         Preview.Builder pb = new Preview.Builder().setResolutionSelector(ratio43).setTargetRotation(rot);
         if (extMode < 0) {
@@ -286,6 +296,8 @@ public class StlCameraPlugin extends Plugin {
                     if (af != null) afState = af;
                     Long et = tr.get(CaptureResult.SENSOR_EXPOSURE_TIME);
                     if (et != null) expNs = et;
+                    Integer is = tr.get(CaptureResult.SENSOR_SENSITIVITY);
+                    if (et != null && is != null) tuneFps(et, is);
                 }
             });
         }
@@ -351,7 +363,7 @@ public class StlCameraPlugin extends Plugin {
      * quá ~1/30 giây (mặc định nhiều máy cho tới 1/7–1/15 giây trong nhà → người đi lại / tay rung là nhoè). null = để mặc định.
      */
     @OptIn(markerClass = ExperimentalCamera2Interop.class)
-    private Range<Integer> fastFps(CameraSelector sel) {
+    private Range<Integer> fastFps(CameraSelector sel, int top) {
         try {
             List<CameraInfo> l = sel.filter(provider.getAvailableCameraInfos());
             if (l.isEmpty()) return null;
@@ -359,13 +371,35 @@ public class StlCameraPlugin extends Plugin {
             if (rs == null) return null;
             Range<Integer> best = null;
             for (Range<Integer> r : rs) {
-                if (r.getUpper() > 30 || r.getLower() < 20) continue;
-                if (best == null || r.getLower() > best.getLower() || (r.getLower().equals(best.getLower()) && r.getUpper() > best.getUpper())) best = r;
+                // mức dưới 20–30: cảnh tối vẫn được phơi tới 1/30 giây như cũ (không lấy dải khoá cứng 60–60, ảnh tối sẽ nhiễu)
+                if (r.getUpper() > top || r.getLower() < 20 || r.getLower() > 30) continue;
+                if (best == null || r.getUpper() > best.getUpper() || (r.getUpper().equals(best.getUpper()) && r.getLower() > best.getLower())) best = r;
             }
             return best;
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** Đủ sáng để phơi 1/60 giây mà ISO vẫn thấp thì cho khung xem chạy 60 hình/giây; thiếu sáng thì về 30. Có khoảng đệm để không nhảy qua lại. */
+    @OptIn(markerClass = ExperimentalCamera2Interop.class)
+    private void tuneFps(long ns, int iso) {
+        if (fps30 == null || fps60 == null) return;
+        long now = SystemClock.elapsedRealtime();
+        if (now - fastAt < 1500 || inFlight.get() > 0) return;   // không đổi nhịp khi đang chụp
+        double at60 = iso * (ns / 16_700_000.0);   // ISO cần có nếu phơi 1/60 giây
+        boolean want = fast ? at60 < 500 : at60 < 320;
+        if (want == fast) return;
+        fast = want;
+        fastAt = now;
+        final Camera c = camera;
+        getActivity().runOnUiThread(() -> {
+            if (c == null || c != camera) return;
+            try {
+                androidx.camera.camera2.interop.Camera2CameraControl.from(c.getCameraControl()).setCaptureRequestOptions(
+                    new androidx.camera.camera2.interop.CaptureRequestOptions.Builder().setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, want ? fps60 : fps30).build());
+            } catch (Exception ignored) {}
+        });
     }
 
     @OptIn(markerClass = ExperimentalCamera2Interop.class)
@@ -822,8 +856,8 @@ public class StlCameraPlugin extends Plugin {
         prm[17] = ext ? 0f : 1f;   // 1 = để process() đặt theo ISO của ảnh
         final byte[] lb = lutBytes;
         final int ln = lutN;
-        if (capExec == null) capExec = Executors.newSingleThreadExecutor();
-        if (proc == null) proc = Executors.newSingleThreadExecutor();
+        if (capExec == null) capExec = fastThread("stl-cap");
+        if (proc == null) proc = fastThread("stl-proc");
         final ImageCapture cap = capture;
         final int rot0 = displayRotation();
         final long t0 = SystemClock.elapsedRealtime();
@@ -837,6 +871,7 @@ public class StlCameraPlugin extends Plugin {
         final double zoomK = (zs != null ? zs.getZoomRatio() : 1) * (onTele ? teleK : 1);   // mức phóng lúc bấm, so với ống chính
         inFlight.incrementAndGet();
         final java.util.concurrent.atomic.AtomicReference<float[]> seen = new java.util.concurrent.atomic.AtomicReference<>();   // độ sáng khung xem lúc bấm
+        buzz("shot");
         quickThumb(r, seen);
         Runnable fire = () -> {
             cap.setTargetRotation(rot0);
@@ -923,16 +958,25 @@ public class StlCameraPlugin extends Plugin {
         getActivity().runOnUiThread(() -> {
             try {
                 android.graphics.Rect q = new android.graphics.Rect(x, y, Math.min(v.getWidth(), x + w), Math.min(v.getHeight(), y + h));
-                float k = 160f / Math.max(w, h);
+                float k = 640f / Math.max(w, h);
+                if (thumbExec == null) thumbExec = fastThread("stl-thumb");
+                final ExecutorService te = thumbExec;
                 final Bitmap b = Bitmap.createBitmap(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)), Bitmap.Config.ARGB_8888);
                 android.view.PixelCopy.request(v, q, b, res -> {
-                    if (res == android.view.PixelCopy.SUCCESS) {
-                        seen.set(cells(b));
-                        JSObject o = new JSObject();
-                        o.put("thumb", jpegUrl(b));
-                        notifyListeners("thumb", o);
+                    if (res != android.view.PixelCopy.SUCCESS) {
+                        b.recycle();
+                        return;
                     }
-                    b.recycle();
+                    te.execute(() -> {
+                        try {
+                            seen.set(cells(b));
+                            JSObject o = new JSObject();
+                            o.put("thumb", jpegUrl(b));
+                            notifyListeners("thumb", o);
+                        } finally {
+                            b.recycle();
+                        }
+                    });
                 }, new Handler(Looper.getMainLooper()));
             } catch (Exception ignored) {}
         });
@@ -941,6 +985,36 @@ public class StlCameraPlugin extends Plugin {
     // làm nét + đường sáng tối cho lượt vẽ ảnh chụp đang chạy (chỉ đụng tới từ luồng "proc")
     private float photoSharp = 0f;
     private float[] photoTone = null;
+
+    private ExecutorService saveExec, thumbExec;   // nén + ghi ảnh đã áp màu (chạy gối đầu với ảnh kế tiếp) · ảnh nhỏ lúc bấm
+    private final java.util.concurrent.Semaphore room = new java.util.concurrent.Semaphore(2);   // tối đa 2 ảnh đủ cỡ nằm trong bộ nhớ
+
+    /** Luồng xử lý ảnh ưu tiên ngang luồng hiển thị: hệ thống xếp vào nhân mạnh thay vì nhân tiết kiệm pin. */
+    private static ExecutorService fastThread(String name) {
+        return Executors.newSingleThreadExecutor((job) -> new Thread(() -> {
+            try {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
+            } catch (Exception ignored) {}
+            job.run();
+        }, name));
+    }
+
+    /** Rung phản hồi theo kiểu của hệ thống (không cần quyền rung): "shot" lúc chụp, còn lại là nấc nhẹ. */
+    @PluginMethod
+    public void haptic(PluginCall call) {
+        buzz(call.getString("k", "tick"));
+        call.resolve();
+    }
+
+    private void buzz(String k) {
+        getActivity().runOnUiThread(() -> {
+            try {
+                int c = "shot".equals(k) ? (Build.VERSION.SDK_INT >= 30 ? android.view.HapticFeedbackConstants.CONFIRM : android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                    : "lock".equals(k) ? android.view.HapticFeedbackConstants.LONG_PRESS : android.view.HapticFeedbackConstants.CLOCK_TICK;
+                getBridge().getWebView().performHapticFeedback(c);
+            } catch (Exception ignored) {}
+        });
+    }
 
     private static final int CW = 36, CH = 48;
 
@@ -1083,7 +1157,9 @@ public class StlCameraPlugin extends Plugin {
     }
 
     private void process(PluginCall call, byte[] jpg, int rot, double aspect, boolean mir, boolean apply, String name, float[] prm, byte[] lb, int ln, boolean ext, long[] tm, float[] seen) {
+        room.acquireUninterruptibly();
         final long tp = SystemClock.elapsedRealtime();
+        boolean handed = false;
         Future<?> origJob = null;
         Bitmap src = null, up = null, out = null;
         try {
@@ -1131,6 +1207,7 @@ public class StlCameraPlugin extends Plugin {
             cv.drawBitmap(src, m, null);
             src.recycle();
             src = null;
+            final long tDec = SystemClock.elapsedRealtime();
 
             File dir = new File(getContext().getCacheDir(), "cam");
             if (!dir.exists()) dir.mkdirs();
@@ -1169,7 +1246,7 @@ public class StlCameraPlugin extends Plugin {
             } else if (run) {
                 // nén bản gốc ở luồng khác trong lúc áp màu (cả hai chỉ đọc "up")
                 final Bitmap base = up;
-                if (encExec == null) encExec = Executors.newSingleThreadExecutor();
+                if (encExec == null) encExec = fastThread("stl-orig");
                 origJob = encExec.submit(() -> {
                     try (FileOutputStream fo = new FileOutputStream(origF)) {
                         base.compress(Bitmap.CompressFormat.JPEG, 95, fo);
@@ -1194,11 +1271,47 @@ public class StlCameraPlugin extends Plugin {
                 }
                 if (g != null) out = g;   // "up" còn đang được nén: giải phóng ở cuối
             }
+            final long tGpu = SystemClock.elapsedRealtime();
+            // nén và ghi ở luồng khác: ảnh kế tiếp được xử lý ngay, bấm liên tiếp không phải xếp hàng
+            final Bitmap fUp = up, fOut = out;
+            final Future<?> fOrig = origJob;
+            final int fIso = iso, fLens = lens;
+            final double fExpo = expo;
+            if (saveExec == null) saveExec = fastThread("stl-save");
+            saveExec.execute(() -> store(call, fOut, fUp, fOrig, origF, dir, t, name, apply, whole, res, new long[] { tm[0], tm[1], tm[2], tp, tDec, tGpu }, fIso, fLens, fExpo));
+            handed = true;
+        } catch (OutOfMemoryError e) {
+            call.reject("Không đủ bộ nhớ để xử lý ảnh");
+        } catch (Exception e) {
+            call.reject("Lưu ảnh lỗi: " + e.getMessage());
+        } finally {
+            if (src != null) src.recycle();
+            if (!handed) {
+                // lỗi giữa chừng: không giải phóng ảnh khi luồng nén còn đang đọc
+                if (origJob != null) {
+                    try {
+                        origJob.get();
+                    } catch (Exception ignored) {}
+                }
+                if (up != null && up != out) up.recycle();
+                if (out != null) out.recycle();
+                room.release();
+            }
+            if (capture == null && inFlight.get() <= 0) gpuRelease();   // camera đã đóng: không giữ GPU
+        }
+    }
+
+    /** Khâu cuối của một ảnh: nén JPEG, ghi vào Thư viện, báo phần web. Chạy ở luồng "stl-save". */
+    private void store(PluginCall call, Bitmap out, Bitmap up, Future<?> origJob, File origF, File dir, long t, String name, boolean apply, boolean whole, JSObject res, long[] tm, int iso, int lens, double expo) {
+        final long tp = tm[3], tDec = tm[4], tGpu = tm[5], ts = SystemClock.elapsedRealtime();
+        try {
             byte[] enc;
+            long tEnc;
             {
                 ByteArrayOutputStream bs = new ByteArrayOutputStream(1 << 22);
                 out.compress(Bitmap.CompressFormat.JPEG, 95, bs);
                 enc = bs.toByteArray();
+                tEnc = SystemClock.elapsedRealtime();
                 if (origJob == null && !whole) {
                     try (FileOutputStream fo = new FileOutputStream(origF)) {
                         fo.write(enc);
@@ -1245,6 +1358,11 @@ public class StlCameraPlugin extends Plugin {
             ms.put("shot", tm[2] - tm[1]);
             ms.put("queue", tp - tm[2]);
             ms.put("proc", te - tp);
+            ms.put("dec", tDec - tp);   // giải mã + xoay
+            ms.put("gpu", tGpu - tDec);
+            ms.put("enc", tEnc - ts);
+            ms.put("write", te - tEnc);
+            ms.put("fps", fast ? 60 : 30);
             ms.put("iso", iso);
             ms.put("expo", expo);
             ms.put("lens", lens < 0 ? "" : LENS_TEN[lens]);
@@ -1257,16 +1375,15 @@ public class StlCameraPlugin extends Plugin {
         } catch (Exception e) {
             call.reject("Lưu ảnh lỗi: " + e.getMessage());
         } finally {
-            // không giải phóng ảnh khi luồng nén còn đang đọc
+            // không giải phóng ảnh khi luồng nén bản gốc còn đang đọc
             if (origJob != null) {
                 try {
                     origJob.get();
                 } catch (Exception ignored) {}
             }
-            if (src != null) src.recycle();
-            if (up != null && up != out) up.recycle();
-            if (out != null) out.recycle();
-            if (capture == null && inFlight.get() <= 0) gpuRelease();   // camera đã đóng: không giữ GPU
+            if (up != out) up.recycle();
+            out.recycle();
+            room.release();
         }
     }
 
@@ -1282,7 +1399,7 @@ public class StlCameraPlugin extends Plugin {
     private int gProg = 0;
 
     private void warmGpu() {
-        if (proc == null) proc = Executors.newSingleThreadExecutor();
+        if (proc == null) proc = fastThread("stl-proc");
         proc.execute(() -> {
             try {
                 if (!gpuInit()) gpuRelease();

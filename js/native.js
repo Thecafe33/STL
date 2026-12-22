@@ -148,6 +148,8 @@ export const nativeCam = isNative ? {
   onShutter(cb) { const h = cap.addListener('StlCamera', 'shutter', () => cb()); return () => h.remove(); },
   /** Ảnh nhỏ của khung đang thấy, có ngay lúc bấm chụp (trước khi ảnh đủ cỡ xử lý xong): cb(dataURL). */
   onThumb(cb) { const h = cap.addListener('StlCamera', 'thumb', (d) => cb(d?.thumb)); return () => h.remove(); },
+  /** Rung phản hồi của hệ thống: 'tick' nấc nhẹ · 'lock' giữ lâu. (Lúc chụp Android tự rung.) */
+  haptic: (k = 'tick') => { cam('haptic', { k }).catch(() => {}); },
   zoom: (v) => cam('zoom', { v }).catch(() => ({})),
   ev: (v) => cam('ev', { v }).catch(() => {}),
   torch: (on) => cam('torch', { on }).catch(() => {}),

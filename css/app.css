@@ -677,7 +677,6 @@ body.cam-open { overflow: hidden; }
 .cam-shutter i { display: block; width: 100%; height: 100%; border-radius: 50%; background: #fff; transition: transform 0.12s; }
 .cam-shutter:active i { transform: scale(0.9); }
 .cam-big { justify-self: end; width: 50px; height: 50px; }
-.cam.flash .cam-frame::after { content: ''; position: absolute; inset: 0; background: #fff; opacity: 0.6; }
 .cam-sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; padding: 0 10px calc(env(safe-area-inset-bottom, 0px) + 10px); }
 .cam-sheet-in { max-height: 52vh; overflow-y: auto; padding: 10px 12px 8px; border-radius: 22px; background: rgba(22, 22, 26, 0.78);
   -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); border: 1px solid rgba(255, 255, 255, 0.14); font-size: 13px; }
@@ -1003,10 +1002,6 @@ body.cam-open .toast { z-index: 1000; bottom: auto; top: calc(max(12px, env(safe
 .cam-shoot .cam-big svg { width: 27px; height: 27px; }
 .cam-thumb:not(.has) { background-color: rgba(255, 255, 255, 0.12); box-shadow: none; }
 .cam-thumb.has { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9); }
-/* ảnh đang lưu: cung trắng chạy quanh ảnh nhỏ – không cần thông báo chữ */
-.cam-thumb.busy { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25); }
-.cam-thumb.busy::after { content: ''; position: absolute; inset: -2px; border-radius: 50%; border: 2px solid transparent; border-top-color: #fff; border-right-color: #fff; animation: cam-save 0.8s linear infinite; }
-@keyframes cam-save { to { transform: rotate(360deg); } }
 .cam-zoom { gap: 0; padding: 4px; bottom: calc(var(--cover, 0px) + 12px); background: rgba(0, 0, 0, 0.42); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .cam-zoom button { min-width: 44px; height: 36px; font-size: 13px; }
 .cam-zoom button.on { background: #fff; color: #111; box-shadow: none; }
@@ -1019,6 +1014,54 @@ body.cam-open .toast { z-index: 1000; bottom: auto; top: calc(max(12px, env(safe
 @media (max-width: 380px) { .cam-shoot { padding: 0 26px; } .cam-modes { padding: 0 4px; } }
 @media (max-height: 700px) { .cam-shutter { width: 70px; height: 70px; padding: 6px; } .cam-shoot .cam-thumb, .cam-shoot .cam-big { width: 48px; height: 48px; } .cam-mode { height: 48px; gap: 3px; } }
 @media (pointer: coarse) { .cam-top .cam-ic::after { inset: 0 -4px; } }
+
+/* ---------- máy ảnh: chuyển động + khối ----------
+   Lò xo cho mọi thứ chạm vào; chỉ biến đổi transform / opacity nên chạy đủ 120Hz. */
+.cam { --sp: linear(0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%, 0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1); }
+/* khung ảnh bo góc: khung xem Android nằm sau trang nên góc được che bằng bóng đặc quanh khung */
+.cam-frame { border-radius: 28px; box-shadow: 0 0 0 40px #000; }
+@supports (corner-shape: squircle) { .cam-frame { border-radius: 44px; corner-shape: squircle; } }
+.cam-frame::before { content: ''; position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.26s ease-out; }
+.cam.swap .cam-frame::before { opacity: 1; transition-duration: 0.09s; }
+.cam.flash .cam-frame::after { content: ''; position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; animation: cam-blink 0.16s ease-out; }
+@keyframes cam-blink { 0% { opacity: 0.75; } 100% { opacity: 0; } }
+.cam-fly { position: absolute; z-index: 4; background: center / cover no-repeat; pointer-events: none; will-change: transform, clip-path; }
+/* nút chụp: chạm là nén, bật lại bằng lò xo */
+.cam-shutter { box-shadow: inset 0 0 0 3px #fff; padding: 6px; transition: transform 0.5s var(--sp); }
+.cam-shutter i { transition: transform 0.5s var(--sp), border-radius 0.25s; }
+.cam-shutter:active i { transform: scale(0.84); transition-duration: 0.07s; transition-timing-function: ease-out; }
+.cam.flash .cam-shutter i { animation: cam-press 0.42s var(--sp); }
+@keyframes cam-press { 0% { transform: scale(0.8); } 100% { transform: scale(1); } }
+.cam-shoot .cam-thumb { border-radius: 16px; }
+.cam-thumb.has { box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.85); }
+.cam-thumb, .cam-shoot .cam-big, .cam-mode, .cam-top .cam-ic { transition: transform 0.45s var(--sp), background 0.2s, color 0.2s; }
+.cam-thumb:active, .cam-shoot .cam-big:active, .cam-mode:active { transform: scale(0.9); transition-duration: 0.08s; }
+.cam-shoot .cam-big svg { transition: transform 0.6s var(--sp); }
+.cam-shoot .cam-big.turn svg { transform: rotate(180deg); }
+/* thanh trên: ba lựa chọn hay dùng gom một viên, đóng và thêm đứng hai bên */
+.cam-cap { display: flex; border-radius: 24px; background: rgba(255, 255, 255, 0.11); }
+.cam-over .cam-cap, .cam-over .cam-top > .cam-ic { background: rgba(0, 0, 0, 0.38); }
+.cam-cap .cam-ic { width: 56px; }
+.cam-cap .cam-txt { min-width: 60px; }
+.cam-top .cam-ic[aria-pressed="true"], .cam-top .cam-ic[aria-expanded="true"] { background: #fff padding-box; border: 5px solid transparent; padding: 0 5px; box-shadow: none; }
+/* hàng công cụ: một thanh nổi, mục đang mở sáng lên */
+.cam-modes { width: calc(100% - 28px); padding: 4px; border-radius: 30px; background: rgba(255, 255, 255, 0.09); }
+.cam-over .cam-modes { background: rgba(0, 0, 0, 0.38); }
+.cam-mode { border-radius: 26px; gap: 4px; }
+.cam-mode[aria-pressed="true"]::before { top: 0; bottom: 0; left: 0; width: 100%; height: auto; margin: 0; border-radius: 26px; background: rgba(255, 255, 255, 0.18); animation: cam-in 0.4s var(--sp); }
+@keyframes cam-in { from { transform: scale(0.7); opacity: 0; } }
+/* thanh phóng: nền trắng trượt theo mức đang chọn */
+.cam-zoom { touch-action: none; transition: opacity 0.2s, transform 0.45s var(--sp); }
+.cam-zoom.scrub { transform: translateX(-50%) scale(1.08); }
+.cam-zoom button { position: relative; width: 46px; min-width: 46px; padding: 0; background: none; font-variant-numeric: tabular-nums; transition: color 0.15s; }
+.cam-zoom button.on { background: none; }
+.cam-zi { position: absolute; left: 0; top: 4px; width: 46px; height: 36px; border-radius: 18px; background: #fff; transform: translateX(var(--zx, 4px)); transition: transform 0.42s cubic-bezier(0.3, 1.25, 0.4, 1); }
+.cam-dz { transition: grid-template-rows 0.34s cubic-bezier(0.2, 0.9, 0.2, 1); }
+.cam-more:not([hidden]) { transform-origin: calc(100% - 24px) 0; animation: cam-pop 0.36s cubic-bezier(0.2, 1.2, 0.3, 1); }
+@keyframes cam-pop { from { opacity: 0; transform: scale(0.8); } }
+.cam-sheet:not([hidden]) .cam-sheet-in { animation: cam-up 0.36s cubic-bezier(0.2, 0.9, 0.2, 1); }
+@keyframes cam-up { from { transform: translateY(40%); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .cam *, .cam *::before { transition-duration: 0.01s !important; animation-duration: 0.01s !important; } }
 
 /* ngăn kéo: thẻ nổi thẳng trên ảnh, chỉ có bóng tối dần từ dưới lên cho dễ đọc
    (khung xem Android nằm sau trang nên kính mờ không làm mờ được ảnh, hộp chỉ còn là mảng xám đặc) */
