@@ -700,7 +700,8 @@ public class StlCameraPlugin extends Plugin {
         if (camera != null) camera.getCameraControl().setZoomRatio(onTele ? Math.max(1f, v / teleK) : v);
         JSObject r = new JSObject();
         ZoomState z = camera != null ? camera.getCameraInfo().getZoomState().getValue() : null;
-        if (z != null) r.put("zoom", onTele ? Math.max(teleK, v) : z.getZoomRatio());
+        // trả mức vừa đặt (trong dải máy cho phép): z.getZoomRatio() lúc này còn là mức cũ, máy cập nhật sau một nhịp
+        if (z != null) r.put("zoom", onTele ? Math.max(teleK, v) : Math.max(z.getMinZoomRatio(), Math.min(z.getMaxZoomRatio(), v)));
         call.resolve(r);
     }
 

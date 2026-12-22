@@ -452,7 +452,12 @@ export function createCamera(deps) {
     if (zNext != null) { const n = zNext; zNext = null; pinchZoom(n); } else refresh();
   }
   async function setZoom(v) {
-    if (ncOn) { const r = await NC.zoom(v); zoom = r?.zoom || v; renderZoom(); refresh(); return; }
+    if (ncOn) {
+      zoom = v; renderZoom(); refresh();   // nút đổi ngay lúc chạm, không đợi máy
+      const r = await NC.zoom(v);
+      if (zoom === v && r?.zoom && Math.abs(r.zoom - v) > 0.05) { zoom = r.zoom; renderZoom(); refresh(); }
+      return;
+    }
     try { await track.applyConstraints({ advanced: [{ zoom: v }] }); zoom = v; } catch { /* bỏ qua */ }
     renderZoom(); refresh();
   }
