@@ -146,6 +146,8 @@ export const nativeCam = isNative ? {
   onMeter(cb) { const h = cap.addListener('StlCamera', 'meter', (d) => cb(d?.med, d?.hi, d?.clip, d?.p99)); return () => h.remove(); },
   /** Máy đã nhận xong ảnh chụp (cảm biến chụp xong – từ lúc này rời máy không làm nhoè ảnh). */
   onShutter(cb) { const h = cap.addListener('StlCamera', 'shutter', () => cb()); return () => h.remove(); },
+  /** Ảnh nhỏ của khung đang thấy, có ngay lúc bấm chụp (trước khi ảnh đủ cỡ xử lý xong): cb(dataURL). */
+  onThumb(cb) { const h = cap.addListener('StlCamera', 'thumb', (d) => cb(d?.thumb)); return () => h.remove(); },
   zoom: (v) => cam('zoom', { v }).catch(() => ({})),
   ev: (v) => cam('ev', { v }).catch(() => {}),
   torch: (on) => cam('torch', { on }).catch(() => {}),

@@ -36,6 +36,7 @@ vec3 baseTone(vec3 c, float k) {
   float L = luma(c);
   float Lb = 1.0 - pow(max(1.0 - L, 0.0), 1.0 + 0.3 * k);
   Lb += (Lb * Lb * (3.0 - 2.0 * Lb) - Lb) * 0.22 * k;
+  Lb = mix(Lb, L, 0.7 * smoothstep(0.62, 0.95, L));   // vùng sáng: gần như giữ nguyên, tường / túi trắng không bạc mất nét
   c *= Lb / max(L, 1e-4);
   float L2 = luma(c), ch = max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b);
   // vùng tối không tăng độ tươi (nhiễu màu của cảm biến nằm ở đó); màu gần trung tính (trắng, xám hơi ám) cũng không – kẻo ám vàng
