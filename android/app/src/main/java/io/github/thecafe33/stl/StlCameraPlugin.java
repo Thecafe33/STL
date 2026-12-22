@@ -1055,7 +1055,7 @@ public class StlCameraPlugin extends Plugin {
             aa += (a[i] - ma) * (a[i] - ma);
             bb += (b[i] - mb) * (b[i] - mb);
         }
-        if (ab < 0.85 * Math.sqrt(aa * bb) || aa < 1e-6 * n) return null;
+        if (ab < 0.85 * Math.sqrt(aa * bb) || aa < 1e-4 * n || bb < 1e-4 * n) return null;   // gần như một màu (che ống kính, tường trơn): không đủ căn cứ
         float[] p = a.clone(), q = b.clone();
         java.util.Arrays.sort(p);
         java.util.Arrays.sort(q);
@@ -2172,7 +2172,7 @@ public class StlCameraPlugin extends Plugin {
             "    lin = lin * (1.0 + 0.35 * uGlow) / (1.0 + 0.35 * uGlow * lin); c = oetf(clamp(lin, 0.0, 1.0)); }\n" +
             "  if (uGrain > 0.0) { float L = luma(c); c = clamp(c + grainN(gl_FragCoord.xy, uGrainCell) * uGrain * 0.06 * (0.3 + 2.8 * L * (1.0 - L)), 0.0, 1.0); }\n" +
             // ảnh chụp: đường sáng tối khớp với khung xem lúc bấm (9 nấc, 0 = giữ nguyên)
-            "  { float L = luma(c); float a = 0.0; for (int i = 0; i < 9; i++) a += uKv[i] * max(0.0, 1.0 - abs(L * 8.0 - float(i))); c = clamp(c * (max(L + a, 0.0) / max(L, 0.02)), 0.0, 1.0); }\n" +
+            "  { float L = luma(c); float a = 0.0; for (int i = 0; i < 9; i++) a += uKv[i] * max(0.0, 1.0 - abs(L * 8.0 - float(i))); c = clamp(c * max(1.0 + a / max(L, 0.02), 0.0), 0.0, 1.0); }\n" +
             "  gl_FragColor = vec4(oetf(p3ToSrgb(eotf(c))), 1.0); }";
 
         /** Lượt thu nhỏ: chép khung camera (theo hướng bộ đệm) vào S1 – 4 mẫu để đỡ răng cưa. */
