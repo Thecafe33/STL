@@ -13,6 +13,8 @@ const assert = require('node:assert/strict');
       await page.goto('http://127.0.0.1:8850/');
       const plus = frame.locator('.plus[style*="translate"]');
       await plus.waitFor({ timeout: 15000 });
+      const radius = await frame.locator('#stage').evaluate(el => parseFloat(getComputedStyle(el).getPropertyValue('--orb-radius')));
+      assert(radius >= 100 && radius < 102);
       const box = await plus.boundingBox();
       assert(Math.abs(box.x + box.width / 2 - 219) < 1 && Math.abs(box.y + box.height / 2 - 476) < 1);
       await page.mouse.move(219, 476);

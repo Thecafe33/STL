@@ -227,7 +227,8 @@ void main(){
       if (APP) { W = vw; H = vh; sx = sy = Math.min(W / 402, H / 874); }
       else { W = Math.min(vw, vh * 402 / 874); H = W * 874 / 402; sx = W / 402; sy = H / 874; }
       root.style.width = W + 'px'; root.style.height = H + 'px';
-      R0 = 245 * sx; CY0 = H; R1 = APP ? clamp(58 * sx, 40, 76) : 44 * sx; CY1 = (APP ? 0.5 : 0.469) * H; RF = 32 * sx; CX = W / 2; TRAVEL = CY0 - CY1;
+      R0 = 245 * sx; CY0 = H; R1 = APP ? Math.min(W * 0.23, H * 0.19, 132) : 44 * sx; CY1 = (APP ? 0.5 : 0.469) * H; RF = 32 * sx; CX = W / 2; TRAVEL = CY0 - CY1;
+      if (APP) root.style.setProperty('--orb-radius', R1 + 'px');
       dpr = Math.min(devicePixelRatio || 1, embedded ? 1.25 : 2);
       cw = Math.round(W * dpr); ch = Math.round(H * dpr);
       cvs.width = cw; cvs.height = ch;

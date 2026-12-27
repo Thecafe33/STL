@@ -37,12 +37,13 @@ body{display:grid;place-items:center;-webkit-font-smoothing:antialiased;-webkit-
 .solo .island{display:none}
 .app .sb,.app .island,.app .homebar{display:none}
 
+.app .plus{font-size:clamp(38px,calc(var(--orb-radius) * 0.55),66px);padding-bottom:0.14em}
 .app .blk,.app .third,.app .pill{display:none}
 .app .route{position:absolute;left:50%;translate:-50% 0;display:flex;align-items:center;gap:9px;
   border:0;background:none;color:var(--ink);font:600 17px/1.2 system-ui,sans-serif;
   padding:12px 18px;white-space:nowrap;cursor:pointer;text-shadow:0 1px 8px var(--route-shadow,#fff)}
 .app.night .route{--route-shadow:#000}
-.route.up{bottom:calc(50% + clamp(54px,11vh,110px));flex-direction:column}
-.route.down{top:calc(50% + clamp(54px,11vh,110px));flex-direction:column-reverse}
+.route.up{bottom:calc(50% + var(--orb-radius) + clamp(12px,5vh,50px));flex-direction:column}
+.route.down{top:calc(50% + var(--orb-radius) + clamp(12px,5vh,50px));flex-direction:column-reverse}
 .route::before{content:"";width:11px;height:11px;border-top:2px solid;border-left:2px solid;rotate:45deg}
 .route.down::before{rotate:225deg}
