@@ -207,6 +207,14 @@ void main(){
     pill.firstChild.textContent = copy.cta; pill.setAttribute('aria-label', copy.cta);
     root.setAttribute('aria-label', copy.hint + '. Vuốt lên để mở, vuốt xuống để đóng.');
 
+    if (APP) {
+      root.setAttribute('aria-label', 'Vuốt lên để chụp ảnh, vuốt xuống để chỉnh ảnh. Chạm dấu cộng để chọn ảnh.');
+      root.insertAdjacentHTML('beforeend', `<button class="route up" data-route="camera">Chụp ảnh</button>
+        <button class="route down" data-route="enter">Chỉnh ảnh</button>`);
+      root.querySelectorAll('.route').forEach(button => button.addEventListener('click', e => {
+        if (e.detail === 0) tell(button.dataset.route);
+      }));
+    }
     const gl = cvs.getContext('webgl2', { antialias: false, alpha: false, premultipliedAlpha: true, powerPreference: 'high-performance', preserveDrawingBuffer: /[?&]tick/.test(location.search) });
     if (!gl) throw new Error('Máy không hỗ trợ WebGL2.');
 
@@ -219,7 +227,7 @@ void main(){
       if (APP) { W = vw; H = vh; sx = sy = Math.min(W / 402, H / 874); }
       else { W = Math.min(vw, vh * 402 / 874); H = W * 874 / 402; sx = W / 402; sy = H / 874; }
       root.style.width = W + 'px'; root.style.height = H + 'px';
-      R0 = 245 * sx; CY0 = H; R1 = 44 * sx; CY1 = 0.469 * H; RF = 32 * sx; CX = W / 2; TRAVEL = CY0 - CY1;
+      R0 = 245 * sx; CY0 = H; R1 = APP ? clamp(58 * sx, 40, 76) : 44 * sx; CY1 = (APP ? 0.5 : 0.469) * H; RF = 32 * sx; CX = W / 2; TRAVEL = CY0 - CY1;
       dpr = Math.min(devicePixelRatio || 1, embedded ? 1.25 : 2);
       cw = Math.round(W * dpr); ch = Math.round(H * dpr);
       cvs.width = cw; cvs.height = ch;
@@ -294,11 +302,11 @@ void main(){
 
     // ---------- the screen's state ----------
     const SPRING = reduce ? { damping: 30, stiffness: 160, mass: 1 } : { damping: 15, stiffness: 120, mass: 1.05 };
-    const pS = new Spring(0, 0.0005), cxS = new Spring(0, 0.05);
+    const pS = new Spring(APP ? 1 : 0, 0.0005), cxS = new Spring(0, 0.05);
     let p0 = 0, cx0 = 0, settled = 0, mode = 0, feed = 0, glow = 0, dirX = 0, dirY = -1, sloshX = 0, sloshY = 0;
     let prevCy = 0, prevCx = 0, prevV = 0, fvx = 0, fvy = 0, touchOn = 0, touchX = 0, touchY = 0, windX = 0, windY = 0;
     const shown = new Tween(0);
-    const radiusOf = (t) => (t <= 1 ? R0 + (R1 - R0) * t : RF + (R1 - RF) * Math.exp(-((t - 1) * TRAVEL) / (40 * sy)));
+    const radiusOf = (t) => APP ? R1 : (t <= 1 ? R0 + (R1 - R0) * t : RF + (R1 - RF) * Math.exp(-((t - 1) * TRAVEL) / (40 * sy)));
 
     function screenStep(dt, now) {
       const cy = CY0 + (CY1 - CY0) * pS.x;
@@ -602,12 +610,12 @@ void main(){
       css(hintEl, 'ht', 'transform', `translate(${(sloshX * R * 0.04).toFixed(2)}px,${(sloshY * R * 0.04).toFixed(2)}px)`);
       css(bodyEl, 'bo', 'opacity', sh.toFixed(3));
       css(bodyEl, 'bf', 'filter', blur((1 - sh) * 14 * BLUR));
-      const pillLive = sh > 0.9;
+      const pillLive = !APP && sh > 0.9;
       css(pill, 'lo', 'opacity', sh.toFixed(3));
       css(pill, 'lt', 'transform', `translateY(${((1 - sh) * 10 * sy).toFixed(2)}px)`);
       css(pill, 'lb', 'backgroundColor', `rgb(${pf.map((v, k) => Math.round(v + (pt[k] - v) * sh)).join(',')})`);
       if (last.live !== pillLive) { last.live = pillLive; pill.style.pointerEvents = pillLive ? 'auto' : 'none'; pill.tabIndex = pillLive ? 0 : -1; pill.setAttribute('aria-hidden', pillLive ? 'false' : 'true'); }
-      const nowLive = sh > 0.5;
+      const nowLive = !APP && sh > 0.5;
       if (nowLive !== live) { live = nowLive; if (live) reveal(now); else { cyc = null; thirdFadeT.set(0); } }
       if (live) cycle(now);
       const tf = thirdFadeT.tick(now), soft = thirdSoft.tick(now), w = wipeT.tick(now);
@@ -636,13 +644,18 @@ void main(){
       const tx = x - gs.sx, ty = y - gs.sy;
       if (!gs.active) { if (Math.abs(tx) < 6 && Math.abs(ty) < 6) return; gs.active = gs.wasActive = true; p0 = pS.x; cx0 = cxS.x; pS.stop(); cxS.stop(); }
       const v = vel(); fvx = v[0]; fvy = v[1]; windX = v[0] / 60; windY = v[1] / 60;
+      if (APP) {
+        pS.x = 1 - 0.32 * Math.tanh(ty / (TRAVEL * 0.32));
+        cxS.x = 18 * Math.tanh(tx / 80);
+        return;
+      }
       const raw = p0 - ty / TRAVEL; pS.x = raw < 0 ? raw * 0.25 : raw > 1 ? 1 + (raw - 1) * 0.25 : raw;
       const lim = 150 * sx; cxS.x = lim * Math.tanh((cx0 + tx) / lim);
     }
     function up(now, still) {
       if (gs.active) {
         const v = still ? [0, 0] : vel(), vy = -v[1] / TRAVEL, target = pS.x + vy * 0.18 > 0.5 ? 1 : 0;
-        pS.to(target, vy, SPRING); cxS.to(0, v[0], SPRING);
+        pS.to(APP ? 1 : target, APP ? 0 : vy, SPRING); cxS.to(0, APP ? 0 : v[0], SPRING);
       }
       touchOn = 0; gs.active = false;
     }
@@ -652,6 +665,7 @@ void main(){
     root.addEventListener('pointerdown', (e) => {
       if (ptr !== null || (e.button && e.button > 0)) return;
       demoAbort(); tell('touch'); ptr = e.pointerId; try { root.setPointerCapture(ptr); } catch (_) { /* ignore */ }
+      gs.route = e.target.closest('[data-route]')?.dataset.route;
       gs.pill = !!(e.target.closest && e.target.closest('.pill')) && shown.v > 0.9;
       if (video && video.paused) video.play().catch(() => {});
       const [x, y] = local(e); down(x, y, performance.now());
@@ -659,15 +673,22 @@ void main(){
     root.addEventListener('pointermove', (e) => { if (e.pointerId !== ptr) return; const [x, y] = local(e); move(x, y, performance.now()); });
     const end = (e) => {
       if (e.pointerId !== ptr) return; ptr = null;
-      if (gs.pill && !gs.wasActive) { press(); tell('enter'); }
-      // chạm (không kéo) vào nút "+" khi quả cầu đã lên: mở chọn ảnh luôn
-      else if (APP && !gs.wasActive && pS.x > 0.9 && Math.hypot(gs.sx - (CX + cxS.x), gs.sy - CY1) < R1 * 1.5) tell('pick');
+      if (APP && e.type === 'pointerup') {
+        const [x, y] = local(e), dx = x - gs.sx, dy = y - gs.sy;
+        if (Math.abs(dy) >= clamp(H * 0.065, 38, 68) && Math.abs(dy) > Math.abs(dx) * 1.25)
+          tell(dy < 0 ? 'camera' : 'enter');
+        else if (!gs.wasActive && Math.hypot(dx, dy) < 8) {
+          if (gs.route) tell(gs.route);
+          else if (Math.hypot(gs.sx - CX, gs.sy - CY1) <= R1) tell('pick');
+        }
+      } else if (!APP && gs.pill && !gs.wasActive) { press(); tell('enter'); }
       up(performance.now(), e.type === 'pointercancel'); demo.idleAt = performance.now() + 4500;
     };
     root.addEventListener('pointerup', end); root.addEventListener('pointercancel', end);
+    if (APP) root.addEventListener('lostpointercapture', end);
     pill.addEventListener('click', (e) => { if (e.detail === 0) { press(); tell('enter'); } });
     root.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); demoAbort(); demo.idleAt = performance.now() + 6000; pS.to(e.key === 'ArrowUp' ? 1 : 0, 0, SPRING); }
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); if (APP) return tell(e.key === 'ArrowUp' ? 'camera' : 'enter'); demoAbort(); demo.idleAt = performance.now() + 6000; pS.to(e.key === 'ArrowUp' ? 1 : 0, 0, SPRING); }
     });
 
     // ---------- the demo: the flow plays itself until someone touches it ----------

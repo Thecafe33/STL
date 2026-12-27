@@ -136,8 +136,8 @@ export function createCamera(deps) {
         <button class="cam-ic" data-a="close" aria-label="Đóng">${ICON.close}</button>
         <div class="cam-cap">
         <button class="cam-ic" data-a="torch" aria-label="Đèn" aria-pressed="false" hidden>${ICON.torch}</button>
-        <button class="cam-ic cam-txt" data-a="ratio" aria-label="Tỉ lệ khung"></button>
-        <button class="cam-ic cam-txt" data-a="hdr" aria-label="HDR của máy (nhiều khung)" aria-pressed="false" hidden>HDR</button>
+        <button class="cam-ic cam-txt" data-a="ratio" aria-label="Tỉ lệ khung"><span></span></button>
+        <button class="cam-ic cam-txt" data-a="hdr" aria-label="HDR của máy (nhiều khung)" aria-pressed="false" hidden><span>HDR</span></button>
         </div>
         <button class="cam-ic" data-a="more" aria-label="Thêm tuỳ chọn" aria-expanded="false">${ICON.more}</button>
       </div>
@@ -158,7 +158,7 @@ export function createCamera(deps) {
         <div class="cam-hint" aria-live="polite" hidden></div>
         <div class="cam-zoom"></div>
         <div class="cam-focus" hidden><i class="cf-ring"></i><span class="cf-sun"><i></i></span><span class="cf-lab"></span></div>
-        <div class="cam-count" hidden></div>
+        <div class="cam-count" hidden><span></span></div>
         <div class="cam-hold" aria-live="polite">Giữ yên máy…</div>
       </div>
       <div class="cam-bottom">
@@ -308,7 +308,7 @@ export function createCamera(deps) {
   }
   function syncBtns() {
     const [w, h] = RATIOS[ratioI];
-    root.querySelector('[data-a="ratio"]').textContent = `${w}:${h}`;
+    root.querySelector('[data-a="ratio"] span').textContent = `${w}:${h}`;
     root.querySelector('[data-a="grid"]').setAttribute('aria-pressed', String(grid));
     root.querySelector('[data-a="torch"]').setAttribute('aria-pressed', String(torch));
     const tb = root.querySelector('[data-a="timer"]'); tb.setAttribute('aria-pressed', String(timer > 0)); tb.querySelector('span').textContent = timer ? timer + ' giây' : 'Hẹn giờ';
@@ -474,7 +474,7 @@ export function createCamera(deps) {
     let on = opts[0];
     for (const v of opts) if (zoom >= v - 0.05) on = v;
     for (const b of z.querySelectorAll('button')) {
-      const v = +b.dataset.z, me = v === on, t = `${r1(me ? zoom : v)}<small>×</small>`;
+      const v = +b.dataset.z, me = v === on, t = `<span>${r1(me ? zoom : v)}<small>×</small></span>`;
       b.classList.toggle('on', me); b.setAttribute('aria-pressed', String(me));
       if (b.innerHTML !== t) b.innerHTML = t;
       if (me) z.style.setProperty('--zx', b.offsetLeft + 'px');
@@ -534,9 +534,32 @@ export function createCamera(deps) {
   }
 
   // ---------- cảm biến: độ chúc / ngửa + nghiêng ngang ----------
+  // WebView có thể vẫn dọc khi người dùng khoá xoay màn hình.
+  // Chỉ xoay nội dung nút. Khung ngắm và toạ độ lấy nét giữ nguyên.
+  let iconAngle = 0, candidate = 0, since = 0;
+  function setIcons(angle) {
+    candidate = angle;
+    if (angle === iconAngle) return;
+    iconAngle = angle;
+    root.style.setProperty('--icon-angle', angle + 'deg');
+  }
+  function orientIcons(x, y, now) {
+    if (innerWidth > innerHeight) return setIcons(0);
+    const ax = Math.abs(x), ay = Math.abs(y);
+    if (Math.max(ax, ay) < 4.5 || Math.abs(ax - ay) < 1.6) {
+      candidate = iconAngle;
+      return;
+    }
+    const next = ax > ay ? Math.sign(x) * 90 : 0;
+    if (candidate !== next) { candidate = next; since = now; }
+    else if (now - since >= 110) setIcons(next);
+  }
+  function resetIcons() { setIcons(0); }
   function onMotion(e) {
     const g = e.accelerationIncludingGravity;
     if (!g || g.x == null) return;
+    if (Number.isFinite(g.x) && Number.isFinite(g.y))
+      orientIcons(g.x * (/iPhone|iPad|iPod/.test(navigator.userAgent) ? -1 : 1), g.y, performance.now());
     const ang = ((screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI) / 180;
     // quy về trục màn hình đang dùng (dọc / ngang)
     let gx = g.x * Math.cos(ang) + g.y * Math.sin(ang), gy = -g.x * Math.sin(ang) + g.y * Math.cos(ang), gz = g.z;
@@ -552,8 +575,14 @@ export function createCamera(deps) {
   async function sensors(on) {
     if (on) {
       try { if (typeof DeviceMotionEvent?.requestPermission === 'function') await DeviceMotionEvent.requestPermission(); } catch { /* bỏ qua */ }
+      if (root.hidden) return;
       addEventListener('devicemotion', onMotion);
-    } else removeEventListener('devicemotion', onMotion);
+      screen.orientation?.addEventListener?.('change', resetIcons);
+    } else {
+      removeEventListener('devicemotion', onMotion);
+      screen.orientation?.removeEventListener?.('change', resetIcons);
+      resetIcons();
+    }
   }
 
   // ---------- vẽ lớp phủ ----------
@@ -793,12 +822,12 @@ export function createCamera(deps) {
     if (countT) { clearInterval(countT); countT = 0; countEl.hidden = true; deps.toast('Đã huỷ hẹn giờ', 1200); syncCount(); return; }
     if (!timer) { shoot(); return; }
     let n = timer;
-    countEl.hidden = false; countEl.textContent = n;
+    countEl.hidden = false; countEl.firstElementChild.textContent = n;
     buzz();
     countT = setInterval(() => {
       n--;
       if (n <= 0) { clearInterval(countT); countT = 0; countEl.hidden = true; syncCount(); shoot(); return; }
-      countEl.textContent = n; countEl.classList.remove('tick'); void countEl.offsetWidth; countEl.classList.add('tick');
+      countEl.firstElementChild.textContent = n; countEl.classList.remove('tick'); void countEl.offsetWidth; countEl.classList.add('tick');
       if (n <= 3) buzz();
     }, 1000);
     syncCount();

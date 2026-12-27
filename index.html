@@ -15,7 +15,7 @@
   <script type="module" src="js/app.js"></script>
 </head>
 <body>
-  <!-- màn mở đầu kính lỏng: sáng = sky, tối = astro; bấm "Bắt đầu" hoặc "Bỏ qua" để vào app -->
+  <!-- màn mở đầu kính lỏng: sáng = sky, tối = astro; vuốt lên chụp, xuống chỉnh ảnh -->
   <div id="intro" role="dialog" aria-label="Màn mở đầu STL"><iframe id="intro-frame" title="STL" allow="autoplay"></iframe><button id="intro-skip" type="button">Bỏ qua</button></div>
   <script>
   (function () {
@@ -29,9 +29,13 @@
     function close() { if (done) return; done = true; el.classList.add('out'); setTimeout(function () { el.remove(); window.__introDone = true; dispatchEvent(new Event('intro-done')); }, 450); }
     var to = setTimeout(close, 10000);   // không chạy được thì tự vào app
     addEventListener('message', function (e) {
-      if (!f || e.source !== f.contentWindow) return;
+      if (done || e.source !== f.contentWindow || e.origin !== location.origin) return;
       var m = e.data && e.data.lg;
       if (m === 'ready') clearTimeout(to); else if (m === 'enter' || m === 'error') close();
+      else if (m === 'camera') {
+        window.__introCamera = true;
+        close();
+      }
       else if (m === 'pick') { close(); document.getElementById('file').click(); }   // dấu + : chọn ảnh luôn
     });
     document.getElementById('intro-skip').addEventListener('click', close);

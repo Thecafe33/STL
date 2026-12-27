@@ -2128,7 +2128,7 @@ async function poseCompare() {
 // ---------- màn hình chụp ----------
 let camera = null;
 function initCamera() {
-  if (!navigator.mediaDevices?.getUserMedia) { for (const b of $$('[data-camera]')) b.hidden = true; return; }
+  if (!nativeCam && !navigator.mediaDevices?.getUserMedia) { for (const b of $$('[data-camera]')) b.hidden = true; return; }
   camera = createCamera({
     listPoses: () => [...userPoses, ...builtinPoses],
     effOf: (t, flip) => poseEffOf(t, flip),
@@ -2199,6 +2199,15 @@ function initInstall() {
     ev = null; btn.hidden = true;
     if (r?.outcome === 'dismissed') toast('Có thể cài sau từ menu ⋮ → Cài đặt ứng dụng', 3000);
   });
+  // Lời gọi có thể đến trước khi mô-đun máy ảnh khởi tạo.
+  const launchFromIntro = () => {
+    if (!window.__introCamera) return;
+    window.__introCamera = false;
+    if (camera) camera.open();
+    else toast('Không thể mở camera trên thiết bị này', 3000);
+  };
+  if (window.__introDone) launchFromIntro();
+  else addEventListener('intro-done', launchFromIntro, { once: true });
   if (new URLSearchParams(location.search).get('cam') === '1') {
     window.history.replaceState(null, '', location.pathname);
     setTimeout(() => camera?.open(), 300);

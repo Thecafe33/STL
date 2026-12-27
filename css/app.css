@@ -1173,3 +1173,18 @@ body.cam-open .toast { z-index: 1000; bottom: auto; top: calc(max(12px, env(safe
 .ai-mod.ok .ai-mod-s::before { content: '✓ '; }
 .ai-total { margin: 4px 0 0; text-align: center; }
 @media (max-width: 380px) { #pro-sections .seg-btn { font-size: 10.5px; } }
+
+/* Giữ vùng chạm cố định khi đổi tay cầm. rotate độc lập với transform lúc nhấn. */
+#cam :is(.cam-ic svg, .cam-txt > span, .cam-zoom button > span, .cam-mode svg,
+         .cam-opt svg, .cam-chip svg, .cam-mini svg, .cam-count > span, .cam-thumb > span) {
+  rotate: var(--icon-angle, 0deg);
+  transform-origin: center;
+  transition-property: transform, rotate;
+  transition-duration: 180ms, 220ms;
+}
+#cam :is(.cam-txt, .cam-count, .cam-zoom button) > span { display: inline-block; pointer-events: none; }
+#cam .cam-big svg { transition-duration: 600ms, 220ms; }
+@media (prefers-reduced-motion: reduce) {
+  #cam :is(.cam-ic svg, .cam-txt > span, .cam-zoom button > span, .cam-mode svg,
+           .cam-opt svg, .cam-chip svg, .cam-mini svg, .cam-count > span, .cam-thumb > span) { transition: none; }
+}
