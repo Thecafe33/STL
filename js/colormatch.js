@@ -317,21 +317,37 @@ export const regionStatsOf = regionStats;
  * vùng chỉ có ở một bên thì để nguyên (chỉ còn LUT chung). Da: bảo vệ – kéo phần lớn về màu da gốc của ảnh đang chỉnh.
  * @param pre  thống kê vùng của ảnh nguồn TRƯỚC LUT · @param post thống kê sau LUT chung · @param ref thống kê ảnh mẫu
  */
-export function regionCurves(pre, post, ref, { transfer = 0.7, protect = 0.8 } = {}) {
+export function regionCurves(pre, post, ref, { transfer = 0.7, protect = 0.8, skinLight = 0 } = {}) {
   const out = new Uint8Array(256 * 4 * 4), q = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255);
+  // Trọng tâm sáng của vùng da, tính được cả với mẫu đã lưu từ phiên bản cũ.
+  const skinMean = (row) => {
+    let sum = 0, mass = 0;
+    row.forEach(({ w }, j) => { mass += w; sum += w * (j + 0.5) / RB; });
+    return { L: sum / (mass || 1), mass };
+  };
+  const src = skinMean(pre[0]), dst = skinMean(post[0]), target = skinMean(ref[0]);
+  const confidence = smooth01(0.0006, 0.0035, Math.min(src.mass, dst.mass, target.mass));
+  // Không ép hai ảnh khác ánh sáng về cùng một mức. Giảm lực ở sát đen/trắng.
+  const lift = skinLight * confidence * Math.min(0.06, Math.max(0,
+    src.L - dst.L + 0.45 * (target.L - src.L)));
   const info = [];
   for (let k = 0; k < 4; k++) {
     const row = [];
     for (let j = 0; j < RB; j++) {
-      const P = post[k][j], R = ref[k][j], S = pre[k][j];
+      const P = post[k][j], R = ref[k][j], S = pre[k][j].w > 0 ? pre[k][j] : P;
       const conf = Math.min(1, Math.min(P.w, R.w) / 0.004);
       let da = 0, db = 0, g = 1;
       if (k === 0 && P.w > 0) {
         // da: giữ sắc + độ đậm da gốc (protect), phần còn lại theo da của mẫu (nếu mẫu có da)
         const T = R.w > 0 ? R : P;   // mẫu không có da: phần không bảo vệ theo LUT chung
-        const tA = S.a * protect + T.a * (1 - protect), tB = S.b * protect + T.b * (1 - protect), tC = S.c * protect + T.c * (1 - protect);
+        // Ô rất ít da mẫu (môi, viền tóc) không đủ tin cậy để đổi màu cả vùng da.
+        const mix = (1 - protect) * (R.w > 0 ? Math.min(1, R.w / 0.002) : 1);
+        const tA = S.a + mix * (T.a - S.a), tB = S.b + mix * (T.b - S.b), tC = S.c + mix * (T.c - S.c);
         const cs = Math.min(1, P.w / 0.002);
-        da = (tA - P.a) * cs; db = (tB - P.b) * cs; g = 1 + (Math.min(1.5, Math.max(0.65, (tC + 0.004) / (P.c + 0.004))) - 1) * cs;
+        g = 1 + (Math.min(1.5, Math.max(0.65, (tC + 0.004) / (P.c + 0.004))) - 1) * cs;
+        // Bộ vẽ nhân g trước khi cộng độ lệch, cần trừ phần đã nhân.
+        da = (tA - P.a) * cs - (g - 1) * P.a;
+        db = (tB - P.b) * cs - (g - 1) * P.b;
       } else if (conf > 0) {
         da = (R.a - P.a) * transfer * conf; db = (R.b - P.b) * transfer * conf;
         g = 1 + (Math.min(1.4, Math.max(0.7, (R.c + 0.004) / (P.c + 0.004))) - 1) * transfer * conf;
@@ -343,7 +359,7 @@ export function regionCurves(pre, post, ref, { transfer = 0.7, protect = 0.8 } =
       const L = i / 255, f = Math.min(RB - 1 - 1e-6, Math.max(0, L * RB - 0.5)), j0 = Math.floor(f), t = f - j0, j1 = Math.min(RB - 1, j0 + 1);
       const a = row[j0], b = row[j1], da = a.da * (1 - t) + b.da * t, db = a.db * (1 - t) + b.db * t, g = a.g * (1 - t) + b.g * t;
       const o = (k * 256 + i) * 4;
-      out[o] = q(L); out[o + 1] = q(g / 2); out[o + 2] = q((da + 0.05) * 10); out[o + 3] = q((db + 0.05) * 10);
+      out[o] = q(k === 0 ? L + lift * 4 * L * (1 - L) : L); out[o + 1] = q(g / 2); out[o + 2] = q((da + 0.05) * 10); out[o + 3] = q((db + 0.05) * 10);
     }
   }
   return { curves: out, info };
@@ -407,6 +423,29 @@ export function structSim(a, aw, ah, b, bw, bh) {
   }
   return best;
 }
+// Khác bố cục: hoa, áo đỏ trong mẫu có thể làm nhiều bước tăng độ đậm chồng lên nhau.
+// Giới hạn mềm trên LUT cuối (kể cả lượt 2), ngay cả khi máy chưa cài tách vùng.
+// Đây chỉ là ước lượng theo màu, nên giữ nguyên màu đậm và các thay đổi nhỏ.
+function guardWarmTones(fn, amount) {
+  if (amount <= 0) return fn;
+  const src = [0, 0, 0], dst = [0, 0, 0];
+  return (r, g, b, out) => {
+    fn(r, g, b, out);
+    const [L, a, y] = toLab(r, g, b, src);
+    const C = Math.hypot(a, y);
+    const warm = smooth01(-0.012, 0.012, a) * smooth01(-0.035, -0.004, y)
+      * (1 - smooth01(0.09, 0.16, C)) * smooth01(0.22, 0.42, L);
+    if (!warm) return out;
+    toLab(out[0], out[1], out[2], dst);
+    const excess = Math.hypot(dst[1], dst[2]) - C;
+    const risk = amount * warm * smooth01(0.003, 0.032, excess);
+    if (!risk) return out;
+    const dl = dst[0] - L, da = dst[1] - a, db = dst[2] - y;
+    const k = 1 - risk * (1 - Math.min(1, 0.009 / Math.hypot(da, db)));
+    return fromLab(dst[0] - risk * Math.min(0, dl + 0.012), a + da * k, y + db * k, out);
+  };
+}
+
 export function matchLut(srcPx, refPx, { n = 33, S: S0 = null, R: R0 = null, sw = srcPx?.w, sh = srcPx?.h, rw = refPx?.w, rh = refPx?.h } = {}) {
   const S = S0 || samples(srcPx), R = R0 || samples(refPx);
   if (S.n < 100 || R.n < 100) throw new Error('Ảnh quá nhỏ');
@@ -418,7 +457,10 @@ export function matchLut(srcPx, refPx, { n = 33, S: S0 = null, R: R0 = null, sw 
   }
   // cùng khung hình (ảnh mẫu là chính ảnh này đã chỉnh màu) → đủ lực dù màu đã đổi nhiều
   const st = srcPx && refPx ? structSim(srcPx, sw, sh, refPx, rw, rh) : 0;
-  const w = Math.max(smooth01(0.35, 0.6, score), smooth01(STRUCT[0], STRUCT[1], st));
+  // Cảnh khác nhau vẫn có thể trùng histogram. Tránh áp toàn bộ tương phản
+  // và độ đậm của nền mẫu lên chân dung, vẫn giữ đủ lực khi trùng bố cục.
+  const crossScene = 1 - smooth01(...STRUCT, st);
+  const w = Math.max(Math.min(smooth01(0.35, 0.6, score), 1 - 0.38 * crossScene), 1 - crossScene);
   // khác cảnh: chỉ kéo hai đầu sáng/tối + ám màu nhẹ; càng ít điểm chung càng nhẹ, rất khác → gần như giữ nguyên
   // (không đủ bằng chứng đâu là màu đã chỉnh, đâu là màu của vật / ánh sáng trong cảnh)
   const v = smooth01(V_LO, V_HI, score);
@@ -441,7 +483,7 @@ export function matchLut(srcPx, refPx, { n = 33, S: S0 = null, R: R0 = null, sw 
     const d2 = distDist(samples(applyFn(f12, srcPx)), R);
     if (d2 < d1 * 0.85) { fn = f12; pass2 = true; }
   }
-  const lut = bakeLut(fn, n);
-  lut.info = { ident: false, sim, st, w, v, faint: w < 0.3 && v < 0.35, pass2 };
+  const lut = bakeLut(guardWarmTones(fn, crossScene), n);
+  lut.info = { ident: false, sim, st, w, v, crossScene, faint: w < 0.3 && v < 0.35, pass2 };
   return lut;
 }

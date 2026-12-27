@@ -557,6 +557,11 @@ async function matchTo(tgt, { crisp = true } = {}) {
   if (crisp && tgt.want && !rgba.info.ident && !rgba.info.faint) {   // trùng mẫu / khác cảnh quá: giữ nguyên thật – không thêm Độ trong / Làm nét
     const big = await shrink(state.preview, 1024);
     chinh = matchCrisp(rgba, base, tgt.want, big, state.srcSRGB);
+    // Chi tiết hoa lá ở nền mẫu không đại diện cho kết cấu da nguồn.
+    if (rgba.info.crossScene > 0.5) {
+      if (chinh.clarity) chinh.clarity = Math.min(20, chinh.clarity);
+      if (chinh.sharpen) chinh.sharpen = Math.min(30, chinh.sharpen);
+    }
     big.close?.();
   }
   thumbR.setImage(state.thumb, state.srcSRGB);   // trả bộ vẽ ảnh nhỏ về ảnh đang chỉnh
@@ -613,7 +618,10 @@ function matchRegion(l) {
   if (r.mask !== state.ai.weights) {
     const img = { px: r.src, w: r.src.w, h: r.src.h }, mask = state.ai.weights;
     const pre = regionStatsOf(img, mask), post = regionStatsOf(img, mask, (a, g, b, o) => Fit.lutAt(r.rgba, LUT_N, a, g, b, o));
-    r.curves = regionCurves(pre, post, l.reg).curves; r.mask = mask;
+    const cross = r.info.crossScene;
+    r.curves = regionCurves(pre, post, l.reg, {
+      skinLight: cross, protect: 0.8 - 0.28 * cross, transfer: 0.7 - 0.45 * cross,
+    }).curves; r.mask = mask;
   }
   if (l._curves !== r.curves) { l._curves = r.curves; curvesCache.set(l.id, r.curves); view.addCurves(l.id, r.curves); }
   return true;
@@ -1358,6 +1366,16 @@ async function ensureRegions() {
 function refreshAiNote(msg, step = 1) {
   refreshSkinUI();
   const l = lookOf(), el = $('#ai-note');
+  if (l?.adaptive && state.media !== 'video') {
+    const active = l.reg && state.ai.weights && state.ai.forImage === state.full;
+    el.hidden = !!(l._cur?.info?.ident || l._cur?.info?.faint);
+    el.classList.remove('busy');
+    el.classList.toggle('cta', !msg && (!state.ai.installed || !l.reg));
+    el.textContent = msg || (!state.ai.installed ? 'Tải AI (' + AI.sizeMB + ' MB) để ghép riêng da và nền'
+      : !l.reg ? 'Chạm để phân tích lại vùng màu của ảnh mẫu'
+      : active ? 'Đã ghép theo vùng' : 'Đang dùng màu chung · chưa tách được chủ thể');
+    return;
+  }
   if (!l?.vung || state.media === 'video') { el.hidden = true; return; }
   el.hidden = false;
   if (msg) {   // đang chạy: vòng xoay + bước + thanh tiến độ (ước lượng theo thời gian, mỗi bước ~5 giây)
@@ -1375,6 +1393,31 @@ function refreshAiNote(msg, step = 1) {
   if (!state.ai.installed) { el.innerHTML = starSVG() + escH(`Tải mô-đun AI (${AI.sizeMB}MB) để có đủ ${l.ten}`); el.classList.add('cta'); return; }
   el.classList.remove('cta');
   el.innerHTML = starSVG() + escH(state.ai.weights && state.ai.forImage === state.full ? `${l.ten} đầy đủ: đã tách chủ thể${state.ai.light ? ' + đèn flash' : ''}` : `${l.ten}: không thấy người đủ rõ trong ảnh này`);
+}
+// Màu lưu trước khi cài AI còn ảnh mẫu thu nhỏ. Đo lại ngay trên máy.
+async function onAiNote() {
+  if (state.busy || state.ai.running) return;
+  const l = lookOf();
+  if (!state.ai.installed) await installAi();
+  if (!state.ai.installed || !l?.adaptive || l.reg || lookOf() !== l || !l.ref) return;
+  busy(true, 'Đang phân tích ảnh mẫu…');
+  let bmp;
+  try {
+    bmp = await createImageBitmap(await (await fetch(l.ref)).blob());
+    const px = l._tgt?.px || (l.px ? await pngPixels(l.px) : lutInputPixels(bmp, true, DEFAULT_ADJUST));
+    const reg = await refRegions(bmp, px);
+    if (!reg) { toast('Không tách được ảnh mẫu. Đang dùng màu chung.', 3000); return; }
+    l.reg = reg;
+    if (tempMatch?.id === l.id) tempMatch.reg = reg;
+    else store.set(MATCH_KEY, JSON.stringify(matchList().map(m => m.id === l.id ? { ...m, reg } : m)));
+    if (lookOf() === l) { ensureRegions(); draw(); }
+  } catch (e) { console.warn(e); toast('Không thể phân tích lại ảnh mẫu', 3000); }
+  finally {
+    bmp?.close?.();
+    if (state.thumb) thumbR.setImage(state.thumb, state.srcSRGB);
+    busy(false);
+    refreshAiNote(state.ai.running ? state.ai.msg : '');
+  }
 }
 async function installAi() {
   if (state.ai.installed || state.busy) return;
@@ -4130,7 +4173,7 @@ async function main() {
   buildCards(); orderCards(false);
   try { state.ai.installed = await AI.isInstalled(); } catch { state.ai.installed = false; }
   Touch.isInstalled().then((v) => { state.touch.installed = v; refreshBokehUI(); }).catch(() => {});
-  $('#ai-note').addEventListener('click', installAi);
+  $('#ai-note').addEventListener('click', onAiNote);
   state.lookId = null;
   selectLook(state.lookId); selectAdjust('exposure'); refreshCropUI();
   requestAnimationFrame(() => { const c = $('.look.active'); if (c) centerCard(c, false); });

@@ -1,14 +1,14 @@
-// Đèn flash ảo cho Gx7 – bản đồ ánh sáng từ độ sâu + mặt nạ người. Giống hệt tools/flash_light.py.
+// Đèn flash ảo cho Gx7 – bản đồ ánh sáng từ độ sâu + mặt nạ người.
 //  1. vật cùng độ sâu với chủ thể (đất dưới chân, đồ cầm tay) được đèn chiếu -> chủ thể hoà vào cảnh
 //  2. khối 3D: pháp tuyến từ độ sâu, ánh sáng Lambert (da/tóc rõ, áo trắng gần như phẳng)
-//  3. bóng đổ: tia về phía đèn (trên, hơi trái ống kính) gặp phần chủ thể gần hơn -> bóng (tay trên áo, cằm trên cổ)
+//  3. bóng đổ tuỳ chọn (mặc định tắt): tia về phía đèn (trên, hơi trái ống kính) gặp phần chủ thể gần hơn -> bóng (tay trên áo, cằm trên cổ)
 //  4. bóng loáng nhẹ trên da
 // Đầu ra RGBA8 (cùng kích thước mặt nạ): R = gain/8 + 0.5 (stop) · G = spec × 10 · B = bóng đổ (xem thử)
 import { boxFilter } from './segment.js';
 
 export const P = {
-  light: [-0.30, -0.95], elev: 1.6, nearLift: 1.3, shape: 0.6, depthScale: 9.0,
-  shadow: 0.85, shadowLen: 0.06, shadowBias: 0.035, spec: 0.035, specPow: 18.0, shapeCloth: 0.2, rim: 0.35, skinLift: 0.2,
+  light: [-0.30, -0.95], elev: 1.6, nearLift: 0.22, shape: 0.17, depthScale: 4.5,
+  shadow: 0, shadowLen: 0.06, shadowBias: 0.035, spec: 0.009, specPow: 18.0, shapeCloth: 0.2, rim: 0.04, skinLift: 0.12,
 };
 
 /** Gauss ≈ 3 lần lọc hộp (như tools/clarity.blur). */
@@ -44,8 +44,8 @@ export function lightMap(depth, seg, p = P) {
   else { const s = Array.from(D).sort((a, b) => a - b); ds = s[Math.floor(s.length * 0.9)]; }
   const rel = new Float32Array(n);
   for (let i = 0; i < n; i++) rel[i] = D[i] / Math.max(ds, 1e-3);
-  const Ds = blur(rel, w, h, 0.006 * S);
-  const band = blur(per, w, h, 0.015 * S), pb = blur(per, w, h, 0.012 * S);
+  const Ds = blur(rel, w, h, 0.012 * S);
+  const pb = blur(per, w, h, 0.012 * S);
   const [gx, gy] = grad(Ds, w, h), [mx, my] = grad(pb, w, h);
   let [lx, ly] = p.light; const ln = Math.hypot(lx, ly, p.elev);
   const L = [lx / ln, ly / ln, p.elev / ln];
@@ -53,8 +53,8 @@ export function lightMap(depth, seg, p = P) {
   const k = p.depthScale * S / 1000 * 100;
   const gain = new Float32Array(n), near = new Float32Array(n), nd = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
-    let t = Math.min(1, Math.max(0, (rel[i] - 0.72) / 0.22)); t = t * t * (3 - 2 * t);
-    t *= 1 - Math.max(Math.min(1, band[i] * 2.5), per[i]);
+    let t = Math.min(1, Math.max(0, (Ds[i] - 0.72) / 0.32)); t = t * t * (3 - 2 * t);
+    t *= 1 - Math.max(pb[i], per[i]);
     near[i] = t;
     // pháp tuyến
     const edge = Math.min(1, Math.max(0, 1 - Math.abs(2 * pb[i] - 1)));
@@ -65,11 +65,11 @@ export function lightMap(depth, seg, p = P) {
     const ndl = Math.min(1, Math.max(0.05, nx * L[0] + ny * L[1] + nz * L[2])) / L[2];
     const shapeStop = Math.log2(Math.min(1.1, Math.max(0.45, ndl))) * p.shape;
     const ws = Math.min(1, Math.max(0, (sk[i] + hr[i] + p.shapeCloth * cl[i]) / Math.max(sk[i] + cl[i] + hr[i], 1e-3)));
-    gain[i] = p.nearLift * t + shapeStop * per[i] * ws + p.skinLift * per[i] * sk[i];
+    gain[i] = p.nearLift * t + shapeStop * per[i] * ws * inner * pb[i] + p.skinLift * per[i] * sk[i];
   }
   // bóng đổ
   const dl = Math.hypot(lx, ly), dx = lx / dl, dy = ly / dl;
-  const len = Math.floor(p.shadowLen * S), steps = 24;
+  const len = Math.floor(p.shadowLen * S), steps = p.shadow > 0 ? 24 : 0;
   let shadow = new Float32Array(n);
   for (let s = 1; s <= steps; s++) {
     const t = len * s / steps, ox = Math.round(dx * t), oy = Math.round(dy * t);
@@ -83,7 +83,7 @@ export function lightMap(depth, seg, p = P) {
       }
     }
   }
-  shadow = blur(shadow, w, h, 0.003 * S);
+  if (steps) shadow = blur(shadow, w, h, 0.003 * S);
   const out = new Uint8ClampedArray(n * 4);
   for (let i = 0; i < n; i++) {
     const lit = Math.max(per[i], near[i]) * Math.min(1, Math.max(0, (per[i] - 0.3) / 0.5));
