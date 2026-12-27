@@ -34,6 +34,7 @@ jobs:
       - name: Gói phần web và đồng bộ vào Android
         run: |
           npm ci
+          node --test tests/match-skin.mjs tests/gx7-light.mjs
           npm run build:www
           npx cap sync android
 
